@@ -3,7 +3,7 @@
 <div align="center">
 
 [![Live Site](https://img.shields.io/badge/live-pandastays.net-144D2F?style=flat-square&logo=vercel)](https://pandastays.net)
-[![Tests](https://img.shields.io/badge/tests-266%20passing-brightgreen?style=flat-square)](pandastays-web/package.json)
+[![Tests](https://img.shields.io/badge/tests-365%20passing-brightgreen?style=flat-square)](pandastays-web/package.json)
 [![Node.js](https://img.shields.io/badge/node-22.x-339933?style=flat-square&logo=nodedotjs)](pandastays-web/package.json)
 [![Security Audit](https://img.shields.io/badge/security-Multi--Tenant%20RLS%20%2B%20Anti--Leakage%20POS-0A6640?style=flat-square)](Docs/ARCHITECTURE.md)
 [![Vue 3](https://img.shields.io/badge/frontend-Vue%203%20%2B%20Vite%208-4FC08D?style=flat-square&logo=vuedotjs)](pandastays-web)
@@ -68,14 +68,14 @@
 All plans include **First Month Free** (*billing begins in Month 2 • K0 setup fee • Founding launch rates locked for 12 months*).  
 See the shareable pure-vector customer brochures generated from [`src/lib/pricingPlans.js`](pandastays-web/src/lib/pricingPlans.js): **[PandaStays-Price-List.pdf](PandaStays-Price-List.pdf)** & **[PandaStays-Residential-Price-List.pdf](PandaStays-Residential-Price-List.pdf)**.
 
-| Tier | Boarding House (Beds) | Boarding Fee | Rental Houses / Flats (Units) | Rental Fee | Key Highlights |
-| :--- | :---: | :---: | :---: | :---: | :--- |
-| **Bronze** *(Starter)* | 1 – 10 beds | **K120/mo** | 1 – 3 units | **K180/mo** | Visual occupancy map, Cash/Bank/MoMo ledger, live QR receipts (`/verify`), Tenant Portal |
-| **Silver** *(Most Popular)* | 11 – 25 beds | **K200/mo** | 4 – 8 units | **K300/mo** | Everything in Bronze + WhatsApp overdue chaser, deposit escrow & deductions, CSV/PDF exports |
-| **Gold** *(Multi-Property)* | 26 – 50 beds | **K320/mo** | 9 – 20 units | **K480/mo** | Everything in Silver + multi-property switcher & caretaker/staff accounts |
-| **Platinum** *(Scale / Estate)* | 51+ beds | **K500/mo** | 21+ units | **K750/mo** | Everything in Gold + unlimited properties, priority onboarding & custom lease templates |
+| Tier | Boarding House (Beds) | Boarding Fee | Rental Houses / Flats (Units) | Rental Fee | Executive Lodge Fee | Key Highlights |
+| :--- | :---: | :---: | :---: | :---: | :---: | :--- |
+| **Bronze** *(Starter)* | 1 – 10 beds | **K120/mo** | 1 – 3 units | **K180/mo** | **K250/mo** *(1–6 rms)* | Visual occupancy map, Cash/Bank/MoMo ledger, custom receipt logos & Business Card Studio |
+| **Silver** *(Most Popular)* | 11 – 25 beds | **K200/mo** | 4 – 8 units | **K300/mo** | **K450/mo** *(7–15 rms)* | Everything in Bronze + WhatsApp overdue chaser, deposit escrow, 14-day Tape Chart, CSV/PDF exports |
+| **Gold** *(Multi-Property)* | 26 – 50 beds | **K320/mo** | 9 – 20 units | **K480/mo** | **K750/mo** *(16–30 rms)* | Everything in Silver + multi-property switcher & Receptionist/Manager/Housekeeping staff logins |
+| **Platinum** *(Scale / Estate)* | 51+ beds | **K500/mo** | 21+ units | **K750/mo** | **K1,200/mo** *(31+ rms)* | Everything in Gold + unlimited properties, priority onboarding & custom lease templates |
 
-*Sales Agent Referral Program:* **15% commission capped at 3 paid months** per referred property owner (Month 4+ is 100% founder revenue), tracked securely in `/admin/referrals`.  
+*Sales Agent Referral Program:* **15% commission capped at 3 paid months** per referred property owner (Month 4+ is 100% founder revenue), with post-signup agent attribution, `Earned vs. Paid Out vs. Balance Owed` tracking, and 1-click WhatsApp Pitch Kits in `/admin/referrals`.  
 **Direct Onboarding & Support:** Zakir Motala • `+260 961 822 797` (Call/WhatsApp) • `support@pandastays.net`
 
 ---
@@ -119,21 +119,25 @@ PandaStays enforces database-verified role separation across **Platform Superadm
 ## ✨ Key Features
 
 ### 👑 Superadmin Command Center (`/admin`)
-- **Founder Income & Tier Management:** Assign `pilot_free` (First Month Free) or **Bronze / Silver / Gold / Platinum** tiers with auto-populated ZMW fees, track expected MRR, record payments with **Auto-Unlock**, and export income ledgers to CSV.
-- **Landlord Access Governance:** Place unpaid accounts **On Hold** or **Suspended** with a visible reason, configure verified **Lenco Sub-Accounts**, monitor the cross-platform **`needs_review` Payment Radar**, send one-tap **WhatsApp Landlord Billing Nudges**, and audit every mutation in **`admin_audit_log`**.
+- **6-Month Founder Net Profit & Break-Even Cockpit:** Visual 6-month revenue chart tracking **Gross SaaS Collected** vs. **15% Agent Commission Cuts** vs. **True Founder Net Take-Home**, MoM growth, and monthly hosting cost coverage.
+- **30-Day "Month 1 Free" Trial Conversion Radar:** Live countdown on `pilot_free` landlords, automatic Month 2 tier & ZMW fee recommendation sized from actual bed/unit/room count, and **1-Click WhatsApp Trial-to-Paid Conversion Nudges**.
+- **White-Glove 5-Step Landlord Workspace Inspector (`Inspect`):** Read-only drill-down in `/admin/landlords` showing any landlord's 5-step onboarding checklist (`Account → Property → Rooms/Units → Tenants/Staff → First QR Receipt`), configured rooms/rates, custom logo status, staff logins, and recent receipts, plus a 4-way portfolio filter (`Boarding | Rental | Executive Lodges | Mixed`).
+- **Printable Official SaaS Subscription Receipts & Agent Payouts:** Generate printable/PDF **Official PandaStays Subscription Receipts** (with QR code + WhatsApp confirmation) on every payment in `/admin/subscriptions`, assign/fix `referred_by_code` post-signup, record MoMo/Bank disbursements to sales reps (`sales_agent_payouts` — `Earned vs. Paid Out vs. Balance Owed`), and send **1-Click WhatsApp Agent Pitch Kits**.
+- **Landlord Access Governance:** Place unpaid accounts **On Hold** or **Suspended** with a visible reason, configure verified **Lenco Sub-Accounts**, monitor the cross-platform **`needs_review` Payment Radar**, and audit every mutation in **`admin_audit_log`**.
 
 ### 🏢 Landlord Operations Portal (`/app`)
-- **Zero-Friction Onboarding & Multi-Property Switcher:** New landlords are guided through `CreatePropertyModal` on a clean workspace and can switch across multiple boarding houses from the sidebar.
-- **Architectural Bed-Grid Floorplan (`<BedGrid>`):** Live occupancy, payment status, persistent Supabase bed reservations, and **1-click WhatsApp Resident Portal Invites** right after onboarding a student.
-- **Monthly FIFO Billing Engine (`rent_charges`):** Generates monthly bills per active tenancy, allocates **only `status = 'success'` payments** FIFO against oldest charges first, and logs one-tap WhatsApp reminders to `public.reminder_log`.
+- **Zero-Friction Onboarding, Interactive Spotlight Tour & Multi-Property Switcher:** New landlords are guided through `CreatePropertyModal` and an adaptive **Spotlight User Guide (`TourGuide.vue`)** tailored to their exact property mode and role, with seamless multi-property switching from the sidebar.
+- **Custom Property/Lodge Receipt Logos & Interactive Business Card Studio (`/app/business-cards`):** Upload a custom property or lodge logo in **Settings** (client-side XSS-safe Canvas compression) and toggle whether digital vouchers, printed PDFs, and `/verify/:token` certificates display the custom property logo or the default **PandaStays (`PS`)** emblem. Design dual-sided **300-DPI Business Cards** across 4 executive templates with custom colors, WhatsApp/vCard/Website QR codes, **WhatsApp Softcopy PNG** downloads, and **A4 8-Card Print Cut Sheets (`88.9mm × 50.8mm`)**.
+- **Architectural Bed-Grid Floorplan (`<BedGrid>`):** Live occupancy, payment status, persistent Supabase bed reservations, full tenant profile CRUD/1-click vacate, and **1-click WhatsApp Resident Portal Invites**.
+- **Monthly FIFO Billing Engine (`rent_charges`):** Generates monthly bills & optional utility charges per active tenancy, allocates **only `status = 'success'` payments** FIFO against oldest charges first, and logs one-tap WhatsApp reminders to `public.reminder_log`.
 - **Real Lease Lifecycle & Security Deposit Escrow (`/app/leases`, `/app/deposits`):** Persistent lease renewals, move-out terminations, security deposit intake, itemized move-out deductions, and refund tracking backed by Supabase.
-- **Responsive Bento UX:** Lazy-loaded routes across all 28 views/layouts, `@layer components`-scoped Tailwind v4 Bento utilities (`0px` overflow from `360px` phones to wide desktops), shimmer `<BentoSkeleton />` loaders, and 10 accent themes.
+- **Responsive Bento UX:** Lazy-loaded routes across all views/layouts, `@layer components`-scoped Tailwind v4 Bento utilities (`0px` overflow from `360px` phones to wide desktops), shimmer `<BentoSkeleton />` loaders, and 10 accent themes + Live Theme Playground (`/app/playground`).
 
 ### 🏨 Executive Suite — Lodge & Guest House POS (`/app/pos`, `/app/rooms`, `/app/staff`)
-- **Walk-In Front Office POS (`/app/pos`):** Pick check-in/out dates → live overlap-filtered room picker → capture guest name, phone & NRC/Passport → collect Cash, Bank Transfer, Card, or MoMo → print a live scannable QR stay receipt immediately.
-- **Anti-Leakage Receptionist Logins (`/app/staff`, Owner-Only):** Authorize receptionists and managers in `public.property_staff`. Receptionists land straight on `/app/pos`, can check guests in/out and issue QR receipts, and are blocked at both router and PostgreSQL trigger/RLS level from deleting stays, altering payments, discounting below rack rate, or opening `/app/settings` or `/app/staff`.
-- **Today at a Glance & Live Room Board (`/app`, `/app/rooms`):** Real-time **Occupancy %**, **ADR**, **RevPAR**, Today's Arrivals & Departures, 1-click housekeeping toggles (`Clean` / `Occupied` / `Dirty` / `Maintenance`), and **Daily Shift Cash-Up by Staff & Channel** inside `/app/financials`.
-- **Interactive Theme Playground (`/app/playground`):** Full-screen zero-DB customization studio allowing landlords to experiment with colors, surfaces, fonts, and live previews safely.
+- **Walk-In Front Office POS (`/app/pos`):** Pick check-in/out dates → live overlap-filtered room picker → capture guest name, phone & NRC/Passport → collect Cash, Bank Transfer, Card, or MoMo → print a live scannable QR stay receipt (branded with the lodge's custom logo when enabled).
+- **2.5D Isometric Lodge Compound Map & 14-Day Booking Tape Chart (`/app/rooms`):** Switch between an interactive **2.5D Isometric Compound Map** (`LodgeCompoundMap.vue` — Chalets, Suites, Apartments & Reception walkways), a **14-Day Drag-to-Book Availability Tape Chart** (`LodgeTapeChart.vue`), and the **Quick Housekeeping Card Grid**.
+- **3-Role Anti-Leakage Staff Accountability Hub (`/app/staff`, Owner-Only):** Authorize **Receptionists** (rack-rate locked), **Lodge Managers** (custom/corporate discount override authority), and **Housekeeping** (zero-finance, zero-guest-PII access restricted strictly to `/app/rooms` & `/app/maintenance` at router, API, and PostgreSQL RLS levels). Includes **1-Click WhatsApp `?staffInvite` Onboarding Links**, live per-staff Cash/MoMo shift totals, **Inspect Shift Audit Drawer**, 3-role promotion modal, safe delete with `Suspend Instead`, and a **Visual 4-Column RLS Role Permissions Matrix (`OWN | MGR | REC | HSK`)**.
+- **Today at a Glance (`/app`):** Real-time **Occupancy %**, **ADR**, **RevPAR**, Today's Arrivals & Departures, and **Daily Shift Cash-Up by Staff & Channel** inside `/app/financials`.
 
 ### 🎓 Student & Tenant Resident Portal (`/tenant`)
 - **Live Rent Balance & Due Dates:** Assigned room/bed details, balance due, overdue status, and live **Check Status** refresh on `/account-pending` if waiting for landlord assignment.
@@ -146,10 +150,10 @@ PandaStays enforces database-verified role separation across **Platform Superadm
 
 ```
 PandaStay/
-├── .github/workflows/ci.yml           # Node 22 CI pipeline (180 automated tests + Vite build)
+├── .github/workflows/ci.yml           # Node 22 CI pipeline (365 automated tests + Vite build)
 ├── Docs/
-│   ├── API.md                         # REST API, Webhook, Cron & /api/admin/* Reference (v2.1)
-│   ├── ARCHITECTURE.md                # ADRs, Tri-Portal Topology, RLS Matrix & Audit History (v2.1)
+│   ├── API.md                         # REST API, Webhook, Cron, /api/stays & /api/admin Reference (v3.2)
+│   ├── ARCHITECTURE.md                # ADRs, Tri-Portal Topology, RLS Matrix & Audit History (v3.2)
 │   ├── SRS.md                         # IEEE-830 Software Requirements Specification
 │   └── screenshots/                   # Application screenshots for README
 ├── Design.md                          # Tactile Bento Grid Design System & Tokens
@@ -159,25 +163,25 @@ PandaStay/
 │   │   └── index.js                   # Vercel Serverless entry point (bodyParser: false for HMAC)
 │   ├── server/                        # Express 5 API Gateway
 │   │   ├── config/supabase.js         # Service-role & auth Supabase clients
-│   │   ├── middleware/auth.js         # requireUser, requireLandlord (hold check), requireSuperAdmin
-│   │   ├── routes/                    # payments.js, webhooks.js, receipts.js, admin.js
+│   │   ├── middleware/auth.js         # requireUser, requireLandlord, requirePropertyAccess, requireSuperAdmin
+│   │   ├── routes/                    # payments.js, stays.js, webhooks.js, receipts.js, admin.js
 │   │   ├── services/                  # lenco.js, reconciliation.js, alerts.js
 │   │   ├── app.js                     # Serverless-ready Express app (Vercel CORS, /api/health, /api/internal/reconcile)
 │   │   └── index.js                   # Standalone Node runner & fail-closed startup (Port 3001)
 │   ├── src/
-│   │   ├── components/                # BedGrid, BedIcon, BentoSkeleton, BrandLogo, CreatePropertyModal, Modals
+│   │   ├── components/                # BedGrid, LodgeCompoundMap, LodgeTapeChart, TourGuide, ReceiptVoucher, Modals
 │   │   ├── layouts/                   # AppLayout.vue, TenantLayout.vue, AdminLayout.vue
-│   │   ├── lib/                       # auth.js, store.js, billingEngine.js, leaseDepositEngine.js, pricingPlans.js, adminUtils.js, paymentsStatus.js, receiptPrinter.js, theme.js
+│   │   ├── lib/                       # auth, store, hospitalityEngine, lodgeMapLayout, lodgeTapeChart, staffAccountability, propertyBranding, businessCardEngine, tourGuide, billingEngine, leaseDepositEngine, referralEngine, adminUtils, pricingPlans, receiptPrinter, theme
 │   │   ├── router/                    # Lazy-loaded Vue Router index.js & pure unit-tested guard.js
-│   │   ├── services/                  # propertyService, tenantService, paymentService, billingService, reportService, adminService
-│   │   └── views/                     # Landing, Legal (/privacy,/terms,/contact), Landlord, Resident, Superadmin, AccountHeld, AccountPending, PublicVerification
+│   │   ├── services/                  # propertyService, tenantService, stayService, paymentService, billingService, reportService, adminService
+│   │   └── views/                     # Landing, Legal, Landlord, Lodge POS, BusinessCardStudio, InteractivePlayground, Resident, Superadmin, /verify/:id
 │   ├── supabase/
 │   │   ├── migrations/
-│   │   │   └── 20261212_production_baseline.sql  # Consolidated idempotent production baseline
-│   │   ├── email-templates/           # 4 branded Supabase Auth HTML templates (Confirm, Magic Link, Reset, Change Email)
+│   │   │   └── 20261212_production_baseline.sql  # Consolidated idempotent production baseline (17 tables + RLS)
+│   │   ├── email-templates/           # 4 branded Supabase Auth HTML templates
 │   │   ├── README.md                  # Safe live migration guide & reset warnings
 │   │   └── schema.reset.sql           # DESTRUCTIVE local/throwaway reset only
-│   ├── scripts/                       # 8 automated test suites (180 checks) + pure-vector PDF generator
+│   ├── scripts/                       # 10 automated test suites (365 checks) + pure-vector PDF generators
 │   ├── package.json                   # Node 22.x engine, start/dev/server/build/test scripts
 │   └── vercel.json                    # Full-stack Vercel rewrites (/api/* -> /api/index.js, SPA -> /index.html)
 └── README.md                          # Master repository documentation
@@ -262,7 +266,7 @@ npm run server
 
 ---
 
-## 🧪 Automated Test & Verification Suites (266 Checks)
+## 🧪 Automated Test & Verification Suites (365 Checks)
 
 Run all 10 automated suites at once:
 ```bash
@@ -277,11 +281,11 @@ npm test
 | `npm run test:round5` | 38 | `vercel.json` + `api/index.js` `bodyParser: false`, fabricated data audit, role guard isolation, `link_tenant_profile`, alerts |
 | `npm run test:round6` | 25 | Demo string removal, property onboarding & multi-property, legal routes, `PAYMENTS_ENABLED=false` boot, `/api/health`, `/api/internal/reconcile` |
 | `npm run test:billing` | 26 | FIFO multi-month allocation, off-by-one due dates, failed/pending isolation, fees, `wa.me` links, baseline SQL |
-| `npm run test:superadmin` | 28 | `/admin` isolation, landlord hold enforcement (`/account-held` + `ACCOUNT_ON_HOLD`), CSV export, migration grants |
+| `npm run test:superadmin` | 43 | `/admin` isolation, landlord hold enforcement, agent payouts & post-signup attribution, 30-day trial radar, 5-step workspace inspector, SaaS receipts & 6-month profit cockpit |
 | `npm run test:leases` | 35 | Lease renewal/end date math, dynamic semester labels, deposit escrow & deduction validation, lazy route code-splitting |
 | `npm run test:e2e` | 13 | Zambian phone normalization, mock MoMo collection, tampered webhook rejection, QR receipt & DOM XSS escaping |
-| `npm run test:workflows` | 26 | Universal property mode, 10-province Zambia picker, referrals (15% × 3 mo), utility charges, tenant CRUD/vacate, Theme Studio Playground |
-| `npm run test:hospitality` | 60 | Overlap prevention, nights/ADR/RevPAR/staff cash-up math, receptionist RBAC, dual QR PII masking, `⌘K` search & alerts, 3-way Superadmin split, unified SQL |
+| `npm run test:workflows` | 28 | Universal property mode, 10-province Zambia picker, referrals (15% × 3 mo), utility charges, tenant CRUD/vacate, Theme Studio Playground & Spotlight TourGuide |
+| `npm run test:hospitality` | 142 | Overlap prevention, ADR/RevPAR/staff cash-up, 2.5D Isometric Compound Map, 14-Day Tape Chart, 3-role Staff Accountability (`Receptionist` / `Manager` / `Housekeeping`) & Permissions Matrix, custom receipt logos & Business Card Studio |
 | `npm run build` | — | Full Vite production bundle compilation |
 
 ---
@@ -289,8 +293,8 @@ npm test
 ## 📚 Documentation Index
 
 - 📄 [**Software Requirements Specification (SRS)**](Docs/SRS.md)
-- 🔌 [**API & Webhook Specification (v2.1)**](Docs/API.md)
-- 🏗️ [**Architecture & Security Specification (v2.1)**](Docs/ARCHITECTURE.md)
+- 🔌 [**API & Webhook Specification (v3.2)**](Docs/API.md)
+- 🏗️ [**Architecture & Security Specification (v3.2)**](Docs/ARCHITECTURE.md)
 - 🗄️ [**Supabase Migration & Email Template Guide**](pandastays-web/supabase/README.md)
 - 🎨 [**Tactile Bento Design System**](Design.md)
 - 💼 [**Official Customer Price List PDF**](PandaStays-Price-List.pdf)
