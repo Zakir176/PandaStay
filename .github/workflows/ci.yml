@@ -50,12 +50,21 @@ jobs:
       - name: Run Superadmin & Hold Enforcement Suite
         run: npm run test:superadmin
 
+      - name: Run Lease Lifecycle, Escrow & Code-Splitting Suite
+        run: npm run test:leases
+
       - name: Run End-to-End Payment & Receipt Suite
         run: npm run test:e2e
         env:
           NODE_ENV: development
           LENCO_MOCK: "true"
           LENCO_SECRET_KEY: test_lenco_secret_for_local_dev_key
+
+      - name: Run Core Workflows, Referrals, Playground & Tour Suite
+        run: npm run test:workflows
+
+      - name: Run Executive Lodge POS, Staff RBAC & Branding Suite
+        run: npm run test:hospitality
 
       - name: Run Production Build
         run: npm run build
