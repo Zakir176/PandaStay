@@ -23,6 +23,10 @@ const props = defineProps({
   activeFilter: {
     type: String,
     default: 'all'
+  },
+  hideFinancials: {
+    type: Boolean,
+    default: false
   }
 })
 
@@ -133,7 +137,7 @@ const formatShortDate = (iso) => {
 }
 
 const calloutHeadline = (room) => {
-  if (room.activeStay) {
+  if (room.activeStay && !props.hideFinancials) {
     const first = String(room.activeStay.guest_name || 'Guest').split(' ')[0]
     return `${room.room_number} • ${first}`
   }
@@ -141,6 +145,9 @@ const calloutHeadline = (room) => {
 }
 
 const calloutSubline = (room) => {
+  if (props.hideFinancials) {
+    return `${statusMeta(room.boardStatus).short} • MAX ${room.capacity || 2}`
+  }
   if (room.activeStay) {
     return `CHECK-OUT ${formatShortDate(room.activeStay.check_out_date)}`
   }
