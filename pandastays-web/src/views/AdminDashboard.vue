@@ -43,6 +43,12 @@ const nudgeLandlordWhatsApp = (landlord) => {
     window.open(url, '_blank', 'noopener,noreferrer')
   }
 }
+
+const maxSeriesGross = (series) => {
+  const months = series?.months || []
+  const maxVal = Math.max(...months.map((m) => Number(m.grossCollected || 0)), 1)
+  return maxVal
+}
 </script>
 
 <template>
@@ -339,6 +345,172 @@ const nudgeLandlordWhatsApp = (landlord) => {
               </p>
             </div>
           </div>
+        </div>
+      </div>
+
+      <!-- TIER 1C: 6-MONTH FOUNDER NET PROFIT COCKPIT + 30-DAY FREE TRIAL CONVERSION RADAR -->
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+        <!-- 6-Month Founder Revenue, Agent Cut & Hosting Break-Even Cockpit -->
+        <div
+          v-if="overview.revenueSeries"
+          data-founder-profit-cockpit="true"
+          class="card-bento p-5 bg-surface lg:col-span-7 flex flex-col justify-between space-y-4"
+        >
+          <div class="flex flex-wrap items-start justify-between gap-2 border-b border-border-card pb-3">
+            <div>
+              <p class="text-[10px] font-bold uppercase tracking-wider text-primary">6-Month Financial Cockpit</p>
+              <h2 class="text-sm sm:text-base font-bold text-on-surface">
+                Gross SaaS Income vs. True Founder Net (After 15% Agent Cuts)
+              </h2>
+            </div>
+            <div class="flex items-center gap-2">
+              <span
+                class="badge-pill text-[10px] font-data-mono font-bold"
+                :class="overview.revenueSeries.momGrowthPct >= 0 ? 'bg-primary-container text-primary' : 'bg-tertiary-container text-tertiary'"
+              >
+                {{ overview.revenueSeries.momGrowthPct >= 0 ? '+' : '' }}{{ overview.revenueSeries.momGrowthPct }}% MoM
+              </span>
+              <span
+                class="badge-pill text-[10px] font-bold"
+                :class="overview.revenueSeries.isBreakEvenReached ? 'bg-hero-dark text-[#F5B942]' : 'bg-surface-dim text-on-surface-variant'"
+              >
+                {{ overview.revenueSeries.isBreakEvenReached ? 'Profitable Above Hosting' : `${overview.revenueSeries.currentHostingCoveredPct}% Hosting Covered` }}
+              </span>
+            </div>
+          </div>
+
+          <!-- 6-Month Visual Bar Chart -->
+          <div class="grid grid-cols-6 gap-2.5 items-end pt-2 h-40">
+            <div
+              v-for="m in overview.revenueSeries.months"
+              :key="m.monthKey"
+              class="flex flex-col items-center justify-end h-full gap-1.5"
+            >
+              <span class="text-[10px] font-data-mono font-bold text-on-surface">
+                {{ m.founderNet > 0 ? `K${Math.round(m.founderNet).toLocaleString()}` : 'K0' }}
+              </span>
+              <div class="w-full max-w-[44px] h-24 bg-surface-dim rounded-xl border border-border-card/80 p-1 flex flex-col justify-end overflow-hidden">
+                <!-- Agent 15% Cut Cap Segment -->
+                <div
+                  v-if="m.agentCommission > 0"
+                  class="w-full bg-[#F5B942] rounded-t-md transition-all"
+                  :style="{ height: `${Math.max(8, Math.round((m.agentCommission / maxSeriesGross(overview.revenueSeries)) * 100))}%` }"
+                  :title="`Agent 15% Cut: ZMW ${m.agentCommission}`"
+                ></div>
+                <!-- Founder Net Retained Segment -->
+                <div
+                  class="w-full bg-primary rounded-b-md transition-all"
+                  :class="m.agentCommission === 0 ? 'rounded-t-md' : ''"
+                  :style="{ height: `${m.founderNet > 0 ? Math.max(10, Math.round((m.founderNet / maxSeriesGross(overview.revenueSeries)) * 100)) : 3}%` }"
+                  :title="`Founder Net: ZMW ${m.founderNet}`"
+                ></div>
+              </div>
+              <span class="text-[10px] font-data-mono text-on-surface-muted font-semibold">{{ m.label }}</span>
+            </div>
+          </div>
+
+          <!-- Break-Even Hosting Cost Progress Strip -->
+          <div class="p-3 rounded-2xl bg-surface-dim border border-border-card space-y-1.5 text-xs">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <span class="font-semibold text-on-surface">
+                This Month Net Take-Home: <strong class="font-data-mono text-primary">ZMW {{ Number(overview.revenueSeries.currentMonthNet || 0).toLocaleString() }}</strong>
+                <span class="text-on-surface-muted font-normal text-[11px]">
+                  (Gross K{{ Number(overview.revenueSeries.currentMonthGross || 0).toLocaleString() }} &minus; Agent K{{ Number(overview.revenueSeries.currentMonthAgentCut || 0).toLocaleString() }})
+                </span>
+              </span>
+              <span class="text-[11px] font-data-mono text-on-surface-variant">
+                Pro Hosting Benchmark: K{{ overview.revenueSeries.serverMonthlyCostZmw }}/mo
+              </span>
+            </div>
+            <div class="w-full h-2 rounded-full bg-surface border border-border-card overflow-hidden">
+              <div
+                class="h-full bg-primary transition-all"
+                :style="{ width: `${overview.revenueSeries.currentHostingCoveredPct}%` }"
+              ></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 30-Day "Month 1 Free" Pilot Trial Conversion Radar -->
+        <div
+          data-trial-conversion-radar="true"
+          class="card-bento p-5 bg-surface lg:col-span-5 flex flex-col justify-between space-y-3.5"
+        >
+          <div class="flex items-start justify-between gap-2 border-b border-border-card pb-3">
+            <div>
+              <p class="text-[10px] font-bold uppercase tracking-wider text-tertiary">Month 1 Free &rarr; Month 2 Paid</p>
+              <h2 class="text-sm sm:text-base font-bold text-on-surface">
+                30-Day Free Trial Conversion Radar
+              </h2>
+            </div>
+            <span class="badge-pill bg-tertiary-container/60 text-tertiary text-[10px] font-data-mono font-bold">
+              {{ (overview.trialRadar || []).length }} Pilot(s)
+            </span>
+          </div>
+
+          <div
+            v-if="!overview.trialRadar || overview.trialRadar.length === 0"
+            class="py-8 text-center text-xs text-on-surface-variant bg-surface-dim/50 rounded-2xl border border-dashed border-border-card"
+          >
+            <span class="material-symbols-outlined text-2xl text-primary block mb-1">rocket_launch</span>
+            No accounts currently on free pilot trial — all active landlords are on paid plans.
+          </div>
+
+          <div v-else class="space-y-2.5 max-h-60 overflow-y-auto pr-1">
+            <div
+              v-for="pilot in overview.trialRadar.slice(0, 6)"
+              :key="pilot.id"
+              class="p-3 rounded-2xl bg-surface-dim/75 border border-border-card flex items-center justify-between gap-2.5 text-xs"
+            >
+              <div class="min-w-0">
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <span class="font-bold text-on-surface truncate">{{ pilot.name }}</span>
+                  <span
+                    class="badge-pill text-[9px] font-data-mono font-bold"
+                    :class="
+                      pilot.trial_status?.isExpired
+                        ? 'bg-error-container text-error'
+                        : pilot.trial_status?.isExpiringSoon
+                          ? 'bg-tertiary-container text-tertiary'
+                          : 'bg-primary-container text-primary'
+                    "
+                  >
+                    {{ pilot.trial_status?.badgeLabel || '30d Trial' }}
+                  </span>
+                </div>
+                <p class="text-[11px] text-on-surface-variant truncate mt-0.5">
+                  Setup {{ pilot.onboarding_health?.percent ?? 20 }}% &bull; Rec: <strong class="text-primary font-data-mono">{{ pilot.trial_status?.recommendedLabel }}</strong>
+                </p>
+              </div>
+
+              <div class="flex items-center gap-1.5 shrink-0">
+                <button
+                  v-if="pilot.phone"
+                  type="button"
+                  @click="nudgeLandlordWhatsApp(pilot)"
+                  class="px-2.5 py-1.5 rounded-full bg-[#16A34A] hover:bg-[#15803D] text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                  title="Send Month 2 plan WhatsApp conversion message"
+                >
+                  <span class="material-symbols-outlined text-[13px]">chat</span>
+                  <span>Convert</span>
+                </button>
+                <router-link
+                  to="/admin/landlords"
+                  class="px-2.5 py-1.5 rounded-full border border-border-card bg-surface text-[11px] font-semibold text-on-surface hover:bg-surface-dim"
+                >
+                  Plan
+                </router-link>
+              </div>
+            </div>
+          </div>
+
+          <router-link
+            to="/admin/landlords"
+            class="text-xs font-semibold text-primary hover:underline inline-flex items-center gap-1 pt-1"
+          >
+            <span>Open full Landlords Directory &amp; Workspace Inspector</span>
+            <span>&rarr;</span>
+          </router-link>
         </div>
       </div>
 
