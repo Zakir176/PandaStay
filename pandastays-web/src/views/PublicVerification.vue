@@ -108,6 +108,7 @@ const handlePrintReceipt = async () => {
         paid_at: record.value.paid_at,
         tenant_name: record.value.payer,
         property_name: record.value.property,
+        property_logo_url: record.value.property_logo_url || '',
         bed_label: record.value.bed,
         method_label: record.value.method,
         check_in_date: record.value.check_in_date || '',
@@ -117,7 +118,8 @@ const handlePrintReceipt = async () => {
       },
       {
         type: record.value.receipt_type === 'stay' ? 'STAY' : 'RECEIPT',
-        propertyName: record.value.property
+        propertyName: record.value.property,
+        propertyLogoUrl: record.value.property_logo_url || ''
       }
     )
   } finally {
