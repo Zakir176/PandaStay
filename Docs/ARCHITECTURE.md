@@ -1,16 +1,16 @@
 # PandaStays Architecture & Security Specification
 
-**Document Version:** 3.0.0 (Universal Basic Suite + Executive Lodge POS & Unified Baseline Release)  
+**Document Version:** 3.2.0 (3-Tier Staff RBAC, Custom Branding, Business Card Studio & Founder Profit Cockpit)  
 **Production Domain:** `https://pandastays.net`  
 **Standard:** C4 Model / ISO 27001 Security Architecture Guidelines  
-**Status:** Production-Hardened (266 Automated Tests Passing)  
+**Status:** Production-Hardened (365 Automated Tests Passing)  
 **Security Classification:** Confidential / Proprietary
 
 ---
 
 ## 1. Architectural Philosophy & Core Decisions (ADRs)
 
-PandaStays is engineered for **Property, Boarding House & Lodge Operations** across all of Zambia. Nine architectural decisions govern the platform:
+PandaStays is engineered for **Property, Boarding House & Lodge Operations** across all of Zambia. Ten architectural decisions govern the platform:
 
 ### ADR-1: Universal Property Mode (`boarding_house` | `residential` | `hospitality`)
 One adaptive codebase powers three operational modes via `properties.property_type` and `src/lib/propertyTerminology.js`:
@@ -38,8 +38,14 @@ Platform administration (`/admin/*`) is verified strictly against `public.platfo
 ### ADR-8: Domain-Authenticated Email Infrastructure (Cloudflare + Resend)
 `pandastays.net` DNS is managed on **Cloudflare** (grey-cloud DNS-only CNAMEs for Vercel auto-SSL + Cloudflare Email Routing forwarding `support@pandastays.net` and `zakir@pandastays.net` to a dedicated business inbox). Supabase Auth sends branded HTML confirmation, magic link, and password-reset emails via **Resend Custom SMTP** (`noreply@pandastays.net`, DKIM/SPF verified) — eliminating built-in rate limits and SMTP IP blocks.
 
-### ADR-9: Anti-Leakage Hospitality POS & Unified Tenancy/Stay Ledger
-`public.payments` enforces `((tenancy_id IS NOT NULL)::int + (stay_id IS NOT NULL)::int = 1)` and stamps `recorded_by = auth.uid()` on every server-mediated write (`REVOKE INSERT, UPDATE, DELETE` from `authenticated`). Receptionist logins in `public.property_staff` can check guests in/out and print QR receipts via `/api/stays/*` (`requirePropertyAccess`), while PostgreSQL triggers (`prevent_stay_date_overlap`, `enforce_stay_anti_leakage`), API rack-rate checks, and `guard.js` block double-bookings, discounts below rack rate, stay deletions, or access to `/app/staff` and `/app/settings`.
+### ADR-9: Anti-Leakage Hospitality POS, 3-Tier Staff RBAC & Unified Tenancy/Stay Ledger
+`public.payments` enforces `((tenancy_id IS NOT NULL)::int + (stay_id IS NOT NULL)::int = 1)` and stamps `recorded_by = auth.uid()` on every server-mediated write (`REVOKE INSERT, UPDATE, DELETE` from `authenticated`). `public.property_staff` supports three granular roles:
+- **`receptionist`:** Rack-rate locked front-desk POS check-ins/outs, QR receipts, and housekeeping.
+- **`manager`:** Full front-desk POS plus authority to approve custom or corporate nightly rate discounts.
+- **`housekeeping`:** Zero-finance, zero-PII isolation (`my_frontdesk_staff_property_ids()` excludes `housekeeping` from `stays` and `payments` RLS, Express `/api/stays` blocks financial/POS endpoints with `403`, and `guard.js` restricts navigation strictly to `/app/rooms` and `/app/maintenance`).
+
+### ADR-10: XSS-Safe Custom Property Branding & Client-Side 300-DPI Business Card Studio
+Properties store `logo_url`, `use_custom_receipt_logo`, and `business_card_config` directly on `public.properties`. Uploaded logos are rasterized client-side via HTML5 `<canvas>` (`compressImageFileToLogoDataUrl`) and strictly validated (`isSafeLogoUrl` blocks `javascript:`, `http:`, and raw `data:image/svg+xml` script vectors) before appearing on digital vouchers, printed PDFs, public `/verify/:token` certificates, or the owner-only **Business Card Studio** (`/app/business-cards`, exporting 300-DPI softcopy PNGs and A4 8-up trim-mark print sheets).
 
 ---
 
@@ -70,14 +76,14 @@ flowchart TD
 
 Live databases **only** apply sequential files from `pandastays-web/supabase/migrations/` (never `schema.reset.sql`):
 
-1. **`20261212_production_baseline.sql`** *(Unified Self-Contained Baseline — 16 Tables)* — Single idempotent baseline containing:
-   - Universal + Executive property mode (`boarding_house`, `residential`, `hospitality`), lodge room columns (`room_category`, `nightly_rate`, `housekeeping_status`), `property_staff` (anti-leakage receptionist/manager auth + `link_staff_profile()`), `stays` (with `prevent_stay_date_overlap()` and `enforce_stay_anti_leakage()` triggers), and unified `payments` (`tenancy_id` XOR `stay_id`, `recorded_by`, QR `verification_token`, `needs_review`).
+1. **`20261212_production_baseline.sql`** *(Unified Self-Contained Baseline — 17 Tables)* — Single idempotent baseline containing:
+   - Universal + Executive property mode (`boarding_house`, `residential`, `hospitality`), custom property branding (`logo_url`, `use_custom_receipt_logo`, `business_card_config`), lodge room columns (`room_category`, `nightly_rate`, `housekeeping_status`), `property_staff` (`receptionist` | `manager` | `housekeeping` + `link_staff_profile()`), `stays` (with `prevent_stay_date_overlap()` and `enforce_stay_anti_leakage()` triggers), and unified `payments` (`tenancy_id` XOR `stay_id`, `recorded_by`, QR `verification_token`, `needs_review`).
    - `rent_charges` table (with `charge_type` utility categories), `rent_charge_balances` & `tenancy_billing_summary` (`security_invoker = true`) FIFO views, and `generate_monthly_rent_charges()` RPC.
    - Persistent `bed_spaces` reservation columns (`reserved_by_name`, `reserved_by_phone`, `reservation_notes`, `reserved_at`, `reserved_until`).
    - Lease lifecycle & deposit escrow columns on `tenancies`.
-   - Superadmin tables (`platform_admins`, `landlord_subscription_payments`, `admin_audit_log`, `sales_agents`), landlord hold/subscription columns, and Dual-Tier Bronze–Platinum pricing tier constraints.
+   - Superadmin tables (`platform_admins`, `landlord_subscription_payments`, `admin_audit_log`, `sales_agents`, `sales_agent_payouts`), landlord hold/subscription columns, and Dual-Tier + Lodge Bronze–Platinum pricing tier constraints.
    - Auth triggers (`handle_new_landlord` with staff guard, `link_tenant_on_confirm`, `link_staff_on_confirm`, unlinked-only `link_tenant_profile()` & `link_staff_profile()`).
-   - Strict cycle-free multi-tenant RLS lockdown (`my_landlord_*_ids()`, `my_staff_*_ids()`, `my_tenant_*_ids()`) and full `anon` privilege revocation.
+   - Strict cycle-free multi-tenant RLS lockdown (`my_landlord_*_ids()`, `my_staff_property_ids()`, `my_frontdesk_staff_property_ids()`, `my_tenant_*_ids()`) and full `anon` privilege revocation.
 
 ---
 
@@ -96,8 +102,9 @@ Live databases **only** apply sequential files from `pandastays-web/supabase/mig
 | `rent_charges` | `SELECT, INSERT, UPDATE` | Landlord / Tenant | Landlord: `my_landlord_tenancy_ids()` (soft-void only; no DELETE). Tenant: read-only via `my_tenant_tenancy_ids()`. |
 | `rent_charge_balances` & `tenancy_billing_summary` | `SELECT` | Authenticated | `WITH (security_invoker = true)` — inherits caller RLS automatically. |
 | `property_staff` | `ALL` / `SELECT` | Landlord / Staff | Owner: full CRUD on own property staff. Staff: `SELECT` own row only (`auth_user_id = auth.uid()`). |
-| `stays` | `ALL` / `SELECT, INSERT, UPDATE` | Landlord / Staff | Owner: full control. Staff: `SELECT`, `INSERT`, check-out `UPDATE` only (NO `DELETE`, NO price reduction or cancellation via trigger). |
-| `payments` | `SELECT` | Landlord / Staff / Tenant | Client read-only (`my_landlord_tenancy_ids()` OR `my_landlord_stay_ids()` / `my_staff_stay_ids()` / `my_tenant_tenancy_ids()`); all writes go through Express `service_role`. |
+| `stays` | `ALL` / `SELECT, INSERT, UPDATE` | Landlord / Front-Desk Staff | Owner: full control. Front-desk staff (`receptionist` \| `manager` via `my_frontdesk_staff_property_ids()`): `SELECT`, `INSERT`, check-out `UPDATE` only (`housekeeping` has zero access). |
+| `payments` | `SELECT` | Landlord / Front-Desk Staff / Tenant | Client read-only (`my_landlord_tenancy_ids()` OR `my_landlord_stay_ids()` / `my_staff_stay_ids()` / `my_tenant_tenancy_ids()`; `housekeeping` excluded); all writes via Express `service_role`. |
+| `sales_agents` & `sales_agent_payouts` | None (Client) | Backend Only | `REVOKE ALL` from `anon` and `authenticated`; Superadmin `/api/admin/referrals/*` `service_role` only. |
 | `reports` | `ALL` / `SELECT, INSERT` | Landlord / Tenant | Landlord: `my_landlord_property_ids()`. Tenant: `my_tenant_ids()`. |
 | `reminder_log` | `SELECT, INSERT` | Landlord | `my_landlord_tenancy_ids()`. |
 | `landlord_subscription_payments` | `SELECT` | Landlord | `landlord_id = auth.uid()`. Writes strictly via `/api/admin/*`. |
@@ -114,9 +121,9 @@ Live databases **only** apply sequential files from `pandastays-web/supabase/mig
 | **Round 5** | Vercel `api/index.js` (`bodyParser: false`), eliminated fabricated fallback data, strict `null` pending role (`/account-pending`), `link_tenant_profile()` unlinked-only guard, `ALERT_WEBHOOK_URL` alerts, destructive `schema.reset.sql` isolation. | `npm run test:round5` (38 checks) |
 | **Round 6 / Go-Live** | Zero demo strings in operational views, brand-new landlord `CreatePropertyModal` + multi-property switcher, `PAYMENTS_ENABLED=false`, `/api/health`, fail-closed `/api/internal/reconcile`, public legal pages, DOM XSS escaping in `receiptPrinter.js`, Node 22 CI. | `npm run test:round6` (25 checks) & `test:e2e` (13 checks) |
 | **Phase 2 (Billing & Ops)** | Monthly `rent_charges` FIFO allocation, off-by-one due-date verification, failed/pending isolation, tenant-paid fee display, one-tap `wa.me` reminders + `reminder_log`, persistent bed reservations. | `npm run test:billing` (26 checks) |
-| **Superadmin Command Center** | Database-verified `platform_admins`, `/api/admin/*`, Bronze–Platinum tiers, landlord hold enforcement (`guard.js` + `requireLandlord`), Student Safety Shield, subscription ledger + CSV export, `needs_review` radar, immutable `admin_audit_log`. | `npm run test:superadmin` (28 checks) |
+| **Superadmin Command Center** | Database-verified `platform_admins`, `/api/admin/*`, Bronze–Platinum Boarding/Rental/Lodge tiers, landlord hold enforcement, agent payouts (`sales_agent_payouts`) & post-signup attribution, 30-day free trial radar, 5-step workspace inspector, SaaS PDF receipts, 6-month Founder Net Profit cockpit, immutable `admin_audit_log`. | `npm run test:superadmin` (43 checks) |
 | **Track 3 (Leases, Escrow & Perf)** | Pure-tested lease renewal/end math, dynamic semesters, real deposit escrow & deduction persistence, lazy-loaded Vue route chunks, live RLS lockdown & `on_auth_user_created` signup trigger. | `npm run test:leases` (35 checks) |
-| **Universal Mode, Referrals & Studio** | Boarding vs Residential modes, 10-province cascading Zambia picker, 15% × 3-month Sales Agent tracking, optional utility billing, tenant CRUD/vacate, `/app/playground` Theme Studio. | `npm run test:workflows` (26 checks) |
-| **Executive Suite (Lodge POS)** | Hospitality mode (`property_type = 'hospitality'`), date-overlap & anti-leakage triggers, `/api/stays/*`, receptionist RBAC (`/app/pos`), ADR/RevPAR/staff cash-up math, dual tenancy+stay QR verification PII masking, `⌘K` hospitality search & 3-way Superadmin split. | `npm run test:hospitality` (60 checks) |
+| **Universal Mode, Referrals & Tour** | Boarding vs Residential modes, 10-province cascading Zambia picker, 15% × 3-month Sales Agent tracking, optional utility billing, tenant CRUD/vacate, `/app/playground` Theme Studio, adaptive Spotlight `TourGuide.vue`. | `npm run test:workflows` (28 checks) |
+| **Executive Suite, Staff RBAC & Branding** | Hospitality POS, 2.5D Isometric Compound Map, 14-Day Drag-to-Book Tape Chart, 3-role Staff Accountability (`receptionist` / `manager` / zero-PII `housekeeping`) + `?staffInvite` WhatsApp links + Permissions Matrix, XSS-safe custom receipt logos & 300-DPI Business Card Studio (`/app/business-cards`). | `npm run test:hospitality` (142 checks) |
 
-**Total Automated Regression Coverage:** **266 / 266 checks passing** via `npm test` and enforced in GitHub Actions (`.github/workflows/ci.yml` on Node 22).
+**Total Automated Regression Coverage:** **365 / 365 checks passing** via `npm test` and enforced in GitHub Actions (`.github/workflows/ci.yml` on Node 22).
