@@ -184,11 +184,11 @@ export const RESIDENTIAL_PRICING_PLANS = [
 ]
 
 export const ADMIN_PLAN_PRESETS = [
-  { id: 'pilot_free', label: 'First Month Free (Pilot — K0)', defaultFee: 0 },
-  { id: 'bronze', label: 'Bronze — Boarding K120 / Rental K180', defaultFee: 120, residentialFee: 180 },
-  { id: 'silver', label: 'Silver — Boarding K200 / Rental K300', defaultFee: 200, residentialFee: 300 },
-  { id: 'gold', label: 'Gold — Boarding K320 / Rental K480', defaultFee: 320, residentialFee: 480 },
-  { id: 'platinum', label: 'Platinum — Boarding K500 / Rental K750', defaultFee: 500, residentialFee: 750 }
+  { id: 'pilot_free', label: 'First Month Free (Pilot — K0)', defaultFee: 0, residentialFee: 0, hospitalityFee: 0 },
+  { id: 'bronze', label: 'Bronze — Boarding K120 / Rental K180 / Lodge K250', defaultFee: 120, residentialFee: 180, hospitalityFee: 250 },
+  { id: 'silver', label: 'Silver — Boarding K200 / Rental K300 / Lodge K450', defaultFee: 200, residentialFee: 300, hospitalityFee: 450 },
+  { id: 'gold', label: 'Gold — Boarding K320 / Rental K480 / Lodge K750', defaultFee: 320, residentialFee: 480, hospitalityFee: 750 },
+  { id: 'platinum', label: 'Platinum — Boarding K500 / Rental K750 / Lodge K1,200', defaultFee: 500, residentialFee: 750, hospitalityFee: 1200 }
 ]
 
 export const LEGACY_PLAN_LABELS = {
@@ -208,6 +208,9 @@ export function formatSubscriptionPlanLabel(planId) {
 export function getDefaultFeeForPlan(planId, propertyCategory = 'boarding_house') {
   const preset = ADMIN_PLAN_PRESETS.find((p) => p.id === planId)
   if (!preset) return null
+  if (propertyCategory === 'hospitality' && typeof preset.hospitalityFee === 'number') {
+    return preset.hospitalityFee
+  }
   if (propertyCategory === 'residential' && typeof preset.residentialFee === 'number') {
     return preset.residentialFee
   }
