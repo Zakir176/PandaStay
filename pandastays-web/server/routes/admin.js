@@ -8,6 +8,11 @@ import {
   normalizeReferralCode,
   computeAgentCommissions
 } from '../../src/lib/referralEngine.js'
+import {
+  computeTrialStatus,
+  computeOnboardingHealth,
+  computeSixMonthFounderSeries
+} from '../../src/lib/adminUtils.js'
 
 const router = express.Router()
 
@@ -171,7 +176,7 @@ function buildEnrichedLandlords({ landlords, properties, rooms, bedSpaces, tenan
       paidThisMonthAmount >= monthlyFee ||
       (paidUntil && paidUntil >= todayIso)
 
-    return {
+    const enrichedRow = {
       id: l.id,
       name: l.name,
       email: l.email,
@@ -210,6 +215,10 @@ function buildEnrichedLandlords({ landlords, properties, rooms, bedSpaces, tenan
       student_gmv_total: studentGmvTotal,
       created_at: l.created_at
     }
+
+    enrichedRow.trial_status = computeTrialStatus(enrichedRow)
+    enrichedRow.onboarding_health = computeOnboardingHealth(enrichedRow)
+    return enrichedRow
   })
 }
 
@@ -226,7 +235,7 @@ router.get('/me', (req, res) => {
  */
 router.get('/overview', async (req, res) => {
   try {
-    const [landlords, properties, rooms, bedSpaces, tenants, tenancies, stays, propertyStaff, payments, subPayments] = await Promise.all([
+    const [landlords, properties, rooms, bedSpaces, tenants, tenancies, stays, propertyStaff, payments, subPayments, salesAgents] = await Promise.all([
       safeSelect('landlords', 'created_at', false),
       safeSelect('properties'),
       safeSelect('rooms'),
@@ -236,7 +245,8 @@ router.get('/overview', async (req, res) => {
       safeSelect('stays'),
       safeSelect('property_staff'),
       safeSelect('payments', 'paid_at', false),
-      safeSelect('landlord_subscription_payments', 'paid_at', false)
+      safeSelect('landlord_subscription_payments', 'paid_at', false),
+      safeSelect('sales_agents')
     ])
 
     const currentMonth = getCurrentMonthIso()
@@ -351,6 +361,17 @@ router.get('/overview', async (req, res) => {
       }
     })
 
+    const revenueSeries = computeSixMonthFounderSeries({
+      subPayments,
+      landlords,
+      agents: salesAgents
+    })
+
+    const trialRadar = enrichedLandlords
+      .filter((l) => l.subscription_plan === 'pilot_free' && l.account_status !== 'suspended')
+      .slice()
+      .sort((a, b) => (a.trial_status?.daysRemaining ?? 30) - (b.trial_status?.daysRemaining ?? 30))
+
     res.json({
       currentMonth,
       revenue: {
@@ -361,6 +382,8 @@ router.get('/overview', async (req, res) => {
         pilotLandlordsCount,
         unpaidDueCount: enrichedLandlords.filter(l => l.subscription_overdue).length
       },
+      revenueSeries,
+      trialRadar,
       analytics: {
         arpu,
         trialToPaidPercent,
@@ -481,6 +504,124 @@ router.get('/landlords', async (req, res) => {
 })
 
 /**
+ * GET /api/admin/landlords/:id/inspect
+ * Read-only white-glove workspace drill-down for onboarding support & setup health verification.
+ */
+router.get('/landlords/:id/inspect', async (req, res) => {
+  try {
+    const landlordId = req.params.id
+    const [landlords, properties, rooms, bedSpaces, tenancies, stays, propertyStaff, payments, subPayments] = await Promise.all([
+      safeSelect('landlords'),
+      safeSelect('properties'),
+      safeSelect('rooms'),
+      safeSelect('bed_spaces'),
+      safeSelect('tenancies'),
+      safeSelect('stays'),
+      safeSelect('property_staff'),
+      safeSelect('payments', 'paid_at', false),
+      safeSelect('landlord_subscription_payments', 'paid_at', false)
+    ])
+
+    const enriched = buildEnrichedLandlords({
+      landlords,
+      properties,
+      rooms,
+      bedSpaces,
+      tenancies,
+      stays,
+      propertyStaff,
+      payments,
+      subPayments
+    })
+
+    const landlord = enriched.find((l) => l.id === landlordId)
+    if (!landlord) {
+      return res.status(404).json({ error: 'Landlord not found' })
+    }
+
+    const lProps = properties.filter((p) => p.landlord_id === landlordId)
+    const propIds = new Set(lProps.map((p) => p.id))
+    const lRooms = rooms.filter((r) => propIds.has(r.property_id))
+    const roomIds = new Set(lRooms.map((r) => r.id))
+    const lBeds = bedSpaces.filter((b) => roomIds.has(b.room_id))
+    const bedIds = new Set(lBeds.map((b) => b.id))
+    const lTenancies = tenancies.filter((tc) => bedIds.has(tc.bed_space_id))
+    const tenancyIds = new Set(lTenancies.map((tc) => tc.id))
+    const lStays = stays.filter((s) => propIds.has(s.property_id))
+    const stayIds = new Set(lStays.map((s) => s.id))
+    const lStaff = propertyStaff
+      .filter((st) => propIds.has(st.property_id))
+      .map((st) => ({
+        id: st.id,
+        property_id: st.property_id,
+        name: st.name,
+        email: st.email,
+        phone: st.phone || '',
+        role: st.role,
+        status: st.status,
+        is_linked: Boolean(st.auth_user_id)
+      }))
+
+    const detailedProperties = lProps.map((p) => {
+      const pRooms = lRooms.filter((r) => r.property_id === p.id)
+      const pRoomIds = new Set(pRooms.map((r) => r.id))
+      const pBeds = lBeds.filter((b) => pRoomIds.has(b.room_id))
+      const pStays = lStays.filter((s) => s.property_id === p.id && (s.status === 'checked_in' || s.status === 'reserved'))
+      const pStaff = lStaff.filter((st) => st.property_id === p.id)
+      return {
+        id: p.id,
+        name: p.name,
+        address: p.address,
+        property_type: p.property_type || 'boarding_house',
+        has_custom_logo: Boolean(p.logo_url),
+        use_custom_receipt_logo: p.use_custom_receipt_logo !== false,
+        rooms_count: pRooms.length,
+        beds_total: pBeds.length,
+        beds_occupied: pBeds.filter((b) => b.status === 'occupied').length,
+        active_stays_count: pStays.length,
+        staff_count: pStaff.length,
+        rooms_preview: pRooms.slice(0, 12).map((r) => ({
+          id: r.id,
+          room_number: r.room_number,
+          room_category: r.room_category || 'Standard',
+          nightly_rate: Number(r.nightly_rate || 0),
+          housekeeping_status: r.housekeeping_status || 'clean',
+          beds_count: pBeds.filter((b) => b.room_id === r.id).length
+        }))
+      }
+    })
+
+    const recentPayments = payments
+      .filter((pay) => (pay.tenancy_id && tenancyIds.has(pay.tenancy_id)) || (pay.stay_id && stayIds.has(pay.stay_id)))
+      .slice(0, 10)
+      .map((pay) => ({
+        id: pay.id,
+        receipt_number: pay.receipt_number || pay.gateway_reference || 'REC',
+        amount: Number(pay.amount || 0),
+        method: pay.method,
+        status: pay.status,
+        paid_at: pay.paid_at,
+        type: pay.stay_id ? 'stay' : 'tenancy'
+      }))
+
+    const subscriptionHistory = subPayments
+      .filter((sp) => sp.landlord_id === landlordId)
+      .slice(0, 12)
+
+    res.json({
+      landlord,
+      properties: detailedProperties,
+      staff: lStaff,
+      recentPayments,
+      subscriptionPayments: subscriptionHistory
+    })
+  } catch (err) {
+    console.error('[Admin API] inspect landlord error:', err)
+    res.status(500).json({ error: 'Failed to inspect landlord workspace' })
+  }
+})
+
+/**
  * PATCH /api/admin/landlords/:id/status
  * Hold, suspend, or reactivate a landlord's account.
  */
@@ -546,7 +687,8 @@ router.patch('/landlords/:id/subscription', async (req, res) => {
       subscription_plan,
       monthly_subscription_fee,
       subscription_paid_until,
-      lenco_subaccount_id
+      lenco_subaccount_id,
+      referred_by_code
     } = req.body || {}
 
     const patch = {}
@@ -571,6 +713,11 @@ router.patch('/landlords/:id/subscription', async (req, res) => {
 
     if (lenco_subaccount_id !== undefined) {
       patch.lenco_subaccount_id = String(lenco_subaccount_id || '').trim() || null
+    }
+
+    if (referred_by_code !== undefined) {
+      const normalizedRef = normalizeReferralCode(String(referred_by_code || ''))
+      patch.referred_by_code = normalizedRef || null
     }
 
     if (Object.keys(patch).length === 0) {
@@ -608,9 +755,10 @@ router.patch('/landlords/:id/subscription', async (req, res) => {
  */
 router.get('/subscriptions/payments', async (req, res) => {
   try {
-    const [subPayments, landlords] = await Promise.all([
+    const [subPayments, landlords, salesAgents] = await Promise.all([
       safeSelect('landlord_subscription_payments', 'paid_at', false),
-      safeSelect('landlords')
+      safeSelect('landlords'),
+      safeSelect('sales_agents')
     ])
 
     const landlordMap = new Map(landlords.map(l => [l.id, l]))
@@ -621,11 +769,18 @@ router.get('/subscriptions/payments', async (req, res) => {
         amount: Number(sp.amount),
         landlord_name: l?.name || 'Landlord',
         landlord_email: l?.email || '',
-        landlord_phone: l?.phone || ''
+        landlord_phone: l?.phone || '',
+        landlord_subscription_plan: l?.subscription_plan || 'silver'
       }
     })
 
-    res.json({ payments: rows })
+    const revenueSeries = computeSixMonthFounderSeries({
+      subPayments,
+      landlords,
+      agents: salesAgents
+    })
+
+    res.json({ payments: rows, revenueSeries })
   } catch (err) {
     console.error('[Admin API] subscription payments error:', err)
     res.status(500).json({ error: 'Failed to load subscription payments' })
@@ -814,16 +969,18 @@ router.patch('/reviews/:paymentId', async (req, res) => {
  */
 router.get('/referrals', async (req, res) => {
   try {
-    const [agents, landlords, subPayments] = await Promise.all([
+    const [agents, landlords, subPayments, agentPayouts] = await Promise.all([
       safeSelect('sales_agents', 'created_at', false),
       safeSelect('landlords', 'created_at', false),
-      safeSelect('landlord_subscription_payments', 'billing_month', true)
+      safeSelect('landlord_subscription_payments', 'billing_month', true),
+      safeSelect('sales_agent_payouts', 'paid_at', false)
     ])
 
     const computed = computeAgentCommissions({
       agents,
       landlords,
       subPayments,
+      agentPayouts,
       defaultRate: AGENT_COMMISSION_RATE,
       defaultMaxMonths: AGENT_COMMISSION_MONTH_CAP
     })
@@ -905,12 +1062,12 @@ router.post('/referrals/agents', async (req, res) => {
 
 /**
  * PATCH /api/admin/referrals/agents/:id
- * Pause or reactivate a sales agent or update notes.
+ * Pause/reactivate or edit a sales agent's contact & commission details.
  */
 router.patch('/referrals/agents/:id', async (req, res) => {
   try {
     const { id } = req.params
-    const { status, notes } = req.body || {}
+    const { status, notes, name, phone, email } = req.body || {}
     const patch = {}
     if (status) {
       if (!['active', 'paused'].includes(status)) {
@@ -918,9 +1075,16 @@ router.patch('/referrals/agents/:id', async (req, res) => {
       }
       patch.status = status
     }
+    if (name !== undefined) {
+      const cleanName = String(name || '').trim()
+      if (!cleanName) return res.status(400).json({ error: 'Agent name cannot be empty.' })
+      patch.name = cleanName
+    }
+    if (phone !== undefined) patch.phone = String(phone || '').trim() || null
+    if (email !== undefined) patch.email = String(email || '').trim().toLowerCase() || null
     if (notes !== undefined) patch.notes = String(notes || '').trim() || null
     if (Object.keys(patch).length === 0) {
-      return res.status(400).json({ error: 'Provide status or notes to update.' })
+      return res.status(400).json({ error: 'Provide status, name, phone, email, or notes to update.' })
     }
 
     const { data: updated, error } = await supabase
@@ -945,6 +1109,75 @@ router.patch('/referrals/agents/:id', async (req, res) => {
   } catch (err) {
     console.error('[Admin API] update sales agent error:', err)
     res.status(500).json({ error: 'Failed to update sales agent' })
+  }
+})
+
+/**
+ * POST /api/admin/referrals/payouts
+ * Record a verified MoMo/Bank/Cash commission payout sent to a sales agent.
+ */
+router.post('/referrals/payouts', async (req, res) => {
+  try {
+    const {
+      agent_code,
+      agent_id = null,
+      amount,
+      method = 'momo_mtn',
+      reference = '',
+      notes = ''
+    } = req.body || {}
+
+    const cleanCode = normalizeReferralCode(String(agent_code || ''))
+    if (!cleanCode) {
+      return res.status(400).json({ error: 'agent_code is required' })
+    }
+    const numericAmount = Number(amount)
+    if (!(numericAmount > 0)) {
+      return res.status(400).json({ error: 'amount must be greater than 0' })
+    }
+    const allowedPayoutMethods = ['momo_mtn', 'momo_airtel', 'momo_zamtel', 'bank_transfer', 'cash']
+    if (!allowedPayoutMethods.includes(method)) {
+      return res.status(400).json({ error: `Invalid payout method. Allowed: ${allowedPayoutMethods.join(', ')}` })
+    }
+
+    const cleanRef = String(reference || '')
+      .replace(/[^a-zA-Z0-9-_]/g, '')
+      .slice(0, 32)
+    const finalRef = cleanRef
+      ? `AGT-${cleanRef}-${crypto.randomBytes(2).toString('hex').toUpperCase()}`
+      : `AGT-${cleanCode.slice(0, 8)}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`
+
+    const validUuid = typeof agent_id === 'string' && /^[0-9a-f-]{36}$/i.test(agent_id) ? agent_id : null
+
+    const { data: created, error } = await supabase
+      .from('sales_agent_payouts')
+      .insert({
+        agent_code: cleanCode,
+        agent_id: validUuid,
+        amount: numericAmount,
+        method,
+        reference: finalRef,
+        notes: String(notes || '').trim() || null,
+        recorded_by: req.userId
+      })
+      .select()
+      .single()
+
+    if (error) {
+      return res.status(400).json({ error: error.message || 'Failed to record agent payout' })
+    }
+
+    await writeAuditLog({
+      req,
+      action: 'RECORD_AGENT_PAYOUT',
+      reason: `Paid ZMW ${numericAmount} commission to agent ${cleanCode} (${finalRef})`,
+      metadata: { agent_code: cleanCode, amount: numericAmount, method, reference: finalRef }
+    })
+
+    res.status(201).json({ success: true, payout: created })
+  } catch (err) {
+    console.error('[Admin API] record agent payout error:', err)
+    res.status(500).json({ error: 'Failed to record agent payout' })
   }
 })
 
