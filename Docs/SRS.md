@@ -1,10 +1,10 @@
 # Software Requirements Specification (SRS)
-## PandaStays: Zambian Student Boarding & Bed-Space Management SaaS
+## PandaStays: Zambian Boarding House, Residential Rental & Executive Lodge Management SaaS
 
-**Document Version:** 2.0.0 (Go-Live & Superadmin Release)  
+**Document Version:** 3.1.0 (Universal Basic Suite + Executive Lodge POS & Owner/Staff Isolation Release)  
 **Standard:** IEEE 830 / ISO/IEC/IEEE 29148 Compliant  
 **Status:** Approved  
-**Target Region:** Republic of Zambia (Lusaka — UNZA corridor, Kitwe — CBU corridor, and University Municipalities)  
+**Target Region:** Republic of Zambia (All 10 Provinces — Nationwide Boarding Houses, Standalone Rental Houses/Flats & Hospitality Lodges)  
 **Security Classification:** Confidential / Proprietary  
 
 ---
@@ -91,7 +91,8 @@ PandaStays operates as a cloud-hosted, multi-tenant web application deployed on 
 | User Class | Scope & Permissions | Interface |
 | :--- | :--- | :--- |
 | **Platform Superadmin (Founder)** | Full platform visibility (landlords, tenants, houses, bed-spaces, GMV), landlord monthly subscription income tracking, authority to place unpaid landlords on hold or reactivate accounts, Lenco sub-account assignment, `needs_review` payment resolution, and CSV export. | `/admin/*` (Dark-Emerald Founder Console via `/api/admin/*`) |
-| **Property Landlord** | Multi-property CRUD on own properties, rooms, beds, persistent reservations, monthly rent charges, tenancies, payment logs, WhatsApp reminders, and maintenance priorities. Held landlords are redirected to `/account-held`. | `/app/*` (Bento Shell with Collapsible Rail & Property Switcher) |
+| **Property Landlord / Lodge Owner** | Multi-property CRUD across Boarding Houses, Residential Units, and Hospitality Lodges; persistent reservations, monthly FIFO rent & utility charges, full tenant CRUD & 1-click vacate, Owner Executive Lodge Dashboard (ADR, RevPAR, multi-staff shift cash-up), anti-leakage staff management (`/app/staff`), and Interactive Live Playground (`/app/playground`). Held accounts redirect to `/account-held`. | `/app/*` (Bento Shell with Collapsible Rail & Property Switcher) |
+| **Lodge Front-Desk Staff (Receptionist / Manager)** | Dedicated Front-Desk Shift Dashboard (`StaffHospitalityDashboard.vue`) showing only operational shift counts (Available/Occupied/Dirty rooms, own shift receipts count), Walk-In POS check-in/out (`/app/pos`), 2.5D Room Status Board (`/app/rooms`), and Maintenance. Strictly blocked from owner financials (ADR/RevPAR/total lodge revenue), other staff cash-ups, deleting stays, discounting rack rates, `/app/staff`, and `/app/settings`. | `/app/*` (Staff-Scoped Front-Desk Shell) |
 | **Student Resident (Tenant)** | Read-only access to own allocated bed-space, monthly balance due, lease document, and payment history. Write access to personal maintenance tickets and Mobile Money checkouts. Retains receipt access even if landlord is on hold. | `/tenant/*` (Top-Tabbed Mobile Optimized Shell) |
 | **Public Verifier** | Zero-auth read-only validation of cryptographic digital payment receipts via QR code scan or URL lookup (payer name masked to initials). | `/verify/:token` (Standalone Verification Portal) |
 
@@ -179,11 +180,25 @@ PandaStays operates as a cloud-hosted, multi-tenant web application deployed on 
 - **FR-BILL-3:** Overdue status shall trigger strictly when `CURRENT_DATE > due_date` (zero off-by-one errors on the due date itself).
 - **FR-BILL-4:** Mobile Money collection fees shall be borne by the paying tenant (`LENCO_FEE_BEARER=customer`) and itemized transparently at checkout alongside ZMW 0.00 pilot platform fees.
 
-### 4.9 Superadmin Platform Governance & Landlord Subscriptions
-- **FR-ADM-1:** Platform superadmins verified in `public.platform_admins` shall access `/admin/*` with live metrics for monthly landlord subscription revenue, expected MRR, active/pilot/held landlords, student tenants, registered boarding houses, tracked bed-spaces, and platform GMV.
+### 4.9 Superadmin Platform Governance, Subscriptions & Sales Agent Referrals
+- **FR-ADM-1:** Platform superadmins verified in `public.platform_admins` shall access `/admin/*` with live metrics for monthly landlord subscription revenue, expected MRR, ARPU, 3-way portfolio splits (Boarding Houses vs. Standalone Residential vs. Hospitality Lodges), active/pilot/held landlords, tenants, tracked spaces, and platform GMV.
 - **FR-ADM-2:** Superadmins shall be able to place unpaid landlords `on_hold` or `suspended` with a custom reason, immediately blocking `/app/*` and landlord API writes while keeping student receipts verifiable.
 - **FR-ADM-3:** Recording a landlord subscription payment shall optionally auto-unlock the landlord account and extend `subscription_paid_until`, and the ledger shall be exportable to CSV.
 - **FR-ADM-4:** All Superadmin mutations shall be recorded in an immutable `admin_audit_log`.
+- **FR-ADM-5:** The system shall track sales agent referrals (`?ref=CODE` + `public.sales_agents`) and calculate 15% commissions capped strictly at the first 3 paid months per referred landlord (100% founder revenue from Month 4+).
+
+### 4.10 Universal Property Mode & Utility Billing
+- **FR-UNI-1:** Landlords shall choose a property mode (`boarding_house`, `residential`, or `hospitality`) during property creation with a cascading 10-province Zambia location picker and adaptive terminology across all portals.
+- **FR-UNI-2:** Landlords shall be able to post optional utility and extra charges (Water, ZESCO, Garbage, Security) alongside monthly rent on `rent_charges` (`charge_type`), export ledgers to RFC-4180 CSV or printable PDF, and perform full tenant CRUD & 1-click vacate.
+
+### 4.11 Executive Suite — Lodge POS, 2.5D Compound Map & Owner/Staff Separation
+- **FR-HOSP-1:** Hospitality properties shall provide a Walk-In Front Office POS (`/app/pos`) enforcing database-level date-overlap prevention (`prevent_stay_date_overlap`), Cash/Bank/Card/MoMo collection, manual check-out (marking rooms `dirty`), and instant dual-mode QR stay receipts.
+- **FR-HOSP-2:** The Lodge Room Board (`/app/rooms`) shall render an interactive 2.5D Isometric Compound Map (`LodgeCompoundMap.vue` + `lodgeMapLayout.js`) with Main Reception spine, distinct building styles, live housekeeping status toggles, and a Grid view toggle.
+- **FR-HOSP-3:** Lodge owners shall access a private **Owner Executive Dashboard** (`HospitalityDashboard.vue`) with clickable KPI cards (Occupancy Tonight, ADR, RevPAR, Collected Today) and multi-staff shift cash-up reconciliation. Front-desk staff (`currentRole === 'staff'`) shall automatically land on a dedicated **Front-Desk Shift Dashboard** (`StaffHospitalityDashboard.vue`) showing only operational room status, arrivals/departures, housekeeping, and their own receipt count — isolated from owner financial metrics and other staff totals.
+
+### 4.12 Landlord-Gated Interactive Live Playground & Setup Tutorial
+- **FR-PLAY-1:** Authenticated landlords shall be able to enter a zero-DB Interactive Live Playground (`/app/playground`) from **Settings → Workspace Appearance & Color Themes** to test Landlord/Tenant workflows and customize colors, dark mode, WCAG contrast, and Bento geometry live before saving.
+- **FR-PLAY-2:** The Playground shall automatically present a 5-step animated interactive setup tutorial (`PlaygroundTutorialModal.vue`) on first visit (`localStorage`) and provide a persistent `?` button in the top command ribbon to replay the tutorial at any time.
 
 ---
 
@@ -207,6 +222,6 @@ PandaStays operates as a cloud-hosted, multi-tenant web application deployed on 
 ---
 
 ## 6. Verification and Acceptance Criteria
-1. **Security & Isolation Verification:** Automated regression suites (`npm test`) run 142 assertions across `test:security`, `test:round4`, `test:round5`, `test:round6`, `test:billing`, `test:superadmin`, and `test:e2e`, plus live DB `test:rls` and `test:roles` diagnostics.
-2. **Billing & Payment Accuracy:** FIFO multi-month allocation, off-by-one due dates, failed/pending/`needs_review` isolation, HMAC-SHA512 webhook signatures, and DOM-XSS-safe receipt HTML rendering all pass automated verification.
+1. **Security & Isolation Verification:** Automated regression suites (`npm test`) run **275 assertions across 10 suites** (`test:security`, `test:round4`, `test:round5`, `test:round6`, `test:billing`, `test:superadmin`, `test:leases`, `test:e2e`, `test:workflows`, and `test:hospitality`), plus live DB `test:rls` and `test:roles` diagnostics.
+2. **Billing, Hospitality & Payment Accuracy:** FIFO multi-month allocation, off-by-one due dates, failed/pending/`needs_review` isolation, lodge date-overlap prevention, ADR/RevPAR/staff cash-up math, receptionist RBAC, 2.5D compound layout, HMAC-SHA512 webhook signatures, and DOM-XSS-safe dual QR receipt rendering all pass automated verification.
 3. **Build & CI Validation:** `npm run build` and GitHub Actions CI (Node 22) pass with zero errors.

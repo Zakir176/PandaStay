@@ -1,21 +1,21 @@
 # PandaStays Architecture & Security Specification
 
-**Document Version:** 3.2.0 (3-Tier Staff RBAC, Custom Branding, Business Card Studio & Founder Profit Cockpit)  
+**Document Version:** 3.2.0 (3-Tier Staff RBAC, Owner/Staff Dashboards, Custom Branding, Business Card Studio & Founder Profit Cockpit)  
 **Production Domain:** `https://pandastays.net`  
 **Standard:** C4 Model / ISO 27001 Security Architecture Guidelines  
-**Status:** Production-Hardened (365 Automated Tests Passing)  
+**Status:** Production-Hardened (Automated Regression Suites Passing)  
 **Security Classification:** Confidential / Proprietary
 
 ---
 
 ## 1. Architectural Philosophy & Core Decisions (ADRs)
 
-PandaStays is engineered for **Property, Boarding House & Lodge Operations** across all of Zambia. Ten architectural decisions govern the platform:
+PandaStays is engineered for **Property, Boarding House & Lodge Operations** across all of Zambia. Eleven architectural decisions govern the platform:
 
 ### ADR-1: Universal Property Mode (`boarding_house` | `residential` | `hospitality`)
 One adaptive codebase powers three operational modes via `properties.property_type` and `src/lib/propertyTerminology.js`:
 - **Basic Suite (`boarding_house` | `residential`):** Bed-space and whole-unit inventory anchored to `bed_spaces.id` and `tenancies.id` with FIFO monthly billing (`rent_charges`), utility charges, lease renewals, and deposit escrow.
-- **Executive Suite (`hospitality`):** Nightly Lodges, Guest Houses & Serviced Apartments anchored to `rooms` (`room_category`, `nightly_rate`, `housekeeping_status`) and `stays` with walk-in Front Office POS, overlap prevention, anti-leakage receptionist logins (`property_staff`), daily shift cash-ups, and ADR/RevPAR telemetry.
+- **Executive Suite (`hospitality`):** Nightly Lodges, Guest Houses & Serviced Apartments anchored to `rooms` (`room_category`, `nightly_rate`, `housekeeping_status`) and `stays` with walk-in Front Office POS, overlap prevention, anti-leakage receptionist logins (`property_staff`), **dedicated Owner Executive (`HospitalityDashboard.vue`) vs. Front-Desk Staff (`StaffHospitalityDashboard.vue`) dashboards**, a **2.5D Interactive Isometric Compound Map** (`LodgeCompoundMap.vue` + `lodgeMapLayout.js`), daily shift cash-ups, and ADR/RevPAR telemetry.
 
 ### ADR-2: Cycle-Free PostgreSQL Row-Level Security (RLS) for Kernel-Level Multi-Tenancy
 Multi-tenant isolation is enforced inside PostgreSQL via cycle-free RLS policies backed by `SECURITY DEFINER` scope helper functions (`my_landlord_*_ids()`, `my_tenant_*_ids()`) keyed strictly to `auth.uid()`. Unauthenticated (`anon`) privileges are revoked across all operational tables. Landlords can only query/modify properties, rooms, beds, tenancies, charges, and payments they own; students can only read their own tenancy, property/room metadata, charges, receipts, and reports.
@@ -38,13 +38,16 @@ Platform administration (`/admin/*`) is verified strictly against `public.platfo
 ### ADR-8: Domain-Authenticated Email Infrastructure (Cloudflare + Resend)
 `pandastays.net` DNS is managed on **Cloudflare** (grey-cloud DNS-only CNAMEs for Vercel auto-SSL + Cloudflare Email Routing forwarding `support@pandastays.net` and `zakir@pandastays.net` to a dedicated business inbox). Supabase Auth sends branded HTML confirmation, magic link, and password-reset emails via **Resend Custom SMTP** (`noreply@pandastays.net`, DKIM/SPF verified) — eliminating built-in rate limits and SMTP IP blocks.
 
-### ADR-9: Anti-Leakage Hospitality POS, 3-Tier Staff RBAC & Unified Tenancy/Stay Ledger
-`public.payments` enforces `((tenancy_id IS NOT NULL)::int + (stay_id IS NOT NULL)::int = 1)` and stamps `recorded_by = auth.uid()` on every server-mediated write (`REVOKE INSERT, UPDATE, DELETE` from `authenticated`). `public.property_staff` supports three granular roles:
+### ADR-9: Anti-Leakage Hospitality POS, Owner/Staff Dashboard Isolation, 3-Tier Staff RBAC & Unified Ledger
+`public.payments` enforces `((tenancy_id IS NOT NULL)::int + (stay_id IS NOT NULL)::int = 1)` and stamps `recorded_by = auth.uid()` on every server-mediated write (`REVOKE INSERT, UPDATE, DELETE` from `authenticated`). Dedicated UI views (`HospitalityDashboard.vue` for owners vs. `StaffHospitalityDashboard.vue` for front-desk staff) isolate owner ADR/RevPAR/revenue metrics, while `public.property_staff` enforces three granular roles:
 - **`receptionist`:** Rack-rate locked front-desk POS check-ins/outs, QR receipts, and housekeeping.
 - **`manager`:** Full front-desk POS plus authority to approve custom or corporate nightly rate discounts.
 - **`housekeeping`:** Zero-finance, zero-PII isolation (`my_frontdesk_staff_property_ids()` excludes `housekeeping` from `stays` and `payments` RLS, Express `/api/stays` blocks financial/POS endpoints with `403`, and `guard.js` restricts navigation strictly to `/app/rooms` and `/app/maintenance`).
 
-### ADR-10: XSS-Safe Custom Property Branding & Client-Side 300-DPI Business Card Studio
+### ADR-10: Landlord-Gated Interactive Live Playground & Spotlight User Guide
+The zero-DB Interactive Playground (`/app/playground`) is gated behind `meta: { role: 'landlord', ownerOnly: true }` with a 5-step animated setup tutorial (`PlaygroundTutorialModal.vue`), complemented across the live portals by an adaptive Spotlight Onboarding User Guide (`TourGuide.vue` + `tourGuide.js`) tailored per user role and property mode.
+
+### ADR-11: XSS-Safe Custom Property Branding & Client-Side 300-DPI Business Card Studio
 Properties store `logo_url`, `use_custom_receipt_logo`, and `business_card_config` directly on `public.properties`. Uploaded logos are rasterized client-side via HTML5 `<canvas>` (`compressImageFileToLogoDataUrl`) and strictly validated (`isSafeLogoUrl` blocks `javascript:`, `http:`, and raw `data:image/svg+xml` script vectors) before appearing on digital vouchers, printed PDFs, public `/verify/:token` certificates, or the owner-only **Business Card Studio** (`/app/business-cards`, exporting 300-DPI softcopy PNGs and A4 8-up trim-mark print sheets).
 
 ---
@@ -123,7 +126,7 @@ Live databases **only** apply sequential files from `pandastays-web/supabase/mig
 | **Phase 2 (Billing & Ops)** | Monthly `rent_charges` FIFO allocation, off-by-one due-date verification, failed/pending isolation, tenant-paid fee display, one-tap `wa.me` reminders + `reminder_log`, persistent bed reservations. | `npm run test:billing` (26 checks) |
 | **Superadmin Command Center** | Database-verified `platform_admins`, `/api/admin/*`, Bronze–Platinum Boarding/Rental/Lodge tiers, landlord hold enforcement, agent payouts (`sales_agent_payouts`) & post-signup attribution, 30-day free trial radar, 5-step workspace inspector, SaaS PDF receipts, 6-month Founder Net Profit cockpit, immutable `admin_audit_log`. | `npm run test:superadmin` (43 checks) |
 | **Track 3 (Leases, Escrow & Perf)** | Pure-tested lease renewal/end math, dynamic semesters, real deposit escrow & deduction persistence, lazy-loaded Vue route chunks, live RLS lockdown & `on_auth_user_created` signup trigger. | `npm run test:leases` (35 checks) |
-| **Universal Mode, Referrals & Tour** | Boarding vs Residential modes, 10-province cascading Zambia picker, 15% × 3-month Sales Agent tracking, optional utility billing, tenant CRUD/vacate, `/app/playground` Theme Studio, adaptive Spotlight `TourGuide.vue`. | `npm run test:workflows` (28 checks) |
-| **Executive Suite, Staff RBAC & Branding** | Hospitality POS, 2.5D Isometric Compound Map, 14-Day Drag-to-Book Tape Chart, 3-role Staff Accountability (`receptionist` / `manager` / zero-PII `housekeeping`) + `?staffInvite` WhatsApp links + Permissions Matrix, XSS-safe custom receipt logos & 300-DPI Business Card Studio (`/app/business-cards`). | `npm run test:hospitality` (142 checks) |
+| **Universal Mode, Referrals & Tour** | Boarding vs Residential modes, 10-province cascading Zambia picker, 15% × 3-month Sales Agent tracking, optional utility billing, tenant CRUD/vacate, `/app/playground` Theme Studio + animated setup tutorial, adaptive Spotlight `TourGuide.vue`. | `npm run test:workflows` (28 checks) |
+| **Executive Suite, Staff RBAC & Branding** | Hospitality POS, Owner Executive vs. Front-Desk Staff dashboards + clickable KPIs, 2.5D Isometric Compound Map, 14-Day Drag-to-Book Tape Chart, 3-role Staff Accountability (`receptionist` / `manager` / zero-PII `housekeeping`) + `?staffInvite` WhatsApp links + Permissions Matrix, XSS-safe custom receipt logos & 300-DPI Business Card Studio (`/app/business-cards`). | `npm run test:hospitality` (151 checks) |
 
-**Total Automated Regression Coverage:** **365 / 365 checks passing** via `npm test` and enforced in GitHub Actions (`.github/workflows/ci.yml` on Node 22).
+**Total Automated Regression Coverage:** **10 automated suites passing** via `npm test` and enforced in GitHub Actions (`.github/workflows/ci.yml` on Node 22).

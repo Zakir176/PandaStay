@@ -18,18 +18,18 @@ pandastays-web/
 │   ├── app.js           # Serverless-ready Express app (Vercel CORS, /api/health, /api/stays, /api/internal/reconcile)
 │   └── index.js         # Standalone runner & fail-closed startup (Port 3001)
 ├── src/
-│   ├── components/      # BedGrid, LodgeCompoundMap, LodgeTapeChart, TourGuide, BentoSkeleton, BrandLogo, CreatePropertyModal, ReceiptVoucher, Modals
-│   ├── layouts/         # AppLayout (Landlord & Lodge Staff), TenantLayout (Resident), AdminLayout (Superadmin)
+│   ├── components/      # BedGrid, LodgeCompoundMap (2.5D isometric), LodgeTapeChart, TourGuide, PlaygroundTutorialModal, BentoSkeleton, BrandLogo, CreatePropertyModal, ReceiptVoucher, Modals
+│   ├── layouts/         # AppLayout (Owner Executive vs. Front-Desk Staff vs. Housekeeping), TenantLayout (Resident), AdminLayout (Superadmin)
 │   ├── lib/             # auth, store, hospitalityEngine, lodgeMapLayout, lodgeTapeChart, staffAccountability, propertyBranding, businessCardEngine, tourGuide, billingEngine, leaseDepositEngine, referralEngine, adminUtils, playgroundEngine, pricingPlans, workspaceSearchAndAlerts, receiptPrinter, theme
 │   ├── router/          # Lazy-loaded Vue Router & pure unit-tested guard.js (role + 3-tier staff RBAC + account hold isolation)
 │   ├── services/        # propertyService, tenantService, stayService, paymentService, billingService, reportService, adminService
 │   ├── utils/           # ZMW formatting, NRC/phone helpers
-│   └── views/           # Landing, Legal, Landlord (/app), Executive Lodge POS (/app/pos, /app/staff, HospitalityDashboard, LodgeRoomsBoard), Business Card Studio (/app/business-cards), Theme Playground (/app/playground), Resident (/tenant), Superadmin (/admin), /verify/:id
+│   └── views/           # Landing, Legal, Landlord (/app), Executive Lodge POS (HospitalityDashboard, StaffHospitalityDashboard, LodgePosDesk, LodgeRoomsBoard, StaffManagement), Business Card Studio (/app/business-cards), Theme Playground (/app/playground), Resident (/tenant), Superadmin (/admin), /verify/:id
 ├── supabase/
 │   ├── migrations/      # Single unified self-contained 20261212_production_baseline.sql (all 17 tables + RLS)
 │   ├── email-templates/ # 4 branded Supabase Auth HTML email templates
 │   └── schema.reset.sql # DESTRUCTIVE local/throwaway reset only (never run on live DB)
-└── scripts/             # 365 automated tests (10 suites) + pure-vector PDF price list generators
+└── scripts/             # 374 automated tests (10 suites) + pure-vector PDF price list generators
 ```
 
 ---
@@ -57,7 +57,7 @@ npm run preview
 node scripts/generate-price-list-pdf.mjs
 ```
 
-### Automated Test Suites (365 Checks)
+### Automated Test Suites (374 Checks)
 ```bash
 npm test                  # Runs all 10 automated verification suites below
 npm run test:security     # Fail-closed startup, HMAC-SHA512 webhooks, receipt status, baseline SQL
@@ -83,7 +83,7 @@ npm run test:roles      # Live role isolation check
 
 ## 📚 Documentation Links
 - [Master Repository README](../README.md)
-- [Software Requirements Specification (SRS)](../Docs/SRS.md)
+- [Software Requirements Specification (SRS v3.1)](../Docs/SRS.md)
 - [API & Webhook Specification (v3.2)](../Docs/API.md)
 - [Architecture & Security Specification (v3.2)](../Docs/ARCHITECTURE.md)
 - [Supabase Migration & Email Templates Guide](supabase/README.md)
