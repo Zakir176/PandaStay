@@ -1,7 +1,12 @@
 <script setup>
 import { ref, onMounted } from 'vue'
 import { adminService } from '../services/adminService.js'
-import { AGENT_COMMISSION_RATE, AGENT_COMMISSION_MONTH_CAP, normalizeReferralCode } from '../lib/referralEngine.js'
+import {
+  AGENT_COMMISSION_RATE,
+  AGENT_COMMISSION_MONTH_CAP,
+  normalizeReferralCode,
+  buildAgentMarketingKitWhatsAppUrl
+} from '../lib/referralEngine.js'
 import { formatSubscriptionPlanLabel } from '../lib/pricingPlans.js'
 import BentoSkeleton from '../components/BentoSkeleton.vue'
 
@@ -10,6 +15,7 @@ const errorMessage = ref('')
 const toastMessage = ref('')
 const agents = ref([])
 const referrals = ref([])
+const payouts = ref([])
 const summary = ref({
   totalAgents: 0,
   activeAgents: 0,
@@ -17,9 +23,21 @@ const summary = ref({
   payingReferredLandlords: 0,
   totalReferredRevenue: 0,
   totalCommissionOwed: 0,
+  totalCommissionEarned: 0,
+  totalCommissionPaidOut: 0,
+  totalCommissionBalanceOwed: 0,
   totalFounderNet: 0,
   defaultRate: AGENT_COMMISSION_RATE,
   defaultMaxMonths: AGENT_COMMISSION_MONTH_CAP
+})
+
+const payoutTarget = ref(null)
+const isSavingPayout = ref(false)
+const payoutForm = ref({
+  amount: 0,
+  method: 'momo_mtn',
+  reference: '',
+  notes: ''
 })
 
 const showAddAgentForm = ref(false)
@@ -46,6 +64,7 @@ const loadData = async () => {
     const data = await adminService.getReferrals()
     agents.value = data.agents || []
     referrals.value = data.referrals || []
+    payouts.value = data.payouts || []
     summary.value = data.summary || summary.value
   } catch (err) {
     errorMessage.value = err?.message || 'Failed to load sales agents and referrals.'
@@ -102,6 +121,42 @@ const copyShareLink = async (agent) => {
     showToast(`Copied referral link for ${agent.code}`)
   } catch {
     showToast(agent.share_url)
+  }
+}
+
+const getAgentMarketingKitHref = (agent) =>
+  buildAgentMarketingKitWhatsAppUrl({ agent })
+
+const openPayoutModal = (agent) => {
+  payoutTarget.value = agent
+  payoutForm.value = {
+    amount: Number(agent.commission_balance_owed || agent.commission_earned || 50),
+    method: 'momo_mtn',
+    reference: '',
+    notes: ''
+  }
+}
+
+const submitAgentPayout = async () => {
+  if (!payoutTarget.value) return
+  isSavingPayout.value = true
+  errorMessage.value = ''
+  try {
+    await adminService.recordAgentPayout({
+      agent_code: payoutTarget.value.code,
+      agent_id: payoutTarget.value.registered ? payoutTarget.value.id : null,
+      amount: Number(payoutForm.value.amount),
+      method: payoutForm.value.method,
+      reference: payoutForm.value.reference,
+      notes: payoutForm.value.notes
+    })
+    showToast(`Recorded ZMW ${Number(payoutForm.value.amount).toLocaleString()} commission payout to ${payoutTarget.value.name}!`)
+    payoutTarget.value = null
+    await loadData()
+  } catch (err) {
+    errorMessage.value = err?.message || 'Could not record agent payout.'
+  } finally {
+    isSavingPayout.value = false
   }
 }
 
@@ -237,13 +292,13 @@ onMounted(loadData)
 
       <div class="card-bento p-5 bg-surface flex flex-col justify-between">
         <div>
-          <span class="text-xs font-bold uppercase tracking-wider text-on-surface-muted">Agent Commissions Earned</span>
-          <p class="text-2xl font-bold font-data-mono text-primary mt-2">
-            ZMW {{ Number(summary.totalCommissionOwed || 0).toLocaleString() }}
+          <span class="text-xs font-bold uppercase tracking-wider text-on-surface-muted">Agent Balance Owed</span>
+          <p class="text-2xl font-bold font-data-mono text-tertiary mt-2">
+            ZMW {{ Number(summary.totalCommissionBalanceOwed ?? summary.totalCommissionOwed ?? 0).toLocaleString() }}
           </p>
         </div>
-        <p class="text-[11px] text-on-surface-variant mt-3 pt-2 border-t border-border-card">
-          Across {{ summary.payingReferredLandlords }} paying referred landlord(s)
+        <p class="text-[11px] text-on-surface-variant mt-3 pt-2 border-t border-border-card font-data-mono">
+          Earned K{{ Number(summary.totalCommissionEarned ?? summary.totalCommissionOwed ?? 0).toLocaleString() }} &bull; Paid K{{ Number(summary.totalCommissionPaidOut || 0).toLocaleString() }}
         </p>
       </div>
 
@@ -295,8 +350,9 @@ onMounted(loadData)
               <th class="py-2.5 px-3">Agent</th>
               <th class="py-2.5 px-3">Code</th>
               <th class="py-2.5 px-3 text-center">Landlords</th>
-              <th class="py-2.5 px-3 text-right">Sub Revenue</th>
-              <th class="py-2.5 px-3 text-right">15% Commission</th>
+              <th class="py-2.5 px-3 text-right">15% Earned</th>
+              <th class="py-2.5 px-3 text-right">Paid Out</th>
+              <th class="py-2.5 px-3 text-right">Balance Owed</th>
               <th class="py-2.5 px-3 text-right">Founder Net</th>
               <th class="py-2.5 px-3">Status</th>
               <th class="py-2.5 px-3 text-right">Actions</th>
@@ -310,8 +366,11 @@ onMounted(loadData)
               </td>
               <td class="py-2.5 px-3 font-bold text-primary">{{ a.code }}</td>
               <td class="py-2.5 px-3 text-center">{{ a.referred_count }} ({{ a.paying_count }} paying)</td>
-              <td class="py-2.5 px-3 text-right">ZMW {{ Number(a.total_revenue).toLocaleString() }}</td>
-              <td class="py-2.5 px-3 text-right font-bold text-primary">ZMW {{ Number(a.commission_earned).toLocaleString() }}</td>
+              <td class="py-2.5 px-3 text-right font-bold text-primary">ZMW {{ Number(a.commission_earned || 0).toLocaleString() }}</td>
+              <td class="py-2.5 px-3 text-right text-on-surface-variant">ZMW {{ Number(a.commission_paid_out || 0).toLocaleString() }}</td>
+              <td class="py-2.5 px-3 text-right font-bold" :class="(a.commission_balance_owed || 0) > 0 ? 'text-tertiary' : 'text-primary'">
+                ZMW {{ Number(a.commission_balance_owed || 0).toLocaleString() }}
+              </td>
               <td class="py-2.5 px-3 text-right font-bold text-on-surface">ZMW {{ Number(a.founder_net).toLocaleString() }}</td>
               <td class="py-2.5 px-3">
                 <span
@@ -322,6 +381,26 @@ onMounted(loadData)
                 </span>
               </td>
               <td class="py-2.5 px-3 text-right space-x-1.5 whitespace-nowrap font-sans">
+                <button
+                  type="button"
+                  data-pay-agent="true"
+                  @click="openPayoutModal(a)"
+                  class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-hero-dark text-white hover:opacity-90 text-[11px] font-bold cursor-pointer"
+                  title="Record MoMo/Bank commission payout sent to this agent"
+                >
+                  <span class="material-symbols-outlined text-[13px]">payments</span>
+                  <span>Pay Agent</span>
+                </button>
+                <a
+                  :href="getAgentMarketingKitHref(a)"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#16A34A] text-white hover:bg-[#15803D] text-[11px] font-bold"
+                  title="Send personal referral link & WhatsApp pitch kit to agent"
+                >
+                  <span class="material-symbols-outlined text-[13px]">chat</span>
+                  <span>Pitch Kit</span>
+                </a>
                 <button
                   @click="copyShareLink(a)"
                   class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-primary-container text-primary hover:bg-primary hover:text-white transition-colors text-[11px] font-semibold cursor-pointer"
@@ -383,6 +462,100 @@ onMounted(loadData)
             </tr>
           </tbody>
         </table>
+      </div>
+    </div>
+
+    <!-- Recorded Agent Commission Payouts Ledger -->
+    <div v-if="payouts.length > 0" class="card-bento p-5 bg-surface space-y-4">
+      <div class="border-b border-border-card pb-3 flex items-center justify-between">
+        <div>
+          <h3 class="font-bold text-sm text-on-surface uppercase tracking-wide font-data-mono">Recorded Agent Payout History</h3>
+          <p class="text-xs text-on-surface-variant mt-0.5">Immutable MoMo &amp; Bank commission disbursements sent to sales agents.</p>
+        </div>
+        <span class="badge-pill bg-primary-container text-primary text-xs font-data-mono font-bold">
+          {{ payouts.length }} Payout(s)
+        </span>
+      </div>
+      <div class="overflow-x-auto">
+        <table class="w-full text-left text-xs font-data-mono">
+          <thead>
+            <tr class="border-b border-border-card text-on-surface-muted uppercase text-[10px] font-bold bg-surface-dim/50">
+              <th class="py-2 px-3">Date</th>
+              <th class="py-2 px-3">Agent</th>
+              <th class="py-2 px-3">Method &amp; Reference</th>
+              <th class="py-2 px-3 text-right">Amount Paid</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-border-card/60">
+            <tr v-for="po in payouts" :key="po.id">
+              <td class="py-2.5 px-3 text-on-surface-variant">{{ String(po.paid_at || '').slice(0, 16).replace('T', ' ') }}</td>
+              <td class="py-2.5 px-3 font-sans">
+                <span class="font-bold text-on-surface">{{ po.agent_name }}</span>
+                <span class="text-primary font-data-mono ml-1.5 text-[11px]">({{ po.agent_code }})</span>
+              </td>
+              <td class="py-2.5 px-3">
+                <span class="uppercase font-bold text-on-surface">{{ po.method.replace('_', ' ') }}</span>
+                <span class="text-on-surface-muted ml-1.5">{{ po.reference }}</span>
+              </td>
+              <td class="py-2.5 px-3 text-right font-bold text-primary">ZMW {{ Number(po.amount).toLocaleString() }}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- Record Agent Commission Payout Modal -->
+    <div
+      v-if="payoutTarget"
+      data-agent-payout-modal="true"
+      class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-hero-dark/60 backdrop-blur-xs"
+      @click.self="payoutTarget = null"
+    >
+      <div class="w-full max-w-md bg-surface rounded-3xl border border-border-card shadow-2xl overflow-hidden">
+        <div class="card-bento-hero bg-topo-dark p-5 text-white rounded-none border-0">
+          <p class="text-[11px] font-bold uppercase tracking-wider text-primary-accent">Sales Rep Commission Disbursement</p>
+          <h3 class="text-lg font-bold mt-0.5">Pay {{ payoutTarget.name }} ({{ payoutTarget.code }})</h3>
+          <p class="text-xs text-white/75 mt-1 font-data-mono">
+            Earned: K{{ Number(payoutTarget.commission_earned || 0).toLocaleString() }} &bull;
+            Balance Owed: K{{ Number(payoutTarget.commission_balance_owed || 0).toLocaleString() }}
+          </p>
+        </div>
+
+        <form @submit.prevent="submitAgentPayout" class="p-5 space-y-3.5 text-xs">
+          <div class="grid grid-cols-2 gap-3">
+            <div class="space-y-1">
+              <label class="font-bold uppercase text-on-surface-variant block">Payout Amount (ZMW)</label>
+              <input v-model.number="payoutForm.amount" type="number" min="1" step="0.01" required class="w-full px-3 py-2 rounded-xl bg-surface-dim border border-border-card text-sm font-data-mono" />
+            </div>
+            <div class="space-y-1">
+              <label class="font-bold uppercase text-on-surface-variant block">Channel</label>
+              <select v-model="payoutForm.method" class="w-full px-3 py-2 rounded-xl bg-surface-dim border border-border-card text-sm">
+                <option value="momo_mtn">MTN MoMo</option>
+                <option value="momo_airtel">Airtel Money</option>
+                <option value="momo_zamtel">Zamtel Kwacha</option>
+                <option value="bank_transfer">Bank Transfer</option>
+                <option value="cash">Cash</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="space-y-1">
+            <label class="font-bold uppercase text-on-surface-variant block">MoMo / Bank Reference</label>
+            <input v-model="payoutForm.reference" type="text" placeholder="e.g. MOMO-882910" class="w-full px-3 py-2 rounded-xl bg-surface-dim border border-border-card text-sm font-data-mono" />
+          </div>
+
+          <div class="space-y-1">
+            <label class="font-bold uppercase text-on-surface-variant block">Notes (Optional)</label>
+            <input v-model="payoutForm.notes" type="text" placeholder="e.g. Paid Month 2 commission for Silver house" class="w-full px-3 py-2 rounded-xl bg-surface-dim border border-border-card text-sm" />
+          </div>
+
+          <div class="flex items-center justify-end gap-2 pt-2">
+            <button type="button" @click="payoutTarget = null" class="btn-pill-outline text-xs cursor-pointer">Cancel</button>
+            <button type="submit" :disabled="isSavingPayout" class="btn-pill-primary text-xs cursor-pointer disabled:opacity-60">
+              {{ isSavingPayout ? 'Recording...' : 'Record Payout' }}
+            </button>
+          </div>
+        </form>
       </div>
     </div>
   </div>
