@@ -149,6 +149,14 @@ const handleMarkClean = async (room) => {
             <span>Room Board</span>
           </button>
           <button
+            type="button"
+            @click="router.push({ path: '/app/rooms', query: { view: 'tape' } })"
+            class="px-4 py-2.5 rounded-full bg-white/12 hover:bg-white/20 text-white border border-white/20 text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+          >
+            <span class="material-symbols-outlined text-[17px]">calendar_view_week</span>
+            <span>14-Day Tape Chart</span>
+          </button>
+          <button
             v-if="currentRole === 'landlord'"
             type="button"
             @click="router.push('/app/staff')"
