@@ -8,6 +8,7 @@ const errorMessage = ref('')
 const toastMessage = ref('')
 const payments = ref([])
 const landlords = ref([])
+const revenueSeries = ref(null)
 const monthFilter = ref('all')
 
 const isRecordModalOpen = ref(false)
@@ -33,6 +34,7 @@ const loadData = async () => {
       adminService.getLandlords()
     ])
     payments.value = payRes.payments || []
+    revenueSeries.value = payRes.revenueSeries || null
     landlords.value = landRes.landlords || []
     if (!form.value.landlord_id && landlords.value.length > 0) {
       form.value.landlord_id = landlords.value[0].id
@@ -111,6 +113,21 @@ const handleExportCsv = () => {
   document.body.removeChild(link)
   URL.revokeObjectURL(url)
 }
+
+const findLandlordForPayment = (payment) =>
+  landlords.value.find((l) => l.id === payment.landlord_id) || {
+    name: payment.landlord_name,
+    email: payment.landlord_email,
+    phone: payment.landlord_phone,
+    subscription_plan: payment.landlord_subscription_plan || 'silver'
+  }
+
+const handlePrintSubscriptionReceipt = async (payment) => {
+  await adminService.openSubscriptionReceiptPrint(payment, findLandlordForPayment(payment))
+}
+
+const getWhatsAppSubscriptionReceiptHref = (payment) =>
+  adminService.buildSubscriptionReceiptWhatsAppLink(payment, findLandlordForPayment(payment))
 </script>
 
 <template>
@@ -186,6 +203,31 @@ const handleExportCsv = () => {
       </div>
     </div>
 
+    <!-- 6-Month Net Founder Take-Home Strip -->
+    <div v-if="revenueSeries" class="card-bento p-4 bg-surface space-y-2.5">
+      <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+        <span class="font-bold text-on-surface uppercase tracking-wider font-data-mono">
+          6-Month Net Profit Breakdown (After 15% Agent Commission Cap)
+        </span>
+        <span class="font-data-mono text-primary font-bold">
+          This Month Net: ZMW {{ Number(revenueSeries.currentMonthNet || 0).toLocaleString() }}
+        </span>
+      </div>
+      <div class="grid grid-cols-2 sm:grid-cols-6 gap-2 text-xs font-data-mono">
+        <div
+          v-for="m in revenueSeries.months"
+          :key="m.monthKey"
+          class="p-2.5 rounded-xl bg-surface-dim border border-border-card"
+        >
+          <span class="text-[10px] text-on-surface-muted block">{{ m.label }}</span>
+          <span class="font-bold text-on-surface block mt-0.5">K{{ Math.round(m.founderNet).toLocaleString() }} net</span>
+          <span class="text-[10px] text-on-surface-variant block">
+            Gross K{{ Math.round(m.grossCollected).toLocaleString() }}
+          </span>
+        </div>
+      </div>
+    </div>
+
     <!-- Filter & Table -->
     <div class="card-bento p-5 bg-surface space-y-4">
       <div class="flex items-center justify-between border-b border-border-card pb-3">
@@ -218,6 +260,7 @@ const handleExportCsv = () => {
               <th class="py-2.5 px-3">Method &amp; Ref</th>
               <th class="py-2.5 px-3 text-right">Amount</th>
               <th class="py-2.5 px-3">Status</th>
+              <th class="py-2.5 px-3 text-right">Official Receipt</th>
             </tr>
           </thead>
           <tbody class="divide-y divide-border-card/60">
@@ -238,9 +281,31 @@ const handleExportCsv = () => {
                   {{ p.status }}
                 </span>
               </td>
+              <td class="py-3 px-3 text-right font-sans whitespace-nowrap space-x-1.5">
+                <button
+                  type="button"
+                  data-print-sub-receipt="true"
+                  @click="handlePrintSubscriptionReceipt(p)"
+                  class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-hero-dark text-white hover:opacity-90 text-[11px] font-bold cursor-pointer"
+                  title="Print or Download Official PandaStays SaaS Subscription PDF Receipt"
+                >
+                  <span class="material-symbols-outlined text-[13px]">receipt_long</span>
+                  <span>PDF Receipt</span>
+                </button>
+                <a
+                  :href="getWhatsAppSubscriptionReceiptHref(p)"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full border border-[#16A34A]/40 text-[#15803D] hover:bg-[#16A34A]/10 text-[11px] font-bold"
+                  title="Send subscription payment confirmation on WhatsApp"
+                >
+                  <span class="material-symbols-outlined text-[13px]">chat</span>
+                  <span>WhatsApp</span>
+                </a>
+              </td>
             </tr>
             <tr v-if="filteredPayments.length === 0">
-              <td colspan="6" class="py-10 text-center font-sans text-on-surface-variant">
+              <td colspan="7" class="py-10 text-center font-sans text-on-surface-variant">
                 No landlord subscription payments recorded yet for this period.
               </td>
             </tr>
