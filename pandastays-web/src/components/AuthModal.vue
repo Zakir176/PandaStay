@@ -3,6 +3,7 @@ import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { useAuth } from '../lib/auth'
 import { normalizeReferralCode } from '../lib/referralEngine'
+import { parseStaffInviteFromQuery } from '../lib/staffAccountability'
 
 const props = defineProps({
   isOpen: {
@@ -18,7 +19,7 @@ const props = defineProps({
 const emit = defineEmits(['close', 'authSuccess'])
 const router = useRouter()
 const route = useRoute()
-const { signInWithPassword, signUp, signInWithMagicLink, requestPasswordReset, isLoading, authError, currentRole } = useAuth()
+const { signInWithPassword, signUp, signInWithMagicLink, requestPasswordReset, isLoading, authError, currentRole, staffRole } = useAuth()
 
 const activeRole = ref(props.initialRole || 'landlord')
 const authMode = ref('signin') // 'signin' or 'signup'
@@ -45,6 +46,21 @@ const form = ref({
   referralCode: ''
 })
 
+const staffInvite = ref(null)
+
+const loadStaffInviteFromRoute = () => {
+  const parsed = parseStaffInviteFromQuery(route.query)
+  staffInvite.value = parsed
+  if (parsed) {
+    activeRole.value = 'landlord'
+    authMode.value = 'signup'
+    authMethod.value = 'password'
+    if (!form.value.email) {
+      form.value.email = parsed.email
+    }
+  }
+}
+
 const loadSavedReferralCode = () => {
   try {
     const queryRef = normalizeReferralCode(String(route.query?.ref || ''))
@@ -60,10 +76,16 @@ const loadSavedReferralCode = () => {
   } catch {}
 }
 
-onMounted(loadSavedReferralCode)
+onMounted(() => {
+  loadSavedReferralCode()
+  loadStaffInviteFromRoute()
+})
 
 watch(() => props.isOpen, (open) => {
-  if (open) loadSavedReferralCode()
+  if (open) {
+    loadSavedReferralCode()
+    loadStaffInviteFromRoute()
+  }
 })
 
 const successMessage = ref('')
@@ -137,7 +159,7 @@ const handleSubmit = async () => {
         targetRole === 'superadmin'
           ? 'Superadmin Command Center'
           : targetRole === 'staff'
-            ? 'Front Office POS Desk'
+            ? (staffRole.value === 'housekeeping' ? 'Room Status Board' : 'Front Office POS Desk')
             : targetRole === 'tenant'
               ? 'Tenant Portal'
               : 'Landlord Dashboard'
@@ -148,7 +170,7 @@ const handleSubmit = async () => {
         if (targetRole === 'superadmin') {
           router.push('/admin')
         } else if (targetRole === 'staff') {
-          router.push('/app/pos')
+          router.push(staffRole.value === 'housekeeping' ? '/app/rooms' : '/app/pos')
         } else if (targetRole === 'tenant') {
           router.push('/tenant/portal')
         } else {
@@ -157,14 +179,15 @@ const handleSubmit = async () => {
       }, 400)
     }
   } else {
-    // Sign Up
+    // Sign Up (if invited as staff, pass role='staff' so no landlord row is created)
+    const effectiveSignupRole = staffInvite.value ? 'staff' : activeRole.value
     const res = await signUp({
       email: form.value.email,
       password: form.value.password,
       name: form.value.name,
       phone: form.value.phone,
-      role: activeRole.value,
-      referralCode: activeRole.value === 'landlord' ? form.value.referralCode : ''
+      role: effectiveSignupRole,
+      referralCode: effectiveSignupRole === 'landlord' ? form.value.referralCode : ''
     })
     if (res.rateLimitSeconds) startCooldown(res.rateLimitSeconds)
 
@@ -175,12 +198,18 @@ const handleSubmit = async () => {
         return
       }
 
-      const targetRole = currentRole.value || res.user?.user_metadata?.role || activeRole.value
+      const targetRole = currentRole.value || res.user?.user_metadata?.role || effectiveSignupRole
       successMessage.value = 'Account created successfully! Proceeding to portal...'
       setTimeout(() => {
         emit('authSuccess', res.user)
         handleClose()
-        if (targetRole === 'tenant') {
+        if (targetRole === 'staff') {
+          router.push(
+            staffRole.value === 'housekeeping' || staffInvite.value?.role === 'housekeeping'
+              ? '/app/rooms'
+              : '/app/pos'
+          )
+        } else if (targetRole === 'tenant') {
           router.push('/tenant/portal')
         } else {
           router.push('/app')
@@ -214,7 +243,7 @@ const handleSubmit = async () => {
             </div>
             <div>
               <h3 class="font-bold text-sm text-on-surface">PandaStays Authentication</h3>
-              <p class="text-[10px] text-on-surface-variant">Multi-Landlord Zambian Student Housing SaaS</p>
+              <p class="text-[10px] text-on-surface-variant">Property, Boarding House &amp; Lodge Operations</p>
             </div>
           </div>
           <button @click="handleClose" class="text-on-surface-variant hover:text-on-surface">
@@ -222,8 +251,27 @@ const handleSubmit = async () => {
           </button>
         </div>
 
-        <!-- Role Toggle Tabs -->
-        <div class="grid grid-cols-2 gap-2 bg-surface-container-low p-1 rounded-sm border border-outline-variant">
+        <!-- Staff Onboarding Invite Banner (when opened via ?staffInvite=...) -->
+        <div
+          v-if="staffInvite"
+          class="p-3 rounded-xl bg-primary-container/60 border border-primary/35 text-xs space-y-1"
+        >
+          <div class="flex items-center gap-1.5 font-extrabold text-primary">
+            <span class="material-symbols-outlined text-[16px]">badge</span>
+            <span>
+              Staff Invitation{{ staffInvite.propertyName ? ` — ${staffInvite.propertyName}` : '' }}
+            </span>
+          </div>
+          <p class="text-on-surface-variant leading-relaxed">
+            You've been authorized as a <strong class="text-on-surface capitalize">{{ staffInvite.role }}</strong>.
+            Create your password (or switch to <strong>Sign In</strong>) using
+            <span class="font-data-mono font-bold text-on-surface">{{ staffInvite.email }}</span> to open the
+            {{ staffInvite.role === 'housekeeping' ? 'Room Status &amp; Housekeeping Board' : 'Front Office POS Desk' }}.
+          </p>
+        </div>
+
+        <!-- Role Toggle Tabs (hidden during Staff Invite flow to avoid confusion) -->
+        <div v-if="!staffInvite" class="grid grid-cols-2 gap-2 bg-surface-container-low p-1 rounded-sm border border-outline-variant">
           <button 
             @click="activeRole = 'landlord'"
             class="py-1.5 px-3 text-xs font-semibold rounded-[3px] transition-colors flex items-center justify-center gap-1.5"
