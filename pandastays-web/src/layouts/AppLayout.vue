@@ -145,6 +145,7 @@ const launchUserGuide = () => {
   startOnboardingTour({
     userId: userProfile.value?.id || '',
     role: currentRole.value || 'landlord',
+    staffRole: staffRole.value || 'receptionist',
     propertyType: state.currentProperty?.property_type || 'boarding_house',
     propertyName: state.currentProperty?.name || ''
   })
@@ -177,7 +178,11 @@ watch(
   ([synced, needsProp, addingProp, uid, role, propId]) => {
     if (!synced || needsProp || addingProp || !uid || !propId || tourState.active) return
     const propType = state.currentProperty?.property_type || 'boarding_house'
-    const key = resolveTourKey({ role: role || 'landlord', propertyType: propType })
+    const key = resolveTourKey({
+      role: role || 'landlord',
+      staffRole: staffRole.value || 'receptionist',
+      propertyType: propType
+    })
     if (hasCompletedTour(uid, key)) return
 
     if (autoTourTimer) clearTimeout(autoTourTimer)
@@ -197,9 +202,17 @@ onUnmounted(() => {
 
 const propertyTerms = computed(() => getPropertyTerms(state.currentProperty))
 const isStaffUser = computed(() => currentRole.value === 'staff')
+const isHousekeepingStaff = computed(
+  () => isStaffUser.value && staffRole.value === 'housekeeping'
+)
 
 const managementNav = computed(() => {
   if (propertyTerms.value.isHospitality) {
+    if (isHousekeepingStaff.value) {
+      return [
+        { name: 'Room Status Board', path: '/app/rooms', icon: 'cleaning_services' }
+      ]
+    }
     return [
       { name: 'Today at a Glance', path: '/app', icon: 'grid_view' },
       { name: 'Front Office POS Desk', path: '/app/pos', icon: 'point_of_sale' },
@@ -222,6 +235,7 @@ const operationsNav = computed(() => {
     ]
     if (!isStaffUser.value) {
       items.unshift({ name: 'Staff & Receptionists', path: '/app/staff', icon: 'badge' })
+      items.push({ name: 'Business Card Studio', path: '/app/business-cards', icon: 'id_card' })
       items.push({ name: 'Settings & Reminders', path: '/app/settings', icon: 'tune' })
     }
     return items
@@ -230,6 +244,7 @@ const operationsNav = computed(() => {
     { name: 'Maintenance & Repairs', path: '/app/maintenance', icon: 'handyman' },
     { name: propertyTerms.value.leasesNavLabel, path: '/app/leases', icon: 'date_range' },
     { name: 'Security Deposits', path: '/app/deposits', icon: 'shield' },
+    { name: 'Business Card Studio', path: '/app/business-cards', icon: 'id_card' },
     { name: 'Settings & Reminders', path: '/app/settings', icon: 'tune' }
   ]
 })
@@ -477,7 +492,15 @@ const operationsNav = computed(() => {
 
         <!-- Quick Primary CTA inside mobile drawer -->
         <button
-          v-if="propertyTerms.isHospitality"
+          v-if="propertyTerms.isHospitality && isHousekeepingStaff"
+          @click="closeMobileMenu(); router.push('/app/maintenance')"
+          class="md:hidden btn-pill-primary w-full justify-center text-xs py-2"
+        >
+          <span class="material-symbols-outlined text-[16px]">handyman</span>
+          <span>Maintenance Tickets</span>
+        </button>
+        <button
+          v-else-if="propertyTerms.isHospitality"
           @click="closeMobileMenu(); router.push('/app/pos')"
           class="md:hidden btn-pill-primary w-full justify-center text-xs py-2"
         >
@@ -492,8 +515,8 @@ const operationsNav = computed(() => {
           <span class="material-symbols-outlined text-[16px]">add_card</span>
           <span>Record Payment</span>
         </button>
-        <!-- Expanded bottom widget -->
-        <div v-if="!isSidebarCollapsed" class="card-bento-hero bg-topo-dark p-3 text-white">
+        <!-- Expanded bottom widget (hidden for locked-down Housekeeping role) -->
+        <div v-if="!isSidebarCollapsed && !isHousekeepingStaff" class="card-bento-hero bg-topo-dark p-3 text-white">
           <div class="flex items-center justify-between">
             <span class="text-xs font-bold uppercase tracking-wider text-white/80">Gateway</span>
             <span
@@ -515,7 +538,7 @@ const operationsNav = computed(() => {
 
         <!-- Collapsed bottom widget icon -->
         <div 
-          v-else 
+          v-else-if="isSidebarCollapsed && !isHousekeepingStaff" 
           class="hidden md:flex card-bento-hero bg-topo-dark p-2 text-white flex-col items-center justify-center gap-1 rounded-xl cursor-default group relative"
           :title="gatewayStatus.paymentsEnabled ? 'Lenco MoMo Gateway: Active' : 'Lenco MoMo Gateway: Activation Pending'"
         >
@@ -637,9 +660,18 @@ const operationsNav = computed(() => {
 
         <!-- Right Utility Cluster -->
         <div id="tour-header-actions" class="flex items-center gap-1.5 sm:gap-2.5 md:gap-3 shrink-0">
-          <!-- Primary CTA: Walk-In POS (Hospitality) or Record Payment (Basic Suite) -->
+          <!-- Primary CTA: Housekeeping Maintenance, Walk-In POS (Hospitality), or Record Payment (Basic Suite) -->
           <button
-            v-if="propertyTerms.isHospitality"
+            v-if="propertyTerms.isHospitality && isHousekeepingStaff"
+            id="tour-primary-cta"
+            @click="router.push('/app/maintenance')"
+            class="btn-pill-primary hidden md:inline-flex text-xs py-1.5 px-3.5"
+          >
+            <span class="material-symbols-outlined text-[16px]">handyman</span>
+            <span>Log Repair</span>
+          </button>
+          <button
+            v-else-if="propertyTerms.isHospitality"
             id="tour-primary-cta"
             @click="router.push('/app/pos')"
             class="btn-pill-primary hidden md:inline-flex text-xs py-1.5 px-3.5"
