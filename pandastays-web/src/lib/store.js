@@ -17,6 +17,7 @@ import {
   formatNewSpaceLabel,
   formatNewSpaceShortLabel
 } from './propertyTerminology.js'
+import { loadCachedPropertyBranding } from './propertyBranding.js'
 
 const getStoredActivePropertyId = () => {
   try {
@@ -100,9 +101,27 @@ export const syncWithSupabase = async ({ silent = false } = {}) => {
       supabase.from('properties').select('*').order('created_at', { ascending: true })
     ])
 
-    const properties = ownLandlord
+    const rawProperties = ownLandlord
       ? (allProps || []).filter(p => p.landlord_id === user.id)
       : (allProps || [])
+    const properties = rawProperties.map((p) => {
+      const cached = loadCachedPropertyBranding(p.id)
+      if (!cached) return p
+      return {
+        ...p,
+        logo_url: p.logo_url ?? cached.logo_url ?? null,
+        use_custom_receipt_logo:
+          typeof p.use_custom_receipt_logo === 'boolean'
+            ? p.use_custom_receipt_logo
+            : typeof cached.use_custom_receipt_logo === 'boolean'
+              ? cached.use_custom_receipt_logo
+              : true,
+        business_card_config:
+          p.business_card_config && Object.keys(p.business_card_config).length > 0
+            ? p.business_card_config
+            : cached.business_card_config || {}
+      }
+    })
     state.properties = properties
 
     if (state.properties.length > 0) {
@@ -1376,6 +1395,21 @@ export const useStore = () => {
     return { success: true }
   }
 
+  const updateCurrentPropertyBranding = async (patch = {}) => {
+    if (!state.currentProperty?.id) throw new Error('No active property selected.')
+    const propId = state.currentProperty.id
+    const saved = await propertyService.updatePropertyBranding(propId, patch)
+    state.currentProperty = {
+      ...state.currentProperty,
+      ...patch,
+      ...(saved && !saved._cachedOnly ? saved : {})
+    }
+    state.properties = state.properties.map((p) =>
+      p.id === propId ? { ...p, ...state.currentProperty } : p
+    )
+    return state.currentProperty
+  }
+
   return {
     state,
     roomsWithBeds,
@@ -1384,6 +1418,7 @@ export const useStore = () => {
     termProgress,
     createProperty,
     switchProperty,
+    updateCurrentPropertyBranding,
     ensureProperty,
     addRoomWithBeds,
     updateRoom,
