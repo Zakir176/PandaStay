@@ -1,11 +1,92 @@
 <script setup>
-import { ref, watch } from 'vue'
+import { ref, computed, watch } from 'vue'
 import { useStore } from '../lib/store'
 import { supabase } from '../lib/supabaseClient'
 import { currentAccent, customColor, applyTheme, ACCENT_THEMES } from '../lib/theme'
+import {
+  isSafeLogoUrl,
+  resolveReceiptBrand,
+  compressImageFileToLogoDataUrl
+} from '../lib/propertyBranding'
 import BentoSkeleton from '../components/BentoSkeleton.vue'
 
-const { state } = useStore()
+const { state, updateCurrentPropertyBranding } = useStore()
+
+const logoUrlInput = ref(state.currentProperty?.logo_url || '')
+const useCustomReceiptLogo = ref(state.currentProperty?.use_custom_receipt_logo !== false)
+const logoError = ref('')
+const isSavingBranding = ref(false)
+const logoFileInputRef = ref(null)
+
+watch(
+  () => state.currentProperty,
+  (prop) => {
+    logoUrlInput.value = prop?.logo_url || ''
+    useCustomReceiptLogo.value = prop?.use_custom_receipt_logo !== false
+  },
+  { immediate: true }
+)
+
+const liveReceiptBrandPreview = computed(() =>
+  resolveReceiptBrand({
+    property: {
+      name: state.currentProperty?.name || 'Your Property',
+      logo_url: logoUrlInput.value,
+      use_custom_receipt_logo: useCustomReceiptLogo.value
+    }
+  })
+)
+
+const handleLogoFileSelected = async (event) => {
+  const file = event.target?.files?.[0]
+  if (!file) return
+  logoError.value = ''
+  try {
+    const optimizedDataUrl = await compressImageFileToLogoDataUrl(file, 240)
+    logoUrlInput.value = optimizedDataUrl
+    useCustomReceiptLogo.value = true
+    await savePropertyBranding('Uploaded & activated your custom property logo on receipts!')
+  } catch (err) {
+    logoError.value = err?.message || 'Could not process logo image.'
+  } finally {
+    if (event.target) event.target.value = ''
+  }
+}
+
+const savePropertyBranding = async (customToast = '') => {
+  if (!state.currentProperty?.id) return
+  logoError.value = ''
+  const trimmed = String(logoUrlInput.value || '').trim()
+  if (trimmed && !isSafeLogoUrl(trimmed)) {
+    logoError.value = 'Please upload an image file or enter a valid https:// logo image URL.'
+    return
+  }
+  isSavingBranding.value = true
+  try {
+    await updateCurrentPropertyBranding({
+      logo_url: trimmed || null,
+      use_custom_receipt_logo: Boolean(useCustomReceiptLogo.value)
+    })
+    toastMessage.value =
+      customToast ||
+      (useCustomReceiptLogo.value && trimmed
+        ? 'Custom property logo enabled for receipts & business cards!'
+        : 'Receipts set to use the default PandaStays logo.')
+    setTimeout(() => {
+      toastMessage.value = ''
+    }, 3200)
+  } catch (err) {
+    logoError.value = err?.message || 'Could not save property logo settings.'
+  } finally {
+    isSavingBranding.value = false
+  }
+}
+
+const clearPropertyLogo = async () => {
+  logoUrlInput.value = ''
+  useCustomReceiptLogo.value = false
+  await savePropertyBranding('Reverted receipts back to the default PandaStays logo.')
+}
 
 const toastMessage = ref('')
 const weekStart = ref('Monday')
@@ -107,8 +188,126 @@ const saveSettings = async () => {
       </div>
       <h2 class="text-2xl font-bold text-on-surface tracking-tight">Settings & Automations</h2>
       <p class="text-xs text-on-surface-variant mt-0.5">
-        Configure rules-based WhatsApp rent reminders, Lenco sub-account payout routing, and workspace appearance.
+        Configure custom receipt logos, business cards, rules-based WhatsApp rent reminders, and workspace appearance.
       </p>
+    </div>
+
+    <!-- Custom Property / Lodge Logo & Business Card Identity Card -->
+    <div data-property-logo-settings="true" class="card-bento p-5 bg-surface space-y-4">
+      <div class="border-b border-border-card pb-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+        <div>
+          <h3 class="font-bold text-sm text-on-surface flex items-center gap-2">
+            <span class="material-symbols-outlined text-primary text-[20px]">verified</span>
+            Property Logo &amp; Receipt Branding
+          </h3>
+          <p class="text-xs text-on-surface-variant">
+            Upload your Lodge, Boarding House, or Estate logo to appear on digital &amp; printed QR receipts—or toggle off anytime to use the default PandaStays logo.
+          </p>
+        </div>
+
+        <router-link
+          to="/app/business-cards"
+          class="btn-pill-outline text-xs py-1.5 px-3.5 shrink-0 self-start sm:self-auto"
+        >
+          <span class="material-symbols-outlined text-[16px]">badge</span>
+          <span>Business Card Studio</span>
+        </router-link>
+      </div>
+
+      <div
+        v-if="logoError"
+        class="p-3 rounded-xl bg-error-container/50 border border-error/30 text-error text-xs font-semibold"
+      >
+        {{ logoError }}
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-12 gap-4 items-center">
+        <!-- Live Mini Receipt Header Preview -->
+        <div class="md:col-span-6 rounded-2xl bg-linear-to-br from-[#0A6640] to-[#064E3B] text-white p-4 space-y-2 shadow-sm">
+          <div class="flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2.5 min-w-0">
+              <div
+                v-if="liveReceiptBrandPreview.useCustomLogo"
+                class="w-10 h-10 rounded-xl bg-white border border-white/40 p-1 flex items-center justify-center shrink-0 overflow-hidden"
+              >
+                <img
+                  :src="liveReceiptBrandPreview.logoUrl"
+                  alt="Property Logo Preview"
+                  class="w-full h-full object-contain"
+                />
+              </div>
+              <div
+                v-else
+                class="w-9 h-9 rounded-xl bg-white/15 border border-white/25 text-white flex items-center justify-center font-bold text-xs shrink-0"
+              >
+                PS
+              </div>
+              <div class="min-w-0">
+                <p class="text-[10px] font-bold uppercase tracking-wider text-emerald-200 truncate">
+                  {{ liveReceiptBrandPreview.brandKicker }}
+                </p>
+                <p class="text-sm font-extrabold text-white truncate">
+                  {{ state.currentProperty?.property_type === 'hospitality' ? 'Official Lodge Stay Receipt' : 'Official Rent Payment Receipt' }}
+                </p>
+              </div>
+            </div>
+            <span class="px-2 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-300/35 text-[9px] font-bold uppercase text-emerald-200 shrink-0">
+              Live Preview
+            </span>
+          </div>
+          <p class="text-[11px] text-emerald-100/85">
+            {{ state.currentProperty?.name || 'Your Property' }} &bull; Cryptographic QR Verification Active
+          </p>
+        </div>
+
+        <!-- Upload, Toggle & URL Controls -->
+        <div class="md:col-span-6 space-y-3 text-xs">
+          <div class="flex flex-wrap items-center gap-2">
+            <input
+              ref="logoFileInputRef"
+              type="file"
+              accept="image/png,image/jpeg,image/webp,image/svg+xml,image/gif"
+              class="hidden"
+              @change="handleLogoFileSelected"
+            />
+            <button
+              type="button"
+              :disabled="isSavingBranding"
+              @click="logoFileInputRef?.click()"
+              class="btn-pill-primary text-xs py-2 px-4 cursor-pointer disabled:opacity-60"
+            >
+              <span class="material-symbols-outlined text-[16px]">upload</span>
+              <span>{{ logoUrlInput ? 'Replace Logo' : 'Upload Property Logo' }}</span>
+            </button>
+
+            <button
+              v-if="logoUrlInput"
+              type="button"
+              :disabled="isSavingBranding"
+              @click="clearPropertyLogo"
+              class="px-3 py-2 rounded-full border border-border-card text-xs font-semibold text-on-surface-variant hover:text-error hover:border-error/40 cursor-pointer"
+            >
+              Use Default PandaStays Logo
+            </button>
+          </div>
+
+          <!-- Toggle Custom Logo vs Default PandaStays Logo -->
+          <label class="flex items-center justify-between gap-3 p-3 rounded-xl bg-surface-dim border border-border-card cursor-pointer select-none">
+            <div>
+              <span class="font-bold text-on-surface block">Show custom logo on receipts</span>
+              <span class="text-[11px] text-on-surface-variant">
+                {{ useCustomReceiptLogo && logoUrlInput ? 'Active: Receipts display your property logo.' : 'Off: Receipts display the default PandaStays logo.' }}
+              </span>
+            </div>
+            <input
+              v-model="useCustomReceiptLogo"
+              type="checkbox"
+              class="w-4 h-4 accent-primary cursor-pointer shrink-0"
+              @change="savePropertyBranding()"
+            />
+          </label>
+        </div>
+      </div>
     </div>
 
     <!-- Appearance & Accent Theme Studio -->
