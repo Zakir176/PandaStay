@@ -1,5 +1,6 @@
 import express from 'express'
 import { supabase } from '../config/supabase.js'
+import { isSafeLogoUrl } from '../../src/lib/propertyBranding.js'
 
 const router = express.Router()
 
@@ -25,6 +26,11 @@ export function buildVerifiedReceiptPayload(data) {
 
   const isStay = Boolean(data.stay && !data.tenancy)
   if (isStay) {
+    const prop = data.stay.room?.property
+    const customLogo =
+      prop?.use_custom_receipt_logo !== false && isSafeLogoUrl(prop?.logo_url)
+        ? prop.logo_url.trim()
+        : null
     const roomNum = data.stay.room?.room_number || ''
     const roomCat = data.stay.room?.room_category || ''
     const roomLabel = roomNum
@@ -39,7 +45,8 @@ export function buildVerifiedReceiptPayload(data) {
       currency: 'ZMW',
       paid_at: data.paid_at,
       method: data.method,
-      property: data.stay.room?.property?.name,
+      property: prop?.name,
+      property_logo_url: customLogo,
       bed: roomLabel,
       room_number: roomNum || null,
       check_in_date: data.stay.check_in_date || null,
@@ -49,6 +56,12 @@ export function buildVerifiedReceiptPayload(data) {
     }
   }
 
+  const tProp = data.tenancy?.bed_space?.room?.property
+  const tenancyLogo =
+    tProp?.use_custom_receipt_logo !== false && isSafeLogoUrl(tProp?.logo_url)
+      ? tProp.logo_url.trim()
+      : null
+
   return {
     verified: true,
     receipt_type: 'tenancy',
@@ -57,7 +70,8 @@ export function buildVerifiedReceiptPayload(data) {
     currency: 'ZMW',
     paid_at: data.paid_at,
     method: data.method,
-    property: data.tenancy?.bed_space?.room?.property?.name,
+    property: tProp?.name,
+    property_logo_url: tenancyLogo,
     bed: data.tenancy?.bed_space?.label,
     payer: maskNameToInitials(data.tenancy?.tenant?.name)
   }
@@ -74,7 +88,7 @@ router.get('/verify/:token', async (req, res) => {
       return res.status(404).json({ verified: false })
     }
 
-    const { data, error } = await supabase
+    let { data, error } = await supabase
       .from('payments')
       .select(`
         receipt_number, amount, paid_at, method, status,
@@ -83,7 +97,7 @@ router.get('/verify/:token', async (req, res) => {
           bed_space:bed_spaces (
             label,
             room:rooms (
-              property:properties ( name )
+              property:properties ( name, logo_url, use_custom_receipt_logo )
             )
           )
         ),
@@ -92,13 +106,42 @@ router.get('/verify/:token', async (req, res) => {
           room:rooms (
             room_number,
             room_category,
-            property:properties ( name )
+            property:properties ( name, logo_url, use_custom_receipt_logo )
           )
         )
       `)
       .eq('verification_token', token)
       .eq('status', 'success')
       .maybeSingle()
+
+    // Graceful fallback if additive logo_url / use_custom_receipt_logo columns are not yet migrated
+    if (error && /logo/i.test(String(error.message || ''))) {
+      const fallbackRes = await supabase
+        .from('payments')
+        .select(`
+          receipt_number, amount, paid_at, method, status,
+          tenancy:tenancies (
+            tenant:tenants ( name ),
+            bed_space:bed_spaces (
+              label,
+              room:rooms ( property:properties ( name ) )
+            )
+          ),
+          stay:stays (
+            guest_name, check_in_date, check_out_date, nights,
+            room:rooms (
+              room_number,
+              room_category,
+              property:properties ( name )
+            )
+          )
+        `)
+        .eq('verification_token', token)
+        .eq('status', 'success')
+        .maybeSingle()
+      data = fallbackRes.data
+      error = fallbackRes.error
+    }
 
     if (error || !data) {
       return res.status(404).json({ verified: false })
