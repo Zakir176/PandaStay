@@ -17,6 +17,14 @@ const props = defineProps({
   propertyCity: {
     type: String,
     default: 'Republic of Zambia'
+  },
+  propertyLogoUrl: {
+    type: String,
+    default: ''
+  },
+  useCustomReceiptLogo: {
+    type: Boolean,
+    default: null
   }
 })
 
@@ -54,6 +62,8 @@ const handleClose = () => {
         :receipt="receipt"
         :property-name="propertyName"
         :property-city="propertyCity"
+        :property-logo-url="propertyLogoUrl"
+        :use-custom-receipt-logo="useCustomReceiptLogo"
         :show-actions="true"
         @close="handleClose"
       />
