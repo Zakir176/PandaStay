@@ -17,7 +17,7 @@ import {
 
 const router = useRouter()
 const route = useRoute()
-const { isAuthenticated, currentRole, accountStatus, isLoading: authLoading, refreshProfile } = useAuth()
+const { isAuthenticated, currentRole, staffRole, accountStatus, isLoading: authLoading, refreshProfile } = useAuth()
 
 const isScrolled = ref(false)
 const isMobileNavOpen = ref(false)
@@ -59,7 +59,7 @@ const redirectAuthenticatedUser = () => {
       router.replace('/account-held')
       return true
     }
-    router.replace('/app/pos')
+    router.replace(staffRole.value === 'housekeeping' ? '/app/rooms' : '/app/pos')
     return true
   }
   if (currentRole.value === 'tenant') {
@@ -88,7 +88,7 @@ const handlePortalClick = (role = 'landlord') => {
       currentRole.value === 'superadmin' || currentRole.value === 'platform_admin'
         ? '/admin'
         : currentRole.value === 'staff'
-          ? '/app/pos'
+          ? (staffRole.value === 'housekeeping' ? '/app/rooms' : '/app/pos')
           : currentRole.value === 'tenant'
             ? '/tenant/portal'
             : role === 'tenant'
@@ -193,6 +193,16 @@ watch(() => route.query.auth_required, (val) => {
     openAuth(route.query.restricted === 'tenant_only' ? 'tenant' : 'landlord')
   }
 })
+
+watch(
+  () => route.query.staffInvite,
+  (val) => {
+    if (val && !isAuthenticated.value) {
+      openAuth('landlord')
+    }
+  },
+  { immediate: true }
+)
 
 // Early access interest submission
 const earlyAccessEmail = ref('')
