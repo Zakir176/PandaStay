@@ -4,11 +4,14 @@ import { normalizePropertyType } from './propertyTerminology.js'
 // Bump suffix whenever tour steps change significantly enough to re-show to users.
 export const TOUR_STORAGE_PREFIX = 'pandastays_onboarded_v1'
 
-export function resolveTourKey({ role = 'landlord', propertyType = 'boarding_house' } = {}) {
+export function resolveTourKey({ role = 'landlord', staffRole = 'receptionist', propertyType = 'boarding_house' } = {}) {
   if (role === 'tenant') return 'tenant'
   const mode = normalizePropertyType(propertyType)
   if (mode === 'hospitality') {
-    return role === 'staff' ? 'hospitality_staff' : 'hospitality_owner'
+    if (role === 'staff') {
+      return staffRole === 'housekeeping' ? 'hospitality_housekeeping' : 'hospitality_staff'
+    }
+    return 'hospitality_owner'
   }
   return mode === 'residential' ? 'residential_landlord' : 'boarding_landlord'
 }
@@ -50,11 +53,60 @@ export function resetTourCompleted(userId, tourKey) {
  */
 export function buildTourSteps({
   role = 'landlord',
+  staffRole = 'receptionist',
   propertyType = 'boarding_house',
   propertyName = ''
 } = {}) {
   const labelName = propertyName ? ` ${propertyName}` : ' your property'
-  const tourKey = resolveTourKey({ role, propertyType })
+  const tourKey = resolveTourKey({ role, staffRole, propertyType })
+
+  // ── 0. EXECUTIVE LODGE — HOUSEKEEPING STAFF TOUR ─────────────────────────
+  if (tourKey === 'hospitality_housekeeping') {
+    return [
+      {
+        id: 'hk_welcome',
+        route: '/app/rooms',
+        icon: 'cleaning_services',
+        title: 'Welcome to Housekeeping Operations',
+        content: `You're signed into the Housekeeping workspace for${labelName}. Here you can see which rooms need cleaning, mark rooms Clean & Ready, and log maintenance repairs.`
+      },
+      {
+        id: 'hk_sidebar',
+        route: '/app/rooms',
+        targetSelector: '#tour-sidebar-nav',
+        placement: 'right',
+        needsSidebar: true,
+        icon: 'menu_open',
+        title: 'Housekeeping Navigation',
+        content: 'Switch cleanly between the Live Room Status Board and Maintenance & Repairs.'
+      },
+      {
+        id: 'hk_rooms',
+        route: '/app/rooms',
+        targetSelector: 'main',
+        placement: 'bottom',
+        icon: 'map',
+        title: 'Room Status & Turnover Board',
+        content: 'Click any dirty or inspected room on the Compound Map or Card Grid to flip it to Clean & Ready (or flag it for Maintenance).'
+      },
+      {
+        id: 'hk_maintenance',
+        route: '/app/maintenance',
+        targetSelector: 'main',
+        placement: 'bottom',
+        icon: 'handyman',
+        title: 'Maintenance & Repair Tickets',
+        content: 'Spotted a leaking tap, AC issue, or broken bulb while cleaning? Report it here so property management can resolve it fast.'
+      },
+      {
+        id: 'hk_done',
+        route: '/app/rooms',
+        icon: 'check_circle',
+        title: 'Ready for Your Shift!',
+        content: 'Click User Guide in the sidebar anytime to replay this quick walkthrough.'
+      }
+    ]
+  }
 
   // ── 1. RESIDENT / STUDENT TENANT PORTAL TOUR ─────────────────────────────
   if (tourKey === 'tenant') {
@@ -413,11 +465,12 @@ export function showTourToast(message) {
 export function startOnboardingTour({
   userId = '',
   role = 'landlord',
+  staffRole = 'receptionist',
   propertyType = 'boarding_house',
   propertyName = ''
 } = {}) {
-  const tourKey = resolveTourKey({ role, propertyType })
-  const steps = buildTourSteps({ role, propertyType, propertyName })
+  const tourKey = resolveTourKey({ role, staffRole, propertyType })
+  const steps = buildTourSteps({ role, staffRole, propertyType, propertyName })
   tourState.userId = userId || ''
   tourState.tourKey = tourKey
   tourState.steps = steps
