@@ -22,7 +22,6 @@ The PandaStays design system combines the structured density of modern **Bento G
 ## 2. Color Tokens & Theme Palettes
 
 ### 2.1 Refined Core Palette (CSS Custom Properties in `style.css`)
-
 ```css
 @theme {
   /* PandaStays Refined Bento Palette */
