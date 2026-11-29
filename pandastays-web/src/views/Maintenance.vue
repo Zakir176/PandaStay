@@ -131,6 +131,20 @@ const onDrop = (targetIndex) => {
 
     <!-- Priority Ranked Tickets List (Bento Task Cards) -->
     <div class="space-y-3">
+      <!-- Empty State Card (Bento Diagonal Hatch Pattern) -->
+      <div 
+        v-if="filteredReports.length === 0" 
+        class="card-bento p-10 bg-hatch-diagonal flex flex-col items-center justify-center text-center space-y-3 animate-bento-in"
+      >
+        <div class="w-12 h-12 rounded-2xl bg-primary-container text-primary flex items-center justify-center shadow-2xs">
+          <span class="material-symbols-outlined text-2xl">task_alt</span>
+        </div>
+        <h4 class="font-bold text-sm text-on-surface">No {{ activeCategory !== 'All' ? activeCategory : '' }} tickets</h4>
+        <p class="text-xs text-on-surface-variant max-w-sm">
+          All repairs in this category have been addressed. New student maintenance submissions will appear here automatically.
+        </p>
+      </div>
+
       <div 
         v-for="(report, index) in filteredReports" 
         :key="report.id"
