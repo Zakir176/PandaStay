@@ -55,23 +55,27 @@ const viewReceipt = (payment) => {
       </div>
     </div>
 
-    <!-- Summary Metrics Cards (Bento 3-Column Row) -->
+    <!-- Summary Metrics Cards (Bento 3-Column Row with Inverted Hero) -->
     <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
-      <div class="card-bento p-5 bg-surface border-t-3 border-t-primary flex flex-col justify-between animate-bento-in animate-delay-1">
+      <div class="card-bento-hero p-5 flex flex-col justify-between group animate-bento-in animate-delay-1">
         <div>
-          <div class="flex items-center justify-between text-on-surface-variant">
-            <span class="text-xs font-bold uppercase tracking-wider text-on-surface-muted">Total Rent Collected</span>
-            <span class="badge-pill bg-primary-container text-primary text-xs font-semibold">Active Term</span>
+          <div class="flex items-center justify-between text-white/80">
+            <span class="text-xs font-bold uppercase tracking-wider text-white/70">Total Rent Collected</span>
+            <span class="badge-pill bg-white/10 text-white border border-white/15 text-xs font-semibold">Active Term</span>
           </div>
           <div class="mt-2.5">
-            <span class="text-3xl font-bold font-data-mono text-primary">
+            <span class="text-3xl font-bold font-data-mono text-white tracking-tight">
               <AnimatedNumber :value="occupancyStats.totalRentCollected" prefix="ZMW " :duration="1400" />
             </span>
           </div>
         </div>
-        <p class="text-xs text-on-surface-variant mt-3 pt-2 border-t border-border-card">
-          Reconciled via Lenco Mobile Money Gateway
-        </p>
+        <div class="text-xs text-white/70 mt-3 pt-2 border-t border-white/15 flex items-center justify-between">
+          <span class="flex items-center gap-1.5">
+            <span class="w-1.5 h-1.5 rounded-full bg-primary-accent animate-pulse"></span>
+            Reconciled via Lenco Gateway
+          </span>
+          <span class="text-white/60 font-data-mono text-[11px]">{{ state.payments.length }} txns</span>
+        </div>
       </div>
 
       <div class="card-bento p-5 bg-surface border-t-3 border-t-error flex flex-col justify-between animate-bento-in animate-delay-2">

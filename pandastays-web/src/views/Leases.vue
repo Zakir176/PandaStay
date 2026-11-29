@@ -83,10 +83,10 @@ const endLease = (tenant) => {
       </div>
     </div>
 
-    <!-- Term Rollover Banner Card -->
-    <div class="card-tight p-5 bg-surface-container-lowest card-accent-paid flex flex-col md:flex-row md:items-center justify-between gap-4">
+    <!-- Term Rollover Banner Card in Bento Container -->
+    <div class="card-bento p-5.5 bg-surface border-border-card flex flex-col md:flex-row md:items-center justify-between gap-4 animate-bento-in animate-delay-1">
       <div class="flex items-center gap-4">
-        <div class="w-12 h-12 rounded-sm bg-primary-container text-primary flex items-center justify-center shrink-0">
+        <div class="w-12 h-12 rounded-2xl bg-primary-container text-primary flex items-center justify-center shrink-0">
           <span class="material-symbols-outlined text-2xl">event_available</span>
         </div>
         <div>
@@ -100,15 +100,16 @@ const endLease = (tenant) => {
       <div class="flex items-center gap-2 shrink-0 w-full sm:w-auto">
         <button 
           @click="toastMessage = 'Batch renewal notices sent to all 6 active tenants!'"
-          class="w-full sm:w-auto px-3.5 py-2 bg-primary text-on-primary text-xs font-semibold rounded-sm hover:bg-primary/90 transition-colors shadow-xs text-center"
+          class="btn-pill-primary w-full sm:w-auto text-xs font-semibold cursor-pointer"
         >
-          Send Bulk Term Renewal Notices
+          <span class="material-symbols-outlined text-[16px]">send</span>
+          <span>Send Bulk Term Renewal Notices</span>
         </button>
       </div>
     </div>
 
-    <!-- Active Leases Rollover Table -->
-    <div class="card-tight p-5 bg-surface-container-lowest space-y-4">
+    <!-- Active Leases Rollover Table in Bento Container -->
+    <div class="card-bento p-5.5 bg-surface border-border-card space-y-4 animate-bento-in animate-delay-2">
       <div class="flex items-center justify-between border-b border-outline-variant pb-3">
         <div>
           <h3 class="font-bold text-sm text-on-surface">Active Student Leases & Bed Allocations</h3>

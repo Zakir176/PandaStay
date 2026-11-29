@@ -1,0 +1,52 @@
+name: CI & Security Verification
+
+on:
+  push:
+    branches: [ main, Zakir ]
+  pull_request:
+    branches: [ main, Zakir ]
+
+jobs:
+  test-and-build:
+    name: Test & Build
+    runs-on: ubuntu-latest
+
+    defaults:
+      run:
+        working-directory: pandastays-web
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: 'npm'
+          cache-dependency-path: pandastays-web/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run Security Verification Suite
+        run: npm run test:security
+        env:
+          NODE_ENV: development
+          LENCO_SECRET_KEY: test_lenco_secret_for_local_dev_key
+
+      - name: Run Round 4 Regression Suite
+        run: npm run test:round4
+
+      - name: Run Round 5 Regression Suite
+        run: npm run test:round5
+
+      - name: Run End-to-End Payment & Receipt Suite
+        run: npm run test:e2e
+        env:
+          NODE_ENV: development
+          LENCO_MOCK: "true"
+          LENCO_SECRET_KEY: test_lenco_secret_for_local_dev_key
+
+      - name: Run Production Build
+        run: npm run build
