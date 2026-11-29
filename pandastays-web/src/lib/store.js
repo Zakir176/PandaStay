@@ -53,7 +53,11 @@ export const syncWithSupabase = async () => {
     } else {
       state.currentProperty = null
       if (user) {
-        const { data: landlord } = await supabase.from('landlords').select('*').eq('id', user.id).single()
+        let { data: landlord } = await supabase.from('landlords').select('*').eq('id', user.id).maybeSingle()
+        if (!landlord && user.email) {
+          const { data: matchedLandlord } = await supabase.from('landlords').select('*').ilike('email', user.email).maybeSingle()
+          if (matchedLandlord) landlord = matchedLandlord
+        }
         if (landlord) {
           state.currentLandlord = landlord
         }

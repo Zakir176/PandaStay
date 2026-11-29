@@ -24,26 +24,78 @@ const loadProfile = async (user) => {
 
     // 1. If metadata explicitly declares tenant, prioritize tenant lookup
     if (metaRole === 'tenant') {
+      // Check if tenant row exists by matching email first (safe across database schema variations)
+      if (user.email) {
+        const { data: emailMatches } = await supabase
+          .from('tenants')
+          .select('*')
+          .ilike('email', user.email)
+
+        if (emailMatches && emailMatches.length > 0) {
+          currentRole.value = 'tenant'
+          userProfile.value = {
+            ...emailMatches[0],
+            role: 'tenant',
+            tenantRecords: emailMatches
+          }
+          return
+        }
+      }
+
       try {
         await supabase.rpc('link_tenant_profile')
       } catch {}
 
-      const { data: tenantRows } = await supabase
-        .from('tenants')
-        .select('*')
-        .eq('auth_user_id', user.id)
+      try {
+        const { data: tenantRows } = await supabase
+          .from('tenants')
+          .select('*')
+          .eq('auth_user_id', user.id)
 
-      if (tenantRows && tenantRows.length > 0) {
-        currentRole.value = 'tenant'
-        userProfile.value = { 
-          ...tenantRows[0], 
-          role: 'tenant',
-          tenantRecords: tenantRows
+        if (tenantRows && tenantRows.length > 0) {
+          currentRole.value = 'tenant'
+          userProfile.value = { 
+            ...tenantRows[0], 
+            role: 'tenant',
+            tenantRecords: tenantRows
+          }
+          return
         }
-        return
-      }
+      } catch {}
 
-      // Check if tenant row exists by matching email
+      // No tenant rows linked yet: account pending (metadata never grants access)
+      currentRole.value = null
+      userProfile.value = { id: user.id, email: user.email, role: null, pendingHint: 'tenant' }
+      return
+    }
+
+    // 2. Check if user is a registered landlord in the database
+    let { data: landlord } = await supabase
+      .from('landlords')
+      .select('*')
+      .eq('id', user.id)
+      .maybeSingle()
+
+    // Fall back to matching by email (e.g. if auth user ID was assigned dynamically from remote Supabase)
+    if (!landlord && user.email) {
+      const { data: landlordByEmail } = await supabase
+        .from('landlords')
+        .select('*')
+        .ilike('email', user.email)
+        .maybeSingle()
+      if (landlordByEmail) {
+        landlord = landlordByEmail
+      }
+    }
+
+    if (landlord) {
+      currentRole.value = 'landlord'
+      userProfile.value = { ...landlord, role: 'landlord' }
+      return
+    }
+
+    // 3. Next check if user is linked to one or more tenant records
+    if (user.email) {
       const { data: emailMatches } = await supabase
         .from('tenants')
         .select('*')
@@ -58,61 +110,28 @@ const loadProfile = async (user) => {
         }
         return
       }
-
-      // No tenant rows linked yet: account pending (metadata never grants access)
-      currentRole.value = null
-      userProfile.value = { id: user.id, email: user.email, role: null, pendingHint: 'tenant' }
-      return
     }
 
-    // 2. Check if user is a registered landlord in the database
-    const { data: landlord } = await supabase
-      .from('landlords')
-      .select('*')
-      .eq('id', user.id)
-      .maybeSingle()
-
-    if (landlord) {
-      currentRole.value = 'landlord'
-      userProfile.value = { ...landlord, role: 'landlord' }
-      return
-    }
-
-    // 3. Next check if user is linked to one or more tenant records
     try {
       await supabase.rpc('link_tenant_profile')
     } catch {}
 
-    const { data: tenantRows } = await supabase
-      .from('tenants')
-      .select('*')
-      .eq('auth_user_id', user.id)
+    try {
+      const { data: tenantRows } = await supabase
+        .from('tenants')
+        .select('*')
+        .eq('auth_user_id', user.id)
 
-    if (tenantRows && tenantRows.length > 0) {
-      currentRole.value = 'tenant'
-      userProfile.value = { 
-        ...tenantRows[0], 
-        role: 'tenant',
-        tenantRecords: tenantRows
+      if (tenantRows && tenantRows.length > 0) {
+        currentRole.value = 'tenant'
+        userProfile.value = { 
+          ...tenantRows[0], 
+          role: 'tenant',
+          tenantRecords: tenantRows
+        }
+        return
       }
-      return
-    }
-
-    // Check if tenant row exists by email match
-    const { data: emailMatches } = await supabase
-      .from('tenants')
-      .select('*')
-      .ilike('email', user.email)
-
-    if (emailMatches && emailMatches.length > 0) {
-      currentRole.value = 'tenant'
-      userProfile.value = {
-        ...emailMatches[0],
-        role: 'tenant',
-        tenantRecords: emailMatches
-      }
-      return
-    }
+    } catch {}
 
     // No landlord row, no tenant rows: role comes only from the database.
     // user_metadata.role is user-editable and may only choose which pending message to show.
