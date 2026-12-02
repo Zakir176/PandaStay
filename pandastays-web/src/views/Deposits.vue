@@ -43,7 +43,7 @@ const refundDeposit = (tenant) => {
     <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-outline-variant pb-4">
       <div>
         <div class="flex items-center gap-2 text-xs text-on-surface-variant mb-1 font-medium">
-          <span>{{ state.currentProperty.name }}</span>
+          <span>{{ state.currentProperty?.name || 'Your Property' }}</span>
           <span>&bull;</span>
           <span class="text-primary font-semibold">Security Escrow</span>
         </div>
@@ -111,7 +111,7 @@ const refundDeposit = (tenant) => {
       <div class="flex items-center justify-between border-b border-outline-variant pb-3">
         <div>
           <h3 class="font-bold text-sm text-on-surface font-data-mono uppercase">
-            Mukuba House — Security Deposit Escrow Register
+            {{ state.currentProperty?.name || 'Property' }} — Security Deposit Escrow Register
           </h3>
           <p class="text-xs text-on-surface-variant">Each student pays 50% term rate deposit on move-in</p>
         </div>

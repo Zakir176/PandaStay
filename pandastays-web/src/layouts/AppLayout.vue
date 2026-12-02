@@ -1,13 +1,17 @@
 <script setup>
-import { ref, onMounted, onUnmounted } from 'vue'
+import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
-import { RecordPaymentModal, AuthModal } from '../components'
+import { RecordPaymentModal, AuthModal, CreatePropertyModal } from '../components'
 import { getInitials } from '../utils/formatters'
 import { useAuth, initAuth } from '../lib/auth'
+import { useStore } from '../lib/store'
+import { usePaymentGatewayStatus } from '../lib/paymentsStatus'
 import { currentAccent, applyTheme, ACCENT_THEMES } from '../lib/theme'
 
 const router = useRouter()
 const { userProfile, currentRole, signOut } = useAuth()
+const { state, switchProperty } = useStore()
+const gatewayStatus = usePaymentGatewayStatus()
 
 const isSidebarCollapsed = ref(localStorage.getItem('pandastays_sidebar_collapsed') === 'true')
 const isMobileMenuOpen = ref(false)
@@ -15,7 +19,23 @@ const isPaymentModalOpen = ref(false)
 const isAuthModalOpen = ref(false)
 const isProfileDropdownOpen = ref(false)
 const isThemeDropdownOpen = ref(false)
+const isPropertyMenuOpen = ref(false)
+const isAddPropertyModalOpen = ref(false)
 const searchQuery = ref('')
+
+const needsFirstProperty = computed(() => {
+  return state.hasSynced && currentRole.value === 'landlord' && state.properties.length === 0
+})
+
+const handleSwitchProperty = async (propertyId) => {
+  isPropertyMenuOpen.value = false
+  await switchProperty(propertyId)
+}
+
+const openAddPropertyModal = () => {
+  isPropertyMenuOpen.value = false
+  isAddPropertyModalOpen.value = true
+}
 
 const toggleSidebarCollapse = () => {
   isSidebarCollapsed.value = !isSidebarCollapsed.value
@@ -99,6 +119,13 @@ const operationsNav = [
       @close="isAuthModalOpen = false"
     />
 
+    <!-- Create Property Onboarding / Multi-Property Modal -->
+    <CreatePropertyModal
+      :is-open="needsFirstProperty || isAddPropertyModalOpen"
+      :required="needsFirstProperty"
+      @close="isAddPropertyModalOpen = false"
+    />
+
     <!-- Mobile Backdrop Overlay -->
     <div 
       v-if="isMobileMenuOpen" 
@@ -157,6 +184,57 @@ const operationsNav = [
         >
           <span class="material-symbols-outlined text-[18px]">chevron_right</span>
         </button>
+      </div>
+
+      <!-- Property Switcher (Multi-Property Portfolio) -->
+      <div v-if="!isSidebarCollapsed" class="relative mb-4 px-1">
+        <button
+          @click="isPropertyMenuOpen = !isPropertyMenuOpen"
+          class="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-surface-dim border border-border-card hover:border-primary/40 transition-colors text-left"
+        >
+          <div class="min-w-0">
+            <p class="text-[10px] font-bold uppercase tracking-wider text-on-surface-muted leading-none">Active Property</p>
+            <p class="text-xs font-bold text-on-surface truncate mt-1">
+              {{ state.currentProperty?.name || 'Create your property' }}
+            </p>
+          </div>
+          <span class="material-symbols-outlined text-[17px] text-on-surface-muted shrink-0">unfold_more</span>
+        </button>
+
+        <div
+          v-if="isPropertyMenuOpen"
+          @click="isPropertyMenuOpen = false"
+          class="fixed inset-0 z-40 bg-transparent"
+        ></div>
+
+        <div
+          v-if="isPropertyMenuOpen"
+          class="absolute left-1 right-1 top-full mt-1.5 bg-surface rounded-2xl shadow-xl border border-border-card p-1.5 z-50 space-y-1 text-xs"
+        >
+          <button
+            v-for="prop in state.properties"
+            :key="prop.id"
+            @click="handleSwitchProperty(prop.id)"
+            class="w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-left transition-colors"
+            :class="state.currentProperty?.id === prop.id ? 'bg-primary-container text-primary font-bold' : 'text-on-surface hover:bg-surface-dim'"
+          >
+            <div class="min-w-0">
+              <p class="truncate">{{ prop.name }}</p>
+              <p class="text-[10px] text-on-surface-muted truncate">{{ prop.address }}</p>
+            </div>
+            <span v-if="state.currentProperty?.id === prop.id" class="material-symbols-outlined text-[15px] shrink-0">check</span>
+          </button>
+
+          <div v-if="state.properties.length > 0" class="h-px bg-border-card my-1"></div>
+
+          <button
+            @click="openAddPropertyModal"
+            class="w-full flex items-center gap-2 px-2.5 py-2 rounded-xl text-left text-primary font-semibold hover:bg-primary-container/50 transition-colors"
+          >
+            <span class="material-symbols-outlined text-[16px]">add_business</span>
+            <span>Add Property</span>
+          </button>
+        </div>
       </div>
 
       <!-- Navigation Sections -->
@@ -246,26 +324,37 @@ const operationsNav = [
         <div v-if="!isSidebarCollapsed" class="card-bento-hero bg-topo-dark p-3 text-white">
           <div class="flex items-center justify-between">
             <span class="text-xs font-bold uppercase tracking-wider text-white/80">Gateway</span>
-            <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-primary-accent/20 text-primary-accent text-xs font-semibold">
-              <span class="w-1.5 h-1.5 rounded-full bg-primary-accent animate-pulse"></span>
-              Live
+            <span
+              class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-semibold"
+              :class="gatewayStatus.paymentsEnabled ? 'bg-primary-accent/20 text-primary-accent' : 'bg-amber-400/20 text-amber-300'"
+            >
+              <span
+                class="w-1.5 h-1.5 rounded-full"
+                :class="gatewayStatus.paymentsEnabled ? 'bg-primary-accent animate-pulse' : 'bg-amber-300'"
+              ></span>
+              {{ gatewayStatus.paymentsEnabled ? 'Active' : 'Activation Pending' }}
             </span>
           </div>
           <p class="text-sm font-semibold mt-1">Lenco MoMo Gateway</p>
-          <p class="text-xs text-white/70">MTN &bull; Airtel &bull; Zamtel Push</p>
+          <p class="text-xs text-white/70">
+            {{ gatewayStatus.paymentsEnabled ? 'MTN • Airtel • Zamtel Push' : 'Manual ledger active; MoMo review in progress' }}
+          </p>
         </div>
 
         <!-- Collapsed bottom widget icon -->
         <div 
           v-else 
           class="hidden md:flex card-bento-hero bg-topo-dark p-2 text-white flex-col items-center justify-center gap-1 rounded-xl cursor-default group relative"
-          title="Lenco MoMo Gateway: Live"
+          :title="gatewayStatus.paymentsEnabled ? 'Lenco MoMo Gateway: Active' : 'Lenco MoMo Gateway: Activation Pending'"
         >
-          <span class="w-2 h-2 rounded-full bg-primary-accent animate-pulse"></span>
+          <span
+            class="w-2 h-2 rounded-full"
+            :class="gatewayStatus.paymentsEnabled ? 'bg-primary-accent animate-pulse' : 'bg-amber-300'"
+          ></span>
           <span class="material-symbols-outlined text-[18px]">account_balance_wallet</span>
           <!-- Tooltip -->
           <div class="hidden group-hover:flex absolute left-full ml-3 px-2.5 py-1.5 rounded-lg bg-surface-container-highest text-on-surface text-xs font-semibold whitespace-nowrap shadow-md z-50 pointer-events-none items-center border border-border-card">
-            Lenco MoMo Gateway: Live
+            {{ gatewayStatus.paymentsEnabled ? 'Lenco MoMo Gateway: Active' : 'Lenco MoMo Gateway: Activation Pending' }}
           </div>
         </div>
       </div>
@@ -411,7 +500,7 @@ const operationsNav = [
               </div>
               <div class="hidden lg:flex flex-col text-left pr-1">
                 <span class="text-sm font-semibold text-on-surface leading-tight">{{ userProfile?.name || 'Landlord' }}</span>
-                <span class="text-xs text-on-surface-variant capitalize leading-none">Mukuba House</span>
+                <span class="text-xs text-on-surface-variant leading-none truncate max-w-[140px]">{{ state.currentProperty?.name || 'No property yet' }}</span>
               </div>
               <span class="hidden sm:inline-block material-symbols-outlined text-[16px] text-on-surface-muted">expand_more</span>
             </button>

@@ -6,6 +6,9 @@
 // Public Views
 export { default as LandingPage } from './LandingPage.vue'
 export { default as PublicVerification } from './PublicVerification.vue'
+export { default as PrivacyPolicy } from './PrivacyPolicy.vue'
+export { default as TermsOfService } from './TermsOfService.vue'
+export { default as ContactPage } from './ContactPage.vue'
 
 // Landlord Operations Views
 export { default as Dashboard } from './Dashboard.vue'

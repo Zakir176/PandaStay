@@ -21,7 +21,7 @@ const printLeaseVoucher = (tenant) => {
     status: 'ACTIVE LEASE'
   }, {
     type: 'LEASE',
-    propertyName: state.currentProperty?.name || 'Mukuba House'
+    propertyName: state.currentProperty?.name || 'Boarding House'
   })
 }
 
@@ -66,7 +66,7 @@ const endLease = (tenant) => {
     <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-outline-variant pb-4">
       <div>
         <div class="flex items-center gap-2 text-xs text-on-surface-variant mb-1 font-medium">
-          <span>{{ state.currentProperty.name }}</span>
+          <span>{{ state.currentProperty?.name || 'Your Property' }}</span>
           <span>&bull;</span>
           <span class="text-primary font-semibold">Academic Calendar Management</span>
         </div>

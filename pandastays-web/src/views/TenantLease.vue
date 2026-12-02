@@ -34,7 +34,7 @@ const handlePrintLease = async () => {
     status: 'ACTIVE LEASE'
   }, {
     type: 'LEASE',
-    propertyName: state.currentProperty?.name || 'Mukuba House'
+    propertyName: state.currentProperty?.name || 'Boarding House'
   })
 }
 </script>
@@ -71,8 +71,12 @@ const handlePrintLease = async () => {
           <span class="badge-pill bg-primary/10 text-primary border border-primary/20 text-[10px] font-bold uppercase tracking-wider">
             Active Digital Lease
           </span>
-          <h3 class="text-lg font-bold text-on-surface mt-1">Mukuba House Boarding Agreement</h3>
-          <p class="text-xs text-on-surface-variant">Plot 402, Great East Road, Northmead, Lusaka</p>
+          <h3 class="text-lg font-bold text-on-surface mt-1">
+            {{ state.currentProperty?.name || 'Student Boarding House' }} Boarding Agreement
+          </h3>
+          <p class="text-xs text-on-surface-variant">
+            {{ state.currentProperty?.address || 'Managed via PandaStays' }}
+          </p>
         </div>
 
         <div class="sm:text-right">
@@ -120,11 +124,11 @@ const handlePrintLease = async () => {
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
           <div>
             <span class="text-on-surface-variant text-[11px]">Guardian Name:</span>
-            <p class="font-semibold text-on-surface">{{ tenant?.emergency_contact_name || 'Patrick Phiri (Father)' }}</p>
+            <p class="font-semibold text-on-surface">{{ tenant?.emergency_contact_name || 'Not provided' }}</p>
           </div>
           <div>
             <span class="text-on-surface-variant text-[11px]">Guardian Phone:</span>
-            <p class="font-data-mono font-semibold text-on-surface">{{ tenant?.emergency_contact_phone || '+260 97 7889900' }}</p>
+            <p class="font-data-mono font-semibold text-on-surface">{{ tenant?.emergency_contact_phone || 'Not provided' }}</p>
           </div>
         </div>
       </div>
@@ -134,7 +138,9 @@ const handlePrintLease = async () => {
     <div class="card-bento p-4 sm:p-6 bg-surface border-border-card space-y-4">
       <div class="flex items-center gap-2 pb-3 border-b border-border-card">
         <span class="material-symbols-outlined text-primary text-[20px]">policy</span>
-        <h3 class="font-bold text-base text-on-surface">Mukuba House Residential Rules</h3>
+        <h3 class="font-bold text-base text-on-surface">
+          {{ state.currentProperty?.name || 'Boarding House' }} Residential Rules
+        </h3>
       </div>
 
       <div class="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs text-on-surface-variant">

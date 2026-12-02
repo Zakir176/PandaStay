@@ -227,7 +227,7 @@ const totalPaid = computed(() => {
     <ReceiptVoucherModal
       :is-open="!!selectedReceipt"
       :receipt="selectedReceipt"
-      :property-name="state.currentProperty?.name || 'Mukuba House'"
+      :property-name="state.currentProperty?.name || 'Boarding House'"
       @close="selectedReceipt = null"
     />
   </div>

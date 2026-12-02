@@ -89,7 +89,7 @@ const submitReport = () => {
           Welcome back, {{ tenant?.name?.split(' ')[0] || 'Resident' }}!
         </h1>
         <p class="text-xs text-on-surface-variant mt-0.5">
-          {{ state.currentProperty?.name || 'Mukuba House' }} &bull; Room {{ tenant?.room_number || '101' }}, {{ bed?.label || 'Bed Space' }}
+          {{ state.currentProperty?.name || 'Student Boarding House' }}<template v-if="tenant?.room_number"> &bull; Room {{ tenant.room_number }}</template><template v-if="bed?.label">, {{ bed.label }}</template>
         </p>
       </div>
 
@@ -122,7 +122,7 @@ const submitReport = () => {
             </div>
             <h2 class="text-xl font-bold text-on-surface">{{ bed.label }}</h2>
             <p class="text-xs sm:text-sm text-on-surface-variant font-data-mono">
-              Room {{ tenant.room_number || '101' }} &bull; {{ state.currentProperty?.address || 'Plot 402, Great East Road' }}
+              <template v-if="tenant.room_number">Room {{ tenant.room_number }}</template><template v-if="tenant.room_number && state.currentProperty?.address"> &bull; </template>{{ state.currentProperty?.address || 'Allocated Bed-Space' }}
             </p>
             <p class="text-xs text-on-surface-variant">
               Registered Phone: <span class="font-data-mono font-medium text-on-surface">{{ tenant.phone }}</span>

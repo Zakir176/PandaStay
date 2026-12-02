@@ -88,7 +88,7 @@ const isActive = (path) => route.path === path
               </span>
             </div>
             <p class="text-xs text-on-surface-variant leading-none hidden sm:block mt-0.5">
-              {{ state.currentProperty?.name || 'Mukuba House' }} &bull; Student Housing
+              {{ state.currentProperty?.name || 'Student Housing' }} &bull; Resident Portal
             </p>
           </div>
         </router-link>
@@ -252,7 +252,7 @@ const isActive = (path) => route.path === path
         <div class="flex items-center gap-2">
           <span class="font-bold text-sm text-on-surface">PandaStays</span>
           <span>&bull;</span>
-          <span class="text-xs">Resident Portal for {{ state.currentProperty?.name || 'Mukuba House' }}</span>
+          <span class="text-xs">Resident Portal<template v-if="state.currentProperty?.name"> for {{ state.currentProperty.name }}</template></span>
         </div>
         <p class="text-xs text-on-surface-muted">
           Need assistance? Contact property management via WhatsApp or submit a maintenance ticket.

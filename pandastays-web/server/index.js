@@ -13,9 +13,11 @@ dotenv.config()
 
 // Fail closed by default outside explicit development mode
 const isDev = process.env.NODE_ENV === 'development'
+const paymentsEnabled = process.env.PAYMENTS_ENABLED !== 'false'
+
 if (!isDev) {
   const missing = []
-  if (!process.env.LENCO_SECRET_KEY) missing.push('LENCO_SECRET_KEY')
+  if (paymentsEnabled && !process.env.LENCO_SECRET_KEY) missing.push('LENCO_SECRET_KEY')
   if (!process.env.SUPABASE_SERVICE_ROLE_KEY) missing.push('SUPABASE_SERVICE_ROLE_KEY')
   if (missing.length > 0) {
     console.error(`FATAL: Missing required environment variables in non-development mode: ${missing.join(', ')}`)
@@ -91,6 +93,7 @@ const verifyLimiter = rateLimit({
 app.get('/health', (req, res) => {
   res.json({
     status: 'healthy',
+    paymentsEnabled,
     timestamp: new Date().toISOString(),
     service: 'PandaStays API Gateway'
   })
@@ -116,9 +119,13 @@ app.use((err, req, res, next) => {
 })
 
 app.listen(PORT, () => {
-  console.log(`PandaStays Backend Service running on port ${PORT}`)
-  // Start background payment reconciliation job (every 30 minutes)
-  startReconciliationJob(30 * 60 * 1000)
+  console.log(`PandaStays Backend Service running on port ${PORT} (paymentsEnabled=${paymentsEnabled})`)
+  if (paymentsEnabled) {
+    // Start background payment reconciliation job (every 30 minutes)
+    startReconciliationJob(30 * 60 * 1000)
+  } else {
+    console.log('PAYMENTS_ENABLED=false: MoMo checkout, webhooks, and reconciliation are paused until Lenco activation.')
+  }
 })
 
 export default app

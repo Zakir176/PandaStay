@@ -2,22 +2,24 @@ import { reactive, computed } from 'vue'
 import { supabase } from './supabaseClient.js'
 import { paymentService } from '../services/paymentService.js'
 import { tenantService } from '../services/tenantService.js'
+import { propertyService } from '../services/propertyService.js'
 
-// Clean-slate state initialized with property shell and empty inventory
+const getStoredActivePropertyId = () => {
+  try {
+    return typeof localStorage !== 'undefined' ? localStorage.getItem('pandastays_active_property_id') : null
+  } catch {
+    return null
+  }
+}
+
+// Clean-slate state initialized empty until live Supabase data loads
 const state = reactive({
-  isLiveDbConnected: true,
-  currentLandlord: {
-    id: '11111111-0000-4000-8000-000000000001',
-    name: 'Mwamba Kaunda',
-    email: 'landlord@mukubahouse.zm',
-    phone: '+260 97 7123456'
-  },
-  currentProperty: {
-    id: '22222222-0000-4000-8000-000000000001',
-    landlord_id: '11111111-0000-4000-8000-000000000001',
-    name: 'Mukuba House',
-    address: 'Plot 402, Great East Road, Northmead, Lusaka, Zambia'
-  },
+  isLiveDbConnected: false,
+  hasSynced: false,
+  properties: [],
+  activePropertyId: getStoredActivePropertyId(),
+  currentLandlord: null,
+  currentProperty: null,
   rooms: [],
   bedSpaces: [],
   tenants: [],
@@ -40,18 +42,29 @@ export const syncWithSupabase = async () => {
     state.payments = []
     state.reports = []
 
-    // 1. Fetch Landlord & Property
-    const { data: properties } = await supabase.from('properties').select('*')
-    if (properties && properties.length > 0) {
-      state.currentProperty = properties[0]
+    // 1. Fetch Landlord & Properties
+    const { data: properties } = await supabase.from('properties').select('*').order('created_at', { ascending: true })
+    state.properties = properties || []
+
+    if (state.properties.length > 0) {
+      const selectedProperty =
+        state.properties.find(p => p.id === state.activePropertyId) || state.properties[0]
+      state.currentProperty = selectedProperty
+      state.activePropertyId = selectedProperty.id
+      try {
+        if (typeof localStorage !== 'undefined') {
+          localStorage.setItem('pandastays_active_property_id', selectedProperty.id)
+        }
+      } catch {}
       state.isLiveDbConnected = true
 
-      const { data: landlords } = await supabase.from('landlords').select('*').eq('id', properties[0].landlord_id)
+      const { data: landlords } = await supabase.from('landlords').select('*').eq('id', selectedProperty.landlord_id)
       if (landlords && landlords.length > 0) {
         state.currentLandlord = landlords[0]
       }
     } else {
       state.currentProperty = null
+      state.activePropertyId = null
       if (user) {
         let { data: landlord } = await supabase.from('landlords').select('*').eq('id', user.id).maybeSingle()
         if (!landlord && user.email) {
@@ -60,12 +73,19 @@ export const syncWithSupabase = async () => {
         }
         if (landlord) {
           state.currentLandlord = landlord
+          state.isLiveDbConnected = true
         }
       }
     }
 
-    // 2. Fetch Rooms
-    const { data: dbRooms } = await supabase.from('rooms').select('*')
+    const activePropId = state.currentProperty?.id || null
+
+    // 2. Fetch Rooms (scoped to active property for multi-property landlords)
+    let roomsQuery = supabase.from('rooms').select('*').order('room_number', { ascending: true })
+    if (activePropId) {
+      roomsQuery = roomsQuery.eq('property_id', activePropId)
+    }
+    const { data: dbRooms } = await roomsQuery
     if (dbRooms) {
       state.rooms = dbRooms.map(r => ({
         id: r.id,
@@ -76,6 +96,8 @@ export const syncWithSupabase = async () => {
       }))
     }
 
+    const activeRoomIds = new Set(state.rooms.map(r => r.id))
+
     // 3. Fetch Bed Spaces
     const { data: dbBeds } = await supabase.from('bed_spaces').select('*')
     if (dbBeds) {
@@ -84,7 +106,11 @@ export const syncWithSupabase = async () => {
         savedReservations = JSON.parse(localStorage.getItem('pandastays_reservations') || '{}')
       } catch (e) {}
 
-      state.bedSpaces = dbBeds.map(b => {
+      const scopedBeds = activePropId
+        ? dbBeds.filter(b => activeRoomIds.has(b.room_id))
+        : dbBeds
+
+      state.bedSpaces = scopedBeds.map(b => {
         const resInfo = savedReservations[b.id] || {}
         return {
           id: b.id,
@@ -101,23 +127,35 @@ export const syncWithSupabase = async () => {
       })
     }
 
+    const activeBedIds = new Set(state.bedSpaces.map(b => b.id))
+
     // 4. Fetch Tenants & Tenancies
     const { data: dbTenants } = await supabase.from('tenants').select('*')
     const { data: dbTenancies } = await supabase.from('tenancies').select('*')
-    state.tenancies = dbTenancies || []
+    const scopedTenancies = activePropId
+      ? (dbTenancies || []).filter(tc => activeBedIds.has(tc.bed_space_id))
+      : (dbTenancies || [])
+    state.tenancies = scopedTenancies
+
+    const activeTenantIds = new Set(scopedTenancies.map(tc => tc.tenant_id))
+
     if (dbTenants) {
+      const relevantTenants = activePropId && state.properties.length > 1
+        ? dbTenants.filter(t => activeTenantIds.has(t.id))
+        : dbTenants
+
       // Deduplicate tenant records by email or phone, prioritizing the record with an active tenancy or verified ID
       const deduplicatedMap = new Map()
 
-      for (const t of dbTenants) {
+      for (const t of relevantTenants) {
         const key = (t.email || t.phone || t.id).toLowerCase().trim()
         const existing = deduplicatedMap.get(key)
-        const hasTenancy = dbTenancies?.some(tc => tc.tenant_id === t.id && tc.status === 'active')
+        const hasTenancy = scopedTenancies.some(tc => tc.tenant_id === t.id && tc.status === 'active')
         
         if (!existing) {
           deduplicatedMap.set(key, t)
         } else {
-          const existingHasTenancy = dbTenancies?.some(tc => tc.tenant_id === existing.id && tc.status === 'active')
+          const existingHasTenancy = scopedTenancies.some(tc => tc.tenant_id === existing.id && tc.status === 'active')
           if ((!existingHasTenancy && hasTenancy) || (!existing.id_number && t.id_number)) {
             deduplicatedMap.set(key, t)
           }
@@ -125,7 +163,7 @@ export const syncWithSupabase = async () => {
       }
 
       state.tenants = Array.from(deduplicatedMap.values()).map(t => {
-        const tenancy = dbTenancies?.find(tc => tc.tenant_id === t.id && tc.status === 'active')
+        const tenancy = scopedTenancies.find(tc => tc.tenant_id === t.id && tc.status === 'active')
         const bed = state.bedSpaces.find(b => b.id === tenancy?.bed_space_id)
         if (bed) {
           bed.tenantId = t.id
@@ -152,28 +190,36 @@ export const syncWithSupabase = async () => {
       })
     }
 
+    const activeTenancyIds = new Set(scopedTenancies.map(tc => tc.id))
+
     // 5. Fetch Payments
     const { data: dbPayments } = await supabase.from('payments').select('*').order('paid_at', { ascending: false })
     if (dbPayments) {
+      const scopedPayments = activePropId
+        ? dbPayments.filter(p => activeTenancyIds.has(p.tenancy_id))
+        : dbPayments
+
       // needs_review = customer paid but ledger disagrees: show "Under review",
-      // never unpaid/partial. Computed per sync so it clears once resolved.
+      // never unpaid/partial. Only 'success' payments credit a bed as paid.
       const reviewBedIds = new Set()
-      state.payments = dbPayments.map(p => {
-        const tenancy = dbTenancies?.find(tc => tc.id === p.tenancy_id)
+      const paidBedIds = new Set()
+      state.payments = scopedPayments.map(p => {
+        const tenancy = scopedTenancies.find(tc => tc.id === p.tenancy_id)
         const tenant = state.tenants.find(t => t.id === tenancy?.tenant_id)
         const bed = state.bedSpaces.find(b => b.id === tenancy?.bed_space_id)
         if (bed) {
-          bed.paymentStatus = p.status === 'success' ? 'paid' : 'partial'
+          if (p.status === 'success') paidBedIds.add(bed.id)
           if (p.status === 'needs_review') reviewBedIds.add(bed.id)
         }
         return {
           id: p.id,
+          tenancy_id: p.tenancy_id,
           tenant_name: tenant?.name || 'Student Tenant',
           bed_label: bed?.label || 'Bed Space',
           amount: Number(p.amount),
           paid_at: p.paid_at?.substring(0, 16).replace('T', ' ') || '',
           method: p.method,
-          method_label: p.method === 'momo_mtn' ? 'MTN MoMo' : p.method === 'momo_airtel' ? 'Airtel Money' : 'Zamtel Kwacha',
+          method_label: p.method === 'momo_mtn' ? 'MTN MoMo' : p.method === 'momo_airtel' ? 'Airtel Money' : p.method === 'momo_zamtel' ? 'Zamtel Kwacha' : p.method === 'cash' ? 'Cash' : p.method === 'bank_transfer' ? 'Bank Transfer' : 'Card',
           gateway_reference: p.gateway_reference,
           status: p.status,
           receipt_number: p.receipt_number,
@@ -181,27 +227,41 @@ export const syncWithSupabase = async () => {
         }
       })
       state.bedSpaces.forEach(b => {
-        if (reviewBedIds.has(b.id)) b.paymentStatus = 'under_review'
+        if (reviewBedIds.has(b.id)) {
+          b.paymentStatus = 'under_review'
+        } else if (paidBedIds.has(b.id)) {
+          b.paymentStatus = 'paid'
+        }
       })
     }
 
     // 6. Fetch Reports
-    const { data: dbReports } = await supabase.from('reports').select('*').order('priority_rank', { ascending: true })
+    let reportsQuery = supabase.from('reports').select('*').order('priority_rank', { ascending: true })
+    if (activePropId) {
+      reportsQuery = reportsQuery.eq('property_id', activePropId)
+    }
+    const { data: dbReports } = await reportsQuery
     if (dbReports) {
-      state.reports = dbReports.map(r => ({
-        id: r.id,
-        tenant_name: state.tenants.find(t => t.id === r.tenant_id)?.name || 'Tenant',
-        tenant_phone: state.tenants.find(t => t.id === r.tenant_id)?.phone || '+260 97 0000000',
-        room_number: '101',
-        description: r.description,
-        category: r.category,
-        status: r.status,
-        priority_rank: r.priority_rank,
-        created_at: r.created_at?.substring(0, 16).replace('T', ' ') || ''
-      }))
+      state.reports = dbReports.map(r => {
+        const matchedTenant = state.tenants.find(t => t.id === r.tenant_id)
+        return {
+          id: r.id,
+          property_id: r.property_id,
+          tenant_name: matchedTenant?.name || 'Tenant',
+          tenant_phone: matchedTenant?.phone || '',
+          room_number: matchedTenant?.room_number || '',
+          description: r.description,
+          category: r.category,
+          status: r.status,
+          priority_rank: r.priority_rank,
+          created_at: r.created_at?.substring(0, 16).replace('T', ' ') || ''
+        }
+      })
     }
   } catch (err) {
     console.warn('Supabase sync note:', err)
+  } finally {
+    state.hasSynced = true
   }
 }
 
@@ -275,39 +335,59 @@ export const termProgress = computed(() => {
 
 // Actions
 export const useStore = () => {
-  // Ensure property exists (Scoped to authenticated landlord)
-  const ensureProperty = async (propertyData = { name: 'Mukuba House', address: 'Plot 402, Great East Road, Lusaka' }) => {
+  // Create a new property for the authenticated landlord
+  const createProperty = async ({ name, address }) => {
+    const { data: { user } } = await supabase.auth.getUser()
+    const landlordId = state.currentLandlord?.id || user?.id
+    if (!landlordId) {
+      throw new Error('You must be signed in as a landlord to create a property.')
+    }
+
+    const created = await propertyService.createProperty(landlordId, { name, address })
+    state.properties = [...state.properties, created]
+    state.currentProperty = created
+    state.activePropertyId = created.id
+    state.isLiveDbConnected = true
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem('pandastays_active_property_id', created.id)
+      }
+    } catch {}
+    await syncWithSupabase()
+    return created
+  }
+
+  // Switch active property (multi-property landlord support)
+  const switchProperty = async (propertyId) => {
+    const target = state.properties.find(p => p.id === propertyId)
+    if (!target) return null
+    state.activePropertyId = target.id
+    state.currentProperty = target
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem('pandastays_active_property_id', target.id)
+      }
+    } catch {}
+    await syncWithSupabase()
+    return target
+  }
+
+  // Ensure property exists (never fabricates demo property names)
+  const ensureProperty = async (propertyData = null) => {
     if (state.currentProperty?.id) return state.currentProperty
 
     const { data: { user } } = await supabase.auth.getUser()
-    const landlordId = user?.id || state.currentLandlord?.id || '11111111-0000-4000-8000-000000000001'
-    
-    // Check if this landlord already has a property
-    const { data: existingProperties } = await supabase
-      .from('properties')
-      .select('*')
-      .eq('landlord_id', landlordId)
-      .limit(1)
-
-    if (existingProperties && existingProperties.length > 0) {
-      state.currentProperty = existingProperties[0]
-      return existingProperties[0]
+    const landlordId = state.currentLandlord?.id || user?.id
+    if (!landlordId) {
+      throw new Error('You must be signed in as a landlord first.')
     }
 
-    const newProperty = {
-      id: crypto.randomUUID(),
-      landlord_id: landlordId,
-      name: propertyData.name || 'Mukuba House',
-      address: propertyData.address || 'Plot 402, Great East Road, Lusaka, Zambia'
+    const property = await propertyService.ensureProperty(landlordId, propertyData)
+    if (!state.properties.some(p => p.id === property.id)) {
+      state.properties = [...state.properties, property]
     }
-
-    const { data: insertedProperty } = await supabase
-      .from('properties')
-      .insert(newProperty)
-      .select()
-      .single()
-
-    state.currentProperty = insertedProperty || newProperty
+    state.currentProperty = property
+    state.activePropertyId = property.id
     state.isLiveDbConnected = true
     return state.currentProperty
   }
@@ -678,21 +758,28 @@ export const useStore = () => {
     await ensureProperty()
     const maxRank = state.reports.reduce((max, r) => Math.max(max, r.priority_rank || 0), 0)
 
-    const { data: dbReport } = await supabase.from('reports').insert({
+    if (!state.currentProperty?.id) {
+      throw new Error('Please create your property first before logging maintenance issues.')
+    }
+
+    const tenantId = reportData.tenantId || state.tenants[0]?.id || null
+    const { data: dbReport, error: reportError } = await supabase.from('reports').insert({
       property_id: state.currentProperty.id,
-      tenant_id: state.tenants[0]?.id || '55555555-0000-4000-8000-000000000001',
+      ...(tenantId ? { tenant_id: tenantId } : {}),
       description: reportData.description,
       category: reportData.category || 'General',
       status: 'open',
       priority_rank: maxRank + 1
     }).select().single()
 
+    if (reportError) throw reportError
+
     const newReport = {
-      id: dbReport?.id || `rep-${Date.now()}`,
+      id: dbReport.id,
       property_id: state.currentProperty.id,
       tenant_name: reportData.tenantName || state.tenants[0]?.name || 'Tenant',
-      tenant_phone: reportData.phone || '+260 97 0000000',
-      room_number: reportData.roomNumber || '101',
+      tenant_phone: reportData.phone || state.tenants[0]?.phone || '',
+      room_number: reportData.roomNumber || state.tenants[0]?.room_number || '',
       description: reportData.description,
       category: reportData.category || 'General',
       photo_url: null,
@@ -749,6 +836,8 @@ export const useStore = () => {
     occupancyStats,
     topPriorityReport,
     termProgress,
+    createProperty,
+    switchProperty,
     ensureProperty,
     addRoomWithBeds,
     updateRoom,

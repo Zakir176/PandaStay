@@ -10,7 +10,7 @@ const props = defineProps({
   },
   propertyName: {
     type: String,
-    default: 'Mukuba House'
+    default: 'Boarding House'
   },
   showActions: {
     type: Boolean,

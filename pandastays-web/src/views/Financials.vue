@@ -34,9 +34,9 @@ const viewReceipt = (payment) => {
     <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-2 animate-bento-in">
       <div>
         <div class="flex items-center gap-2 text-sm text-on-surface-variant mb-1 font-medium">
-          <span>{{ state.currentProperty.name }}</span>
+          <span>{{ state.currentProperty?.name || 'Your Property' }}</span>
           <span>&bull;</span>
-          <span class="text-primary font-semibold">Lenco Sub-Account: {{ state.currentLandlord.lenco_subaccount_id || 'Pending server setup' }}</span>
+          <span class="text-primary font-semibold">Lenco Sub-Account: {{ state.currentLandlord?.lenco_subaccount_id || 'Pending server setup' }}</span>
         </div>
         <h2 class="text-2xl sm:text-3xl font-bold text-on-surface tracking-tight">Financial Ledger & Receipts</h2>
         <p class="text-sm text-on-surface-variant mt-1">
@@ -141,7 +141,7 @@ const viewReceipt = (payment) => {
             PandaStays Central Rent Register — 2026
           </h3>
           <p class="text-xs sm:text-sm text-on-surface-variant mt-0.5">
-            Property: {{ state.currentProperty.name }} &bull; Lusaka, Zambia
+            Property: {{ state.currentProperty?.name || 'Your Property' }}<template v-if="state.currentProperty?.address"> &bull; {{ state.currentProperty.address }}</template>
           </p>
         </div>
         <span class="badge-pill bg-primary-container text-primary font-data-mono text-xs border border-primary/20">
@@ -267,7 +267,7 @@ const viewReceipt = (payment) => {
     <ReceiptVoucherModal
       :is-open="!!selectedReceipt"
       :receipt="selectedReceipt"
-      :property-name="state.currentProperty.name"
+      :property-name="state.currentProperty?.name || 'Boarding House'"
       @close="selectedReceipt = null"
     />
   </div>

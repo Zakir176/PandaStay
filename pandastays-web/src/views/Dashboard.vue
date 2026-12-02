@@ -84,22 +84,14 @@ const sendReminder = (tenant) => {
 // Critical Overdue Tenant for Reminders Spotlight Card
 const primaryOverdueTenant = computed(() => {
   const overdueBed = state.bedSpaces.find(b => b.paymentStatus === 'overdue' && b.tenantName)
-  if (overdueBed) {
-    const tenant = state.tenants.find(t => t.id === overdueBed.tenantId || t.name === overdueBed.tenantName)
-    return {
-      name: overdueBed.tenantName,
-      phone: tenant?.phone || '+260 97 1122334',
-      bedLabel: overdueBed.label,
-      balanceDue: overdueBed.balanceDue || 2500,
-      daysOverdue: 5
-    }
-  }
+  if (!overdueBed) return null
+  const tenant = state.tenants.find(t => t.id === overdueBed.tenantId || t.name === overdueBed.tenantName)
   return {
-    name: 'John Phiri',
-    phone: '+260 97 1122334',
-    bedLabel: 'Bed 101-A',
-    balanceDue: 2500,
-    daysOverdue: 5
+    name: overdueBed.tenantName,
+    phone: tenant?.phone || '',
+    bedLabel: overdueBed.label,
+    balanceDue: overdueBed.balanceDue || Number(overdueBed.rent_amount) || 0,
+    daysOverdue: overdueBed.daysOverdue || 0
   }
 })
 
@@ -145,13 +137,15 @@ const activeRosterTenants = computed(() => {
     <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-2 animate-bento-in">
       <div>
         <div class="flex items-center gap-2 text-xs text-on-surface-variant font-medium mb-1">
-          <span class="font-semibold text-primary">Lusaka Northmead</span>
+          <span class="font-semibold text-primary">Property Overview</span>
           <span>&bull;</span>
-          <span>Active Term 1 / Semester 2026</span>
+          <span>Monthly Operations</span>
         </div>
-        <h1 class="text-2xl font-bold text-on-surface tracking-tight">{{ state.currentProperty.name }}</h1>
+        <h1 class="text-2xl font-bold text-on-surface tracking-tight">
+          {{ state.currentProperty?.name || 'Your Boarding House' }}
+        </h1>
         <p class="text-xs text-on-surface-variant mt-0.5">
-          {{ state.currentProperty.address }} &bull; Student Boarding House
+          {{ state.currentProperty?.address || 'Create your property to start managing rooms and bed-spaces' }} &bull; Student Boarding House
         </p>
       </div>
 
@@ -290,50 +284,81 @@ const activeRosterTenants = computed(() => {
         />
       </div>
 
-      <!-- Col 2 (Span 1): Overdue Rent Chaser Spotlight (Modeled on Fernly Reminders) -->
+      <!-- Col 2 (Span 1): Overdue Rent Chaser Spotlight -->
       <div class="card-bento p-5 flex flex-col justify-between animate-bento-in animate-delay-5">
-        <div>
-          <div class="flex items-center justify-between pb-3 border-b border-border-card">
-            <span class="text-xs font-bold uppercase tracking-wider text-on-surface-muted">Overdue Chaser</span>
-            <span class="badge-pill bg-error-container text-error text-xs font-semibold">
-              Urgent Alert
-            </span>
-          </div>
-
-          <div class="mt-4 space-y-3">
-            <div>
-              <p class="text-sm font-bold text-on-surface">{{ primaryOverdueTenant.name }}</p>
-              <p class="text-xs text-on-surface-variant mt-0.5">{{ primaryOverdueTenant.bedLabel }} &bull; Mukuba House</p>
+        <template v-if="primaryOverdueTenant">
+          <div>
+            <div class="flex items-center justify-between pb-3 border-b border-border-card">
+              <span class="text-xs font-bold uppercase tracking-wider text-on-surface-muted">Overdue Chaser</span>
+              <span class="badge-pill bg-error-container text-error text-xs font-semibold">
+                Urgent Alert
+              </span>
             </div>
 
-            <div class="p-3 bg-surface-dim rounded-xl border border-border-card space-y-1.5">
-              <div class="flex items-center justify-between text-xs">
-                <span class="text-on-surface-variant font-medium">Outstanding Rent:</span>
-                <span class="font-data-mono font-bold text-error">
-                  <AnimatedNumber :value="primaryOverdueTenant.balanceDue" prefix="K" :duration="1200" />
-                </span>
+            <div class="mt-4 space-y-3">
+              <div>
+                <p class="text-sm font-bold text-on-surface">{{ primaryOverdueTenant.name }}</p>
+                <p class="text-xs text-on-surface-variant mt-0.5">
+                  {{ primaryOverdueTenant.bedLabel }} &bull; {{ state.currentProperty?.name || 'Boarding House' }}
+                </p>
               </div>
-              <div class="flex items-center justify-between text-xs text-on-surface-muted">
-                <span>Grace Period Expired:</span>
-                <span class="font-semibold text-error">{{ primaryOverdueTenant.daysOverdue }} days ago</span>
+
+              <div class="p-3 bg-surface-dim rounded-xl border border-border-card space-y-1.5">
+                <div class="flex items-center justify-between text-xs">
+                  <span class="text-on-surface-variant font-medium">Outstanding Rent:</span>
+                  <span class="font-data-mono font-bold text-error">
+                    <AnimatedNumber :value="primaryOverdueTenant.balanceDue" prefix="K" :duration="1200" />
+                  </span>
+                </div>
+                <div v-if="primaryOverdueTenant.daysOverdue > 0" class="flex items-center justify-between text-xs text-on-surface-muted">
+                  <span>Grace Period Expired:</span>
+                  <span class="font-semibold text-error">{{ primaryOverdueTenant.daysOverdue }} days ago</span>
+                </div>
               </div>
+
+              <p class="text-xs text-on-surface-variant leading-relaxed">
+                Send a rent reminder with payment details to <span class="font-mono font-medium">{{ primaryOverdueTenant.phone || 'registered phone' }}</span>.
+              </p>
+            </div>
+          </div>
+
+          <div class="pt-4 mt-4 border-t border-border-card">
+            <button 
+              @click="sendReminder(primaryOverdueTenant)"
+              class="btn-pill-primary w-full justify-center text-xs sm:text-sm transition-all duration-200 hover:scale-[1.01] active:scale-[0.99]"
+            >
+              <span class="material-symbols-outlined text-[16px]">send</span>
+              <span>Send WhatsApp Chaser</span>
+            </button>
+          </div>
+        </template>
+
+        <template v-else>
+          <div class="flex flex-col h-full justify-between">
+            <div class="flex items-center justify-between pb-3 border-b border-border-card">
+              <span class="text-xs font-bold uppercase tracking-wider text-on-surface-muted">Overdue Chaser</span>
+              <span class="badge-pill bg-primary-container text-primary text-xs font-semibold">
+                All Clear
+              </span>
             </div>
 
-            <p class="text-xs text-on-surface-variant leading-relaxed">
-              Rules-based template configured to disburse MoMo payment link to <span class="font-mono font-medium">{{ primaryOverdueTenant.phone }}</span>.
-            </p>
-          </div>
-        </div>
+            <div class="my-auto py-6 text-center space-y-2">
+              <div class="w-11 h-11 rounded-2xl bg-primary-container/60 text-primary flex items-center justify-center mx-auto">
+                <span class="material-symbols-outlined text-[22px]">verified</span>
+              </div>
+              <p class="text-sm font-bold text-on-surface">No overdue balances</p>
+              <p class="text-xs text-on-surface-variant leading-relaxed">
+                Overdue tenants will appear here automatically once rent charges pass their due date.
+              </p>
+            </div>
 
-        <div class="pt-4 mt-4 border-t border-border-card">
-          <button 
-            @click="sendReminder(primaryOverdueTenant)"
-            class="btn-pill-primary w-full justify-center text-xs sm:text-sm transition-all duration-200 hover:scale-[1.01] active:scale-[0.99]"
-          >
-            <span class="material-symbols-outlined text-[16px]">send</span>
-            <span>Send WhatsApp Chaser</span>
-          </button>
-        </div>
+            <div class="pt-3 border-t border-border-card text-center">
+              <router-link to="/app/financials" class="text-xs font-semibold text-primary hover:underline">
+                View Financial Ledger &rarr;
+              </router-link>
+            </div>
+          </div>
+        </template>
       </div>
 
       <!-- Col 3 (Span 1): Recent Lenco MoMo Collections Feed (Modeled on Fernly Project List) -->

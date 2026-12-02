@@ -105,7 +105,9 @@ const sendReminder = () => {
           <div class="p-3 bg-surface-container-low rounded-xl">
             <span class="block text-xs uppercase font-bold text-on-surface-variant mb-0.5">Allocated Bed-Space</span>
             <span class="font-bold text-base text-primary">{{ tenant?.bed_label }}</span>
-            <span class="text-on-surface-variant text-xs block mt-0.5">Room {{ tenant?.room_number }} &bull; Mukuba House</span>
+            <span class="text-on-surface-variant text-xs block mt-0.5">
+              <template v-if="tenant?.room_number">Room {{ tenant.room_number }} &bull; </template>{{ state.currentProperty?.name || 'Boarding House' }}
+            </span>
           </div>
 
           <div>

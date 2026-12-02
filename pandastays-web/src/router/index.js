@@ -17,7 +17,10 @@ import {
   TenantMaintenance,
   TenantLease,
   TenantCheckout,
-  PublicVerification
+  PublicVerification,
+  PrivacyPolicy,
+  TermsOfService,
+  ContactPage
 } from '../views'
 import AccountPending from '../views/AccountPending.vue'
 import { useAuth, initAuth } from '../lib/auth'
@@ -36,6 +39,23 @@ const routes = [
     path: '/verify/:id',
     name: 'PublicVerification',
     component: PublicVerification
+  },
+
+  // ─── Public Legal & Contact Pages (Required for Gateway Compliance) ───
+  {
+    path: '/privacy',
+    name: 'PrivacyPolicy',
+    component: PrivacyPolicy
+  },
+  {
+    path: '/terms',
+    name: 'TermsOfService',
+    component: TermsOfService
+  },
+  {
+    path: '/contact',
+    name: 'ContactPage',
+    component: ContactPage
   },
 
   // ─── Signed-in users with no landlord row and no tenant rows ───

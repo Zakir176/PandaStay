@@ -44,9 +44,9 @@ export async function generateReceiptHtml(record = {}, options = {}) {
   const origin = typeof window !== 'undefined' ? window.location.origin : 'https://pandastays.zm'
   const recordId = record.receipt_number || record.reference || record.id || `REC-${Date.now().toString().slice(-6)}`
   const recordType = options.type || record.type || 'RECEIPT' // RECEIPT, INVOICE, LEASE
-  const propertyName = options.propertyName || record.property_name || 'Mukuba House'
-  const tenantName = record.tenant_name || record.tenant?.name || 'John Phiri'
-  const bedLabel = record.bed_label || record.bed?.label || 'Bed 101-A (Window)'
+  const propertyName = options.propertyName || record.property_name || 'Boarding House'
+  const tenantName = record.tenant_name || record.tenant?.name || 'Resident'
+  const bedLabel = record.bed_label || record.bed?.label || 'Bed Space'
   const rawAmount = Number(record.amount || 2500)
   const formattedAmount = rawAmount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
   const paymentMethod = record.method_label || record.payment_method_label || 'MTN Mobile Money'

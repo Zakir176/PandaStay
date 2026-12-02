@@ -28,24 +28,21 @@ export const propertyService = {
   },
 
   /**
-   * Ensure property exists or create default
+   * Create a new property for the authenticated landlord
    */
-  async ensureProperty(landlordId, propertyData = { name: 'Mukuba House', address: 'Plot 402, Great East Road, Lusaka' }) {
-    const { data: existing } = await supabase
-      .from('properties')
-      .select('*')
-      .eq('landlord_id', landlordId)
-      .limit(1)
+  async createProperty(landlordId, { name, address }) {
+    const cleanName = typeof name === 'string' ? name.trim() : ''
+    const cleanAddress = typeof address === 'string' ? address.trim() : ''
 
-    if (existing && existing.length > 0) {
-      return existing[0]
-    }
+    if (!landlordId) throw new Error('Authenticated landlord account is required.')
+    if (!cleanName) throw new Error('Property name is required.')
+    if (!cleanAddress) throw new Error('Property address is required.')
 
     const newProperty = {
       id: crypto.randomUUID ? crypto.randomUUID() : `prop-${Date.now()}`,
       landlord_id: landlordId,
-      name: propertyData.name || 'Mukuba House',
-      address: propertyData.address || 'Plot 402, Great East Road, Lusaka, Zambia'
+      name: cleanName,
+      address: cleanAddress
     }
 
     const { data: inserted, error } = await supabase
@@ -54,11 +51,50 @@ export const propertyService = {
       .select()
       .single()
 
-    if (error) {
-      console.warn('Property insertion note:', error.message)
-      return newProperty
-    }
+    if (error) throw error
     return inserted
+  },
+
+  /**
+   * Update an existing property's name or address
+   */
+  async updateProperty(propertyId, { name, address }) {
+    const cleanName = typeof name === 'string' ? name.trim() : ''
+    const cleanAddress = typeof address === 'string' ? address.trim() : ''
+    if (!cleanName) throw new Error('Property name is required.')
+    if (!cleanAddress) throw new Error('Property address is required.')
+
+    const { data, error } = await supabase
+      .from('properties')
+      .update({ name: cleanName, address: cleanAddress })
+      .eq('id', propertyId)
+      .select()
+      .single()
+
+    if (error) throw error
+    return data
+  },
+
+  /**
+   * Ensure property exists for landlord; only creates one if explicit name & address are provided
+   */
+  async ensureProperty(landlordId, propertyData = null) {
+    const { data: existing, error: fetchError } = await supabase
+      .from('properties')
+      .select('*')
+      .eq('landlord_id', landlordId)
+      .limit(1)
+
+    if (fetchError) throw fetchError
+    if (existing && existing.length > 0) {
+      return existing[0]
+    }
+
+    if (propertyData?.name && propertyData?.address) {
+      return this.createProperty(landlordId, propertyData)
+    }
+
+    throw new Error('Please create your property first before adding rooms or records.')
   },
 
   /**

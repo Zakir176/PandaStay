@@ -211,7 +211,7 @@ const handleSubmit = async () => {
               v-model="form.name"
               type="text" 
               required
-              :placeholder="activeRole === 'landlord' ? 'e.g. Mwamba Kaunda' : 'e.g. John Phiri'"
+              :placeholder="activeRole === 'landlord' ? 'e.g. Chanda Mulenga' : 'e.g. Mutale Banda'"
               class="w-full px-3 py-2 border border-outline rounded-sm bg-surface-container-low text-on-surface focus:border-primary focus:outline-none"
             />
           </div>

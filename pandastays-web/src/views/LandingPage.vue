@@ -628,6 +628,9 @@ const getBedPreviewClass = (status) => {
           <a href="#why-pandastays" class="hover:text-primary transition-colors">Why PandaStays</a>
           <button @click="handlePortalClick('tenant')" class="hover:text-primary transition-colors cursor-pointer">Resident Portal</button>
           <button @click="handlePortalClick('landlord')" class="hover:text-primary transition-colors cursor-pointer">Landlord Portal</button>
+          <router-link to="/privacy" class="hover:text-primary transition-colors">Privacy</router-link>
+          <router-link to="/terms" class="hover:text-primary transition-colors">Terms</router-link>
+          <router-link to="/contact" class="hover:text-primary transition-colors">Contact</router-link>
         </div>
 
         <p class="text-on-surface-muted text-xs font-data-mono">

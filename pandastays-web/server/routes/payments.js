@@ -30,11 +30,35 @@ export function buildManualReference(clientRef) {
 }
 
 /**
+ * GET /api/payments/status
+ * Public capability check so the frontend accurately shows whether Mobile Money is active.
+ */
+router.get('/status', (req, res) => {
+  const paymentsEnabled = process.env.PAYMENTS_ENABLED !== 'false'
+  res.json({
+    paymentsEnabled,
+    provider: 'lenco',
+    feeBearer: process.env.LENCO_FEE_BEARER || 'customer',
+    message: paymentsEnabled
+      ? 'Mobile Money collections active'
+      : 'Mobile Money collections are currently pending gateway activation'
+  })
+})
+
+/**
  * POST /api/payments/momo
  * Triggers a Mobile Money STK Push collection request via Lenco API
  * Authenticated: caller must be the tenant of this tenancy OR the landlord who owns it.
  */
 router.post('/momo', requireUser, async (req, res) => {
+  if (process.env.PAYMENTS_ENABLED === 'false') {
+    return res.status(503).json({
+      success: false,
+      code: 'PAYMENTS_DISABLED',
+      error: 'Mobile Money payments are being activated and will be available shortly.'
+    })
+  }
+
   try {
     const { tenancy_id, phone_number, amount, operator } = req.body
 
