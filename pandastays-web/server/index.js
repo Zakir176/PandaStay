@@ -7,6 +7,7 @@ import dotenv from 'dotenv'
 import paymentsRouter from './routes/payments.js'
 import webhooksRouter from './routes/webhooks.js'
 import receiptsRouter from './routes/receipts.js'
+import adminRouter from './routes/admin.js'
 import { startReconciliationJob } from './services/reconciliation.js'
 
 dotenv.config()
@@ -106,6 +107,7 @@ app.use('/api/payments', paymentsRouter)
 app.use('/api/webhooks', webhooksRouter)
 app.use('/api/receipts/verify', verifyLimiter)
 app.use('/api/receipts', receiptsRouter)
+app.use('/api/admin', adminRouter)
 
 // Global 404 Handler
 app.use((req, res) => {

@@ -27,3 +27,10 @@ export { default as TenantPayments } from './TenantPayments.vue'
 export { default as TenantMaintenance } from './TenantMaintenance.vue'
 export { default as TenantLease } from './TenantLease.vue'
 export { default as TenantCheckout } from './TenantCheckout.vue'
+
+// Account Hold & Superadmin Command Center Views
+export { default as AccountHeld } from './AccountHeld.vue'
+export { default as AdminDashboard } from './AdminDashboard.vue'
+export { default as AdminLandlords } from './AdminLandlords.vue'
+export { default as AdminSubscriptions } from './AdminSubscriptions.vue'
+export { default as AdminAuditAndReviews } from './AdminAuditAndReviews.vue'

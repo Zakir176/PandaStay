@@ -47,6 +47,9 @@ jobs:
       - name: Run Phase 2 Monthly Billing & Reminders Suite
         run: npm run test:billing
 
+      - name: Run Superadmin & Hold Enforcement Suite
+        run: npm run test:superadmin
+
       - name: Run End-to-End Payment & Receipt Suite
         run: npm run test:e2e
         env:

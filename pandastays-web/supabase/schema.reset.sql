@@ -17,6 +17,9 @@ CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
 -- ------------------------------------------------------------------------------
 -- CLEAN SLATE RESET (Drops legacy & existing tables/types cleanly)
 -- ------------------------------------------------------------------------------
+DROP TABLE IF EXISTS admin_audit_log CASCADE;
+DROP TABLE IF EXISTS landlord_subscription_payments CASCADE;
+DROP TABLE IF EXISTS platform_admins CASCADE;
 DROP VIEW IF EXISTS tenancy_billing_summary CASCADE;
 DROP VIEW IF EXISTS rent_charge_balances CASCADE;
 DROP TABLE IF EXISTS rent_charges CASCADE;
@@ -67,6 +70,12 @@ CREATE TABLE landlords (
     phone VARCHAR(50),
     lenco_subaccount_id VARCHAR(100),
     whatsapp_reminder_days_before INT NOT NULL DEFAULT 3,
+    account_status VARCHAR(30) NOT NULL DEFAULT 'active' CHECK (account_status IN ('active', 'on_hold', 'suspended', 'pending_approval')),
+    hold_reason TEXT,
+    held_at TIMESTAMP WITH TIME ZONE,
+    subscription_plan VARCHAR(50) NOT NULL DEFAULT 'pilot_free' CHECK (subscription_plan IN ('pilot_free', 'starter', 'growth', 'enterprise')),
+    monthly_subscription_fee NUMERIC(12, 2) NOT NULL DEFAULT 0.00 CHECK (monthly_subscription_fee >= 0),
+    subscription_paid_until DATE,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW() NOT NULL
 );
 
@@ -592,6 +601,51 @@ END;
 $$ LANGUAGE plpgsql SECURITY INVOKER SET search_path = public;
 
 GRANT EXECUTE ON FUNCTION public.generate_monthly_rent_charges(DATE, INT) TO authenticated;
+
+-- 10c. Superadmin Registry, Landlord Subscription Ledger & Audit Log
+CREATE TABLE platform_admins (
+    user_id UUID PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
+    email VARCHAR(255) UNIQUE NOT NULL,
+    name VARCHAR(255) NOT NULL DEFAULT 'Platform Admin',
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW() NOT NULL
+);
+ALTER TABLE platform_admins ENABLE ROW LEVEL SECURITY;
+CREATE POLICY "platform_admins_select_own" ON platform_admins FOR SELECT
+  USING (user_id = auth.uid() OR LOWER(email) = LOWER(COALESCE(auth.jwt()->>'email', '')));
+REVOKE ALL ON platform_admins FROM anon, authenticated;
+GRANT SELECT ON platform_admins TO authenticated;
+
+CREATE TABLE landlord_subscription_payments (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    landlord_id UUID NOT NULL REFERENCES landlords(id) ON DELETE CASCADE,
+    billing_month DATE NOT NULL CHECK (billing_month = date_trunc('month', billing_month)::date),
+    amount NUMERIC(12, 2) NOT NULL CHECK (amount > 0),
+    method VARCHAR(50) NOT NULL DEFAULT 'momo_mtn' CHECK (method IN ('momo_mtn', 'momo_airtel', 'momo_zamtel', 'bank_transfer', 'cash', 'card')),
+    reference VARCHAR(255) UNIQUE NOT NULL,
+    status VARCHAR(30) NOT NULL DEFAULT 'paid' CHECK (status IN ('paid', 'pending', 'voided')),
+    notes TEXT,
+    recorded_by UUID REFERENCES auth.users(id) ON DELETE SET NULL,
+    paid_at TIMESTAMP WITH TIME ZONE DEFAULT NOW() NOT NULL,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW() NOT NULL
+);
+ALTER TABLE landlord_subscription_payments ENABLE ROW LEVEL SECURITY;
+CREATE POLICY "landlord_sub_payments_select_own" ON landlord_subscription_payments FOR SELECT
+  USING (landlord_id = auth.uid());
+REVOKE ALL ON landlord_subscription_payments FROM anon, authenticated;
+GRANT SELECT ON landlord_subscription_payments TO authenticated;
+
+CREATE TABLE admin_audit_log (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    admin_user_id UUID REFERENCES auth.users(id) ON DELETE SET NULL,
+    admin_email VARCHAR(255),
+    action VARCHAR(80) NOT NULL,
+    target_landlord_id UUID REFERENCES landlords(id) ON DELETE SET NULL,
+    reason TEXT,
+    metadata JSONB DEFAULT '{}'::jsonb NOT NULL,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW() NOT NULL
+);
+ALTER TABLE admin_audit_log ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON admin_audit_log FROM anon, authenticated;
 
 -- 11. Security Hardening: Table-level revokes and column-level update grants
 REVOKE UPDATE ON landlords FROM anon, authenticated;

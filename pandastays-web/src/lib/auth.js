@@ -4,23 +4,55 @@ import { syncWithSupabase } from './store.js'
 
 // Global Auth State
 const currentUser = ref(null)
-const currentRole = ref(null) // 'landlord' or 'tenant' or null
+const currentRole = ref(null) // 'superadmin' | 'landlord' | 'tenant' | null
+const accountStatus = ref('active') // 'active' | 'on_hold' | 'suspended' | 'pending_approval'
 const userProfile = ref(null)
 const isLoading = ref(false)
 const authError = ref(null)
 
 let authInitPromise = null
 
-// Load profile from landlords or tenants table (strict role verification from DB)
+// Load profile from platform_admins, landlords, or tenants table (strict role verification from DB)
 const loadProfile = async (user) => {
   if (!user) {
     userProfile.value = null
     currentRole.value = null
+    accountStatus.value = 'active'
     return
   }
 
   try {
     const metaRole = user.user_metadata?.role
+
+    // 0. Check if user is a verified platform superadmin in public.platform_admins
+    try {
+      let { data: adminRow } = await supabase
+        .from('platform_admins')
+        .select('*')
+        .eq('user_id', user.id)
+        .maybeSingle()
+
+      if (!adminRow && user.email) {
+        const { data: adminByEmail } = await supabase
+          .from('platform_admins')
+          .select('*')
+          .ilike('email', user.email)
+          .maybeSingle()
+        if (adminByEmail) adminRow = adminByEmail
+      }
+
+      if (adminRow) {
+        currentRole.value = 'superadmin'
+        accountStatus.value = 'active'
+        userProfile.value = {
+          id: user.id,
+          name: adminRow.name || 'Platform Owner',
+          email: adminRow.email || user.email,
+          role: 'superadmin'
+        }
+        return
+      }
+    } catch {}
 
     // 1. If metadata explicitly declares tenant, prioritize tenant lookup
     if (metaRole === 'tenant') {
@@ -90,6 +122,7 @@ const loadProfile = async (user) => {
 
     if (landlord) {
       currentRole.value = 'landlord'
+      accountStatus.value = landlord.account_status || 'active'
       userProfile.value = { ...landlord, role: 'landlord' }
       return
     }
@@ -289,6 +322,7 @@ export const useAuth = () => {
     // Clear in-memory auth state immediately for instant UI response
     currentUser.value = null
     currentRole.value = null
+    accountStatus.value = 'active'
     userProfile.value = null
     isLoading.value = true
     try {
@@ -300,9 +334,16 @@ export const useAuth = () => {
     }
   }
 
+  const refreshProfile = async () => {
+    if (currentUser.value) {
+      await loadProfile(currentUser.value)
+    }
+  }
+
   return {
     currentUser,
     currentRole,
+    accountStatus,
     userProfile,
     isLoading,
     authError,
@@ -310,6 +351,7 @@ export const useAuth = () => {
     signInWithPassword,
     signUp,
     signInWithMagicLink,
-    signOut
+    signOut,
+    refreshProfile
   }
 }

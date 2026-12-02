@@ -1,6 +1,7 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import AppLayout from '../layouts/AppLayout.vue'
 import TenantLayout from '../layouts/TenantLayout.vue'
+import AdminLayout from '../layouts/AdminLayout.vue'
 import {
   LandingPage,
   Dashboard,
@@ -20,7 +21,12 @@ import {
   PublicVerification,
   PrivacyPolicy,
   TermsOfService,
-  ContactPage
+  ContactPage,
+  AccountHeld,
+  AdminDashboard,
+  AdminLandlords,
+  AdminSubscriptions,
+  AdminAuditAndReviews
 } from '../views'
 import AccountPending from '../views/AccountPending.vue'
 import { useAuth, initAuth } from '../lib/auth'
@@ -63,6 +69,46 @@ const routes = [
     path: '/account-pending',
     name: 'AccountPending',
     component: AccountPending
+  },
+
+  // ─── Held / Suspended Landlord Notice Screen ───
+  {
+    path: '/account-held',
+    name: 'AccountHeld',
+    component: AccountHeld
+  },
+
+  // ─── Superadmin Command Center (Founder-Only Platform Authority) ───
+  {
+    path: '/admin',
+    component: AdminLayout,
+    meta: { role: 'superadmin' },
+    children: [
+      {
+        path: '',
+        name: 'AdminDashboard',
+        component: AdminDashboard,
+        meta: { role: 'superadmin' }
+      },
+      {
+        path: 'landlords',
+        name: 'AdminLandlords',
+        component: AdminLandlords,
+        meta: { role: 'superadmin' }
+      },
+      {
+        path: 'subscriptions',
+        name: 'AdminSubscriptions',
+        component: AdminSubscriptions,
+        meta: { role: 'superadmin' }
+      },
+      {
+        path: 'reviews',
+        name: 'AdminAuditAndReviews',
+        component: AdminAuditAndReviews,
+        meta: { role: 'superadmin' }
+      }
+    ]
   },
 
   // ─── Landlord Operations Portal (Dedicated to Property Owners & Managers) ───
@@ -195,16 +241,17 @@ const router = createRouter({
   }
 })
 
-// Route Navigation Guard: Enforce Real Authentication & Bi-Directional Role Isolation
+// Route Navigation Guard: Enforce Real Authentication, Role Isolation & Account Hold
 router.beforeEach(async (to, from, next) => {
   await initAuth()
-  const { currentRole, isAuthenticated } = useAuth()
+  const { currentRole, accountStatus, isAuthenticated } = useAuth()
   const requiresRole = to.matched.find(record => record.meta?.role)?.meta?.role
 
   const redirect = resolveGuardRedirect({
     requiresRole,
     isAuthenticated: isAuthenticated.value,
     currentRole: currentRole.value,
+    accountStatus: accountStatus.value,
     to
   })
   if (redirect) return next(redirect)

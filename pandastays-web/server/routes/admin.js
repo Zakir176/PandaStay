@@ -1,0 +1,647 @@
+import express from 'express'
+import crypto from 'crypto'
+import { supabase } from '../config/supabase.js'
+import { requireSuperAdmin } from '../middleware/auth.js'
+
+const router = express.Router()
+
+const VALID_ACCOUNT_STATUSES = ['active', 'on_hold', 'suspended', 'pending_approval']
+const VALID_PLANS = ['pilot_free', 'starter', 'growth', 'enterprise']
+const VALID_SUB_METHODS = ['momo_mtn', 'momo_airtel', 'momo_zamtel', 'bank_transfer', 'cash', 'card']
+
+// Protect every route in /api/admin with database-verified Superadmin authentication
+router.use(requireSuperAdmin)
+
+async function safeSelect(table, orderCol = null, ascending = false) {
+  let q = supabase.from(table).select('*')
+  if (orderCol) q = q.order(orderCol, { ascending })
+  const { data, error } = await q
+  if (error) {
+    console.warn(`[Admin API] table '${table}' query note:`, error.message)
+    return []
+  }
+  return data || []
+}
+
+async function writeAuditLog({ req, action, targetLandlordId = null, reason = null, metadata = {} }) {
+  try {
+    await supabase.from('admin_audit_log').insert({
+      admin_user_id: req.userId,
+      admin_email: req.admin?.email || req.userEmail || null,
+      action,
+      target_landlord_id: targetLandlordId,
+      reason,
+      metadata
+    })
+  } catch (err) {
+    console.warn('[Admin Audit] Failed to write audit log:', err.message)
+  }
+}
+
+function getCurrentMonthIso() {
+  const now = new Date()
+  const y = now.getUTCFullYear()
+  const m = String(now.getUTCMonth() + 1).padStart(2, '0')
+  return `${y}-${m}-01`
+}
+
+function getMonthEndIso(monthStartIso) {
+  const [y, m] = String(monthStartIso).slice(0, 7).split('-').map(Number)
+  const lastDay = new Date(Date.UTC(y, m, 0))
+  return lastDay.toISOString().slice(0, 10)
+}
+
+function buildEnrichedLandlords({ landlords, properties, rooms, bedSpaces, tenancies, payments, subPayments }) {
+  const currentMonth = getCurrentMonthIso()
+  const todayIso = new Date().toISOString().slice(0, 10)
+
+  const propsByLandlord = new Map()
+  for (const p of properties) {
+    if (!propsByLandlord.has(p.landlord_id)) propsByLandlord.set(p.landlord_id, [])
+    propsByLandlord.get(p.landlord_id).push(p)
+  }
+
+  const roomsByProperty = new Map()
+  for (const r of rooms) {
+    if (!roomsByProperty.has(r.property_id)) roomsByProperty.set(r.property_id, [])
+    roomsByProperty.get(r.property_id).push(r)
+  }
+
+  const bedsByRoom = new Map()
+  for (const b of bedSpaces) {
+    if (!bedsByRoom.has(b.room_id)) bedsByRoom.set(b.room_id, [])
+    bedsByRoom.get(b.room_id).push(b)
+  }
+
+  const tenanciesByBed = new Map()
+  for (const tc of tenancies) {
+    if (!tenanciesByBed.has(tc.bed_space_id)) tenanciesByBed.set(tc.bed_space_id, [])
+    tenanciesByBed.get(tc.bed_space_id).push(tc)
+  }
+
+  const paymentsByTenancy = new Map()
+  for (const pay of payments) {
+    if (!paymentsByTenancy.has(pay.tenancy_id)) paymentsByTenancy.set(pay.tenancy_id, [])
+    paymentsByTenancy.get(pay.tenancy_id).push(pay)
+  }
+
+  return landlords.map(l => {
+    const lProps = propsByLandlord.get(l.id) || []
+    const lRooms = lProps.flatMap(p => roomsByProperty.get(p.id) || [])
+    const lBeds = lRooms.flatMap(r => bedsByRoom.get(r.id) || [])
+    const lTenancies = lBeds.flatMap(b => tenanciesByBed.get(b.id) || [])
+    const activeTenancies = lTenancies.filter(tc => tc.status === 'active')
+    const lPayments = lTenancies.flatMap(tc => paymentsByTenancy.get(tc.id) || [])
+
+    const studentGmvTotal = lPayments
+      .filter(p => p.status === 'success')
+      .reduce((sum, p) => sum + Number(p.amount || 0), 0)
+
+    const studentGmvThisMonth = lPayments
+      .filter(p => p.status === 'success' && String(p.paid_at || '').startsWith(currentMonth.slice(0, 7)))
+      .reduce((sum, p) => sum + Number(p.amount || 0), 0)
+
+    const lSubPayments = subPayments.filter(sp => sp.landlord_id === l.id && sp.status === 'paid')
+    const paidThisMonthAmount = lSubPayments
+      .filter(sp => String(sp.billing_month || '').startsWith(currentMonth.slice(0, 7)))
+      .reduce((sum, sp) => sum + Number(sp.amount || 0), 0)
+
+    const monthlyFee = Number(l.monthly_subscription_fee || 0)
+    const plan = l.subscription_plan || 'pilot_free'
+    const accountStatus = l.account_status || 'active'
+    const paidUntil = l.subscription_paid_until || null
+
+    const isPaidPlan = plan !== 'pilot_free' && monthlyFee > 0
+    const isPaidForCurrentMonth =
+      !isPaidPlan ||
+      paidThisMonthAmount >= monthlyFee ||
+      (paidUntil && paidUntil >= todayIso)
+
+    return {
+      id: l.id,
+      name: l.name,
+      email: l.email,
+      phone: l.phone || '',
+      lenco_subaccount_id: l.lenco_subaccount_id || null,
+      account_status: accountStatus,
+      hold_reason: l.hold_reason || null,
+      held_at: l.held_at || null,
+      subscription_plan: plan,
+      monthly_subscription_fee: monthlyFee,
+      subscription_paid_until: paidUntil,
+      paid_this_month_amount: paidThisMonthAmount,
+      is_paid_for_current_month: Boolean(isPaidForCurrentMonth),
+      subscription_overdue: Boolean(isPaidPlan && !isPaidForCurrentMonth),
+      properties_count: lProps.length,
+      property_names: lProps.map(p => p.name),
+      rooms_count: lRooms.length,
+      bed_spaces_count: lBeds.length,
+      beds_occupied: lBeds.filter(b => b.status === 'occupied').length,
+      beds_vacant: lBeds.filter(b => b.status === 'vacant').length,
+      beds_reserved: lBeds.filter(b => b.status === 'reserved').length,
+      active_tenants_count: activeTenancies.length,
+      student_gmv_this_month: studentGmvThisMonth,
+      student_gmv_total: studentGmvTotal,
+      created_at: l.created_at
+    }
+  })
+}
+
+/**
+ * GET /api/admin/me
+ */
+router.get('/me', (req, res) => {
+  res.json({ isSuperAdmin: true, admin: req.admin })
+})
+
+/**
+ * GET /api/admin/overview
+ * Platform-wide executive KPIs: Founder MRR/income, active subscriptions, users, properties, beds, GMV.
+ */
+router.get('/overview', async (req, res) => {
+  try {
+    const [landlords, properties, rooms, bedSpaces, tenants, tenancies, payments, subPayments] = await Promise.all([
+      safeSelect('landlords', 'created_at', false),
+      safeSelect('properties'),
+      safeSelect('rooms'),
+      safeSelect('bed_spaces'),
+      safeSelect('tenants'),
+      safeSelect('tenancies'),
+      safeSelect('payments', 'paid_at', false),
+      safeSelect('landlord_subscription_payments', 'paid_at', false)
+    ])
+
+    const currentMonth = getCurrentMonthIso()
+    const currentMonthPrefix = currentMonth.slice(0, 7)
+
+    const enrichedLandlords = buildEnrichedLandlords({
+      landlords,
+      properties,
+      rooms,
+      bedSpaces,
+      tenancies,
+      payments,
+      subPayments
+    })
+
+    const paidSubs = subPayments.filter(p => p.status === 'paid')
+    const collectedThisMonth = paidSubs
+      .filter(p => String(p.billing_month || p.paid_at || '').startsWith(currentMonthPrefix))
+      .reduce((sum, p) => sum + Number(p.amount || 0), 0)
+
+    const totalCollectedAllTime = paidSubs.reduce((sum, p) => sum + Number(p.amount || 0), 0)
+
+    const expectedMrr = enrichedLandlords
+      .filter(l => l.account_status !== 'suspended' && l.subscription_plan !== 'pilot_free')
+      .reduce((sum, l) => sum + Number(l.monthly_subscription_fee || 0), 0)
+
+    const activeTenantIds = new Set(tenancies.filter(t => t.status === 'active').map(t => t.tenant_id))
+    const bedsOccupied = bedSpaces.filter(b => b.status === 'occupied').length
+    const bedsVacant = bedSpaces.filter(b => b.status === 'vacant').length
+    const bedsReserved = bedSpaces.filter(b => b.status === 'reserved').length
+    const occupancyPercent = bedSpaces.length > 0 ? Math.round((bedsOccupied / bedSpaces.length) * 100) : 0
+
+    const verifiedStudentPayments = payments.filter(p => p.status === 'success')
+    const studentRentAllTime = verifiedStudentPayments.reduce((sum, p) => sum + Number(p.amount || 0), 0)
+    const studentRentThisMonth = verifiedStudentPayments
+      .filter(p => String(p.paid_at || '').startsWith(currentMonthPrefix))
+      .reduce((sum, p) => sum + Number(p.amount || 0), 0)
+
+    const needsReviewCount = payments.filter(p => p.status === 'needs_review').length
+
+    const landlordsNeedingAction = enrichedLandlords.filter(
+      l => l.account_status !== 'active' || l.subscription_overdue
+    )
+
+    res.json({
+      currentMonth,
+      revenue: {
+        collectedThisMonth,
+        expectedMrr,
+        totalCollectedAllTime,
+        paidLandlordsCount: enrichedLandlords.filter(l => l.subscription_plan !== 'pilot_free' && l.account_status === 'active').length,
+        pilotLandlordsCount: enrichedLandlords.filter(l => l.subscription_plan === 'pilot_free' && l.account_status === 'active').length,
+        unpaidDueCount: enrichedLandlords.filter(l => l.subscription_overdue).length
+      },
+      users: {
+        totalUsers: landlords.length + tenants.length,
+        landlordsTotal: landlords.length,
+        landlordsActive: enrichedLandlords.filter(l => l.account_status === 'active').length,
+        landlordsOnHold: enrichedLandlords.filter(l => l.account_status === 'on_hold').length,
+        landlordsSuspended: enrichedLandlords.filter(l => l.account_status === 'suspended').length,
+        landlordsPending: enrichedLandlords.filter(l => l.account_status === 'pending_approval').length,
+        tenantsTotal: tenants.length,
+        tenantsActive: activeTenantIds.size,
+        tenantsUnassigned: Math.max(0, tenants.length - activeTenantIds.size)
+      },
+      inventory: {
+        propertiesTotal: properties.length,
+        roomsTotal: rooms.length,
+        bedSpacesTotal: bedSpaces.length,
+        bedsOccupied,
+        bedsVacant,
+        bedsReserved,
+        occupancyPercent
+      },
+      gmv: {
+        studentRentThisMonth,
+        studentRentAllTime,
+        verifiedTransactionsCount: verifiedStudentPayments.length,
+        needsReviewCount
+      },
+      gateway: {
+        paymentsEnabled: process.env.PAYMENTS_ENABLED !== 'false',
+        feeBearer: process.env.LENCO_FEE_BEARER || 'customer'
+      },
+      landlordsNeedingAction
+    })
+  } catch (err) {
+    console.error('[Admin API] overview error:', err)
+    res.status(500).json({ error: 'Failed to load platform overview' })
+  }
+})
+
+/**
+ * GET /api/admin/landlords
+ */
+router.get('/landlords', async (req, res) => {
+  try {
+    const [landlords, properties, rooms, bedSpaces, tenancies, payments, subPayments] = await Promise.all([
+      safeSelect('landlords', 'created_at', false),
+      safeSelect('properties'),
+      safeSelect('rooms'),
+      safeSelect('bed_spaces'),
+      safeSelect('tenancies'),
+      safeSelect('payments'),
+      safeSelect('landlord_subscription_payments')
+    ])
+
+    const enriched = buildEnrichedLandlords({
+      landlords,
+      properties,
+      rooms,
+      bedSpaces,
+      tenancies,
+      payments,
+      subPayments
+    })
+
+    res.json({ landlords: enriched })
+  } catch (err) {
+    console.error('[Admin API] landlords error:', err)
+    res.status(500).json({ error: 'Failed to load landlords directory' })
+  }
+})
+
+/**
+ * PATCH /api/admin/landlords/:id/status
+ * Hold, suspend, or reactivate a landlord's account.
+ */
+router.patch('/landlords/:id/status', async (req, res) => {
+  try {
+    const landlordId = req.params.id
+    const { account_status, hold_reason = '' } = req.body || {}
+
+    if (!VALID_ACCOUNT_STATUSES.includes(account_status)) {
+      return res.status(400).json({ error: `Invalid account_status. Must be one of: ${VALID_ACCOUNT_STATUSES.join(', ')}` })
+    }
+
+    const isRestricted = account_status === 'on_hold' || account_status === 'suspended'
+    const cleanReason = isRestricted
+      ? (String(hold_reason || '').trim() || 'Monthly PandaStays subscription pending.')
+      : null
+
+    const { data: updated, error } = await supabase
+      .from('landlords')
+      .update({
+        account_status,
+        hold_reason: cleanReason,
+        held_at: isRestricted ? new Date().toISOString() : null
+      })
+      .eq('id', landlordId)
+      .select()
+      .single()
+
+    if (error) {
+      return res.status(400).json({ error: error.message || 'Could not update landlord status' })
+    }
+
+    const actionMap = {
+      active: 'REACTIVATE_LANDLORD',
+      on_hold: 'HOLD_LANDLORD',
+      suspended: 'SUSPEND_LANDLORD',
+      pending_approval: 'SET_LANDLORD_PENDING'
+    }
+
+    await writeAuditLog({
+      req,
+      action: actionMap[account_status],
+      targetLandlordId: landlordId,
+      reason: cleanReason || 'Account reactivated by superadmin',
+      metadata: { account_status }
+    })
+
+    res.json({ success: true, landlord: updated })
+  } catch (err) {
+    console.error('[Admin API] update status error:', err)
+    res.status(500).json({ error: 'Failed to update landlord status' })
+  }
+})
+
+/**
+ * PATCH /api/admin/landlords/:id/subscription
+ * Update plan, monthly fee, paid-until date, and Lenco sub-account ID.
+ */
+router.patch('/landlords/:id/subscription', async (req, res) => {
+  try {
+    const landlordId = req.params.id
+    const {
+      subscription_plan,
+      monthly_subscription_fee,
+      subscription_paid_until,
+      lenco_subaccount_id
+    } = req.body || {}
+
+    const patch = {}
+    if (subscription_plan !== undefined) {
+      if (!VALID_PLANS.includes(subscription_plan)) {
+        return res.status(400).json({ error: `Invalid subscription_plan. Allowed: ${VALID_PLANS.join(', ')}` })
+      }
+      patch.subscription_plan = subscription_plan
+    }
+
+    if (monthly_subscription_fee !== undefined) {
+      const fee = Number(monthly_subscription_fee)
+      if (isNaN(fee) || fee < 0) {
+        return res.status(400).json({ error: 'monthly_subscription_fee must be a non-negative number' })
+      }
+      patch.monthly_subscription_fee = fee
+    }
+
+    if (subscription_paid_until !== undefined) {
+      patch.subscription_paid_until = subscription_paid_until || null
+    }
+
+    if (lenco_subaccount_id !== undefined) {
+      patch.lenco_subaccount_id = String(lenco_subaccount_id || '').trim() || null
+    }
+
+    if (Object.keys(patch).length === 0) {
+      return res.status(400).json({ error: 'No valid fields supplied to update' })
+    }
+
+    const { data: updated, error } = await supabase
+      .from('landlords')
+      .update(patch)
+      .eq('id', landlordId)
+      .select()
+      .single()
+
+    if (error) {
+      return res.status(400).json({ error: error.message || 'Failed to update landlord subscription' })
+    }
+
+    await writeAuditLog({
+      req,
+      action: 'UPDATE_LANDLORD_SUBSCRIPTION',
+      targetLandlordId: landlordId,
+      reason: `Updated plan/payout settings`,
+      metadata: patch
+    })
+
+    res.json({ success: true, landlord: updated })
+  } catch (err) {
+    console.error('[Admin API] update subscription error:', err)
+    res.status(500).json({ error: 'Failed to update landlord subscription' })
+  }
+})
+
+/**
+ * GET /api/admin/subscriptions/payments
+ */
+router.get('/subscriptions/payments', async (req, res) => {
+  try {
+    const [subPayments, landlords] = await Promise.all([
+      safeSelect('landlord_subscription_payments', 'paid_at', false),
+      safeSelect('landlords')
+    ])
+
+    const landlordMap = new Map(landlords.map(l => [l.id, l]))
+    const rows = subPayments.map(sp => {
+      const l = landlordMap.get(sp.landlord_id)
+      return {
+        ...sp,
+        amount: Number(sp.amount),
+        landlord_name: l?.name || 'Landlord',
+        landlord_email: l?.email || '',
+        landlord_phone: l?.phone || ''
+      }
+    })
+
+    res.json({ payments: rows })
+  } catch (err) {
+    console.error('[Admin API] subscription payments error:', err)
+    res.status(500).json({ error: 'Failed to load subscription payments' })
+  }
+})
+
+/**
+ * POST /api/admin/subscriptions/payments
+ * Record a landlord's monthly PandaStays subscription payment + optional auto-unlock & extend.
+ */
+router.post('/subscriptions/payments', async (req, res) => {
+  try {
+    const {
+      landlord_id,
+      billing_month = getCurrentMonthIso(),
+      amount,
+      method = 'momo_mtn',
+      reference = '',
+      notes = '',
+      auto_unlock = true
+    } = req.body || {}
+
+    if (!landlord_id) return res.status(400).json({ error: 'landlord_id is required' })
+    const numericAmount = Number(amount)
+    if (!(numericAmount > 0)) return res.status(400).json({ error: 'amount must be greater than 0' })
+    if (!VALID_SUB_METHODS.includes(method)) {
+      return res.status(400).json({ error: `Invalid method. Allowed: ${VALID_SUB_METHODS.join(', ')}` })
+    }
+
+    const monthStart = `${String(billing_month).slice(0, 7)}-01`
+    const cleanRef = String(reference || '')
+      .replace(/[^a-zA-Z0-9-_]/g, '')
+      .slice(0, 32)
+    const finalRef = cleanRef
+      ? `SUB-${cleanRef}-${crypto.randomBytes(3).toString('hex')}`
+      : `SUB-${monthStart.slice(0, 7).replace('-', '')}-${crypto.randomBytes(4).toString('hex').toUpperCase()}`
+
+    const { data: inserted, error: insertErr } = await supabase
+      .from('landlord_subscription_payments')
+      .insert({
+        landlord_id,
+        billing_month: monthStart,
+        amount: numericAmount,
+        method,
+        reference: finalRef,
+        status: 'paid',
+        notes: String(notes || '').trim() || null,
+        recorded_by: req.userId
+      })
+      .select()
+      .single()
+
+    if (insertErr) {
+      return res.status(400).json({ error: insertErr.message || 'Failed to record subscription payment' })
+    }
+
+    let unlockedLandlord = null
+    if (auto_unlock) {
+      const paidUntil = getMonthEndIso(monthStart)
+      const { data: updatedLandlord } = await supabase
+        .from('landlords')
+        .update({
+          account_status: 'active',
+          hold_reason: null,
+          held_at: null,
+          subscription_paid_until: paidUntil
+        })
+        .eq('id', landlord_id)
+        .select()
+        .single()
+      unlockedLandlord = updatedLandlord || null
+    }
+
+    await writeAuditLog({
+      req,
+      action: 'RECORD_SUBSCRIPTION_PAYMENT',
+      targetLandlordId: landlord_id,
+      reason: `Recorded ZMW ${numericAmount} for ${monthStart.slice(0, 7)}${auto_unlock ? ' (auto-unlocked)' : ''}`,
+      metadata: { amount: numericAmount, billing_month: monthStart, method, reference: finalRef, auto_unlock }
+    })
+
+    res.status(201).json({
+      success: true,
+      payment: inserted,
+      landlord: unlockedLandlord
+    })
+  } catch (err) {
+    console.error('[Admin API] record subscription payment error:', err)
+    res.status(500).json({ error: 'Failed to record subscription payment' })
+  }
+})
+
+/**
+ * GET /api/admin/reviews
+ * Cross-platform needs_review payment radar.
+ */
+router.get('/reviews', async (req, res) => {
+  try {
+    const [payments, tenancies, tenants, bedSpaces, rooms, properties, landlords] = await Promise.all([
+      safeSelect('payments', 'paid_at', false),
+      safeSelect('tenancies'),
+      safeSelect('tenants'),
+      safeSelect('bed_spaces'),
+      safeSelect('rooms'),
+      safeSelect('properties'),
+      safeSelect('landlords')
+    ])
+
+    const tenancyMap = new Map(tenancies.map(t => [t.id, t]))
+    const tenantMap = new Map(tenants.map(t => [t.id, t]))
+    const bedMap = new Map(bedSpaces.map(b => [b.id, b]))
+    const roomMap = new Map(rooms.map(r => [r.id, r]))
+    const propMap = new Map(properties.map(p => [p.id, p]))
+    const landlordMap = new Map(landlords.map(l => [l.id, l]))
+
+    const flagged = payments
+      .filter(p => p.status === 'needs_review')
+      .map(p => {
+        const tc = tenancyMap.get(p.tenancy_id)
+        const te = tc ? tenantMap.get(tc.tenant_id) : null
+        const bed = tc ? bedMap.get(tc.bed_space_id) : null
+        const room = bed ? roomMap.get(bed.room_id) : null
+        const prop = room ? propMap.get(room.property_id) : null
+        const landlord = prop ? landlordMap.get(prop.landlord_id) : null
+        return {
+          ...p,
+          amount: Number(p.amount),
+          tenant_name: te?.name || 'Resident',
+          tenant_phone: te?.phone || '',
+          bed_label: bed?.label || 'Bed Space',
+          property_name: prop?.name || 'Property',
+          landlord_id: landlord?.id || null,
+          landlord_name: landlord?.name || 'Landlord'
+        }
+      })
+
+    res.json({ reviews: flagged })
+  } catch (err) {
+    console.error('[Admin API] reviews error:', err)
+    res.status(500).json({ error: 'Failed to load payment reviews' })
+  }
+})
+
+/**
+ * PATCH /api/admin/reviews/:paymentId
+ * Resolve a flagged needs_review student payment (approve -> success | reject -> failed).
+ */
+router.patch('/reviews/:paymentId', async (req, res) => {
+  try {
+    const { paymentId } = req.params
+    const { decision, note = '' } = req.body || {}
+    if (!['approve', 'reject'].includes(decision)) {
+      return res.status(400).json({ error: 'decision must be "approve" or "reject"' })
+    }
+
+    const nextStatus = decision === 'approve' ? 'success' : 'failed'
+    const { data: updated, error } = await supabase
+      .from('payments')
+      .update({ status: nextStatus })
+      .eq('id', paymentId)
+      .eq('status', 'needs_review')
+      .select()
+      .single()
+
+    if (error || !updated) {
+      return res.status(404).json({ error: 'Flagged payment not found or already resolved' })
+    }
+
+    await writeAuditLog({
+      req,
+      action: decision === 'approve' ? 'APPROVE_FLAGGED_PAYMENT' : 'REJECT_FLAGGED_PAYMENT',
+      reason: String(note || '').trim() || `Marked payment ${updated.gateway_reference || paymentId} as ${nextStatus}`,
+      metadata: { payment_id: paymentId, nextStatus, amount: updated.amount, gateway_reference: updated.gateway_reference }
+    })
+
+    res.json({ success: true, payment: updated })
+  } catch (err) {
+    console.error('[Admin API] resolve review error:', err)
+    res.status(500).json({ error: 'Failed to resolve flagged payment' })
+  }
+})
+
+/**
+ * GET /api/admin/audit-log
+ */
+router.get('/audit-log', async (req, res) => {
+  try {
+    const [logs, landlords] = await Promise.all([
+      safeSelect('admin_audit_log', 'created_at', false),
+      safeSelect('landlords')
+    ])
+
+    const landlordMap = new Map(landlords.map(l => [l.id, l]))
+    const enriched = logs.slice(0, 100).map(entry => ({
+      ...entry,
+      target_landlord_name: entry.target_landlord_id ? (landlordMap.get(entry.target_landlord_id)?.name || 'Landlord') : null
+    }))
+
+    res.json({ logs: enriched })
+  } catch (err) {
+    console.error('[Admin API] audit-log error:', err)
+    res.status(500).json({ error: 'Failed to load admin audit log' })
+  }
+})
+
+export default router
