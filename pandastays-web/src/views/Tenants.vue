@@ -23,9 +23,9 @@ const filteredTenants = computed(() => {
   )
 })
 
-const sendReminder = (tenant) => {
-  triggerWhatsAppReminder(tenant)
-  toastMessage.value = `WhatsApp reminder dispatched to ${tenant.name}`
+const sendReminder = async (tenant) => {
+  await triggerWhatsAppReminder(tenant)
+  toastMessage.value = `WhatsApp reminder opened & logged for ${tenant.name}`
   setTimeout(() => {
     toastMessage.value = ''
   }, 3500)

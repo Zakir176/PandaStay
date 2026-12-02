@@ -7,16 +7,69 @@ import AnimatedNumber from '../components/AnimatedNumber.vue'
 import BentoSkeleton from '../components/BentoSkeleton.vue'
 import { paymentStatusLabel } from '../utils/formatters'
 
-const { state } = useStore()
+const { state, generateMonthlyBills, triggerWhatsAppReminder } = useStore()
 
 const methodFilter = ref('All')
 const isPaymentModalOpen = ref(false)
 const selectedReceipt = ref(null)
+const isGeneratingBills = ref(false)
+const billingToast = ref('')
 
 const filteredPayments = computed(() => {
   if (methodFilter.value === 'All') return state.payments
   return state.payments.filter(p => p.method?.includes(methodFilter.value.toLowerCase()))
 })
+
+const monthlyChargesRows = computed(() => {
+  return state.rentCharges
+    .filter(c => c.charge_status !== 'voided')
+    .map(charge => {
+      const tenancy = state.tenancies.find(tc => tc.id === charge.tenancy_id)
+      const tenant = state.tenants.find(t => t.id === tenancy?.tenant_id)
+      const bed = state.bedSpaces.find(b => b.id === tenancy?.bed_space_id)
+      return {
+        ...charge,
+        tenant_id: tenant?.id || null,
+        tenant_name: tenant?.name || 'Resident',
+        tenant_phone: tenant?.phone || '',
+        bed_label: bed?.label || 'Bed Space'
+      }
+    })
+    .sort((a, b) => (b.days_overdue || 0) - (a.days_overdue || 0) || String(b.due_date || '').localeCompare(String(a.due_date || '')))
+})
+
+const handleGenerateMonthlyBills = async () => {
+  isGeneratingBills.value = true
+  billingToast.value = ''
+  try {
+    const inserted = await generateMonthlyBills({ billingMonth: new Date(), dueDay: 5 })
+    billingToast.value = inserted > 0
+      ? `Generated ${inserted} monthly rent bill${inserted === 1 ? '' : 's'} for this month.`
+      : 'All active tenancies already have bills for this month.'
+  } catch (err) {
+    billingToast.value = err?.message?.includes('generate_monthly_rent_charges')
+      ? 'Apply migration 20261202_billing_monthly.sql in Supabase to save monthly bills.'
+      : (err?.message || 'Could not generate monthly bills.')
+  } finally {
+    isGeneratingBills.value = false
+    setTimeout(() => { billingToast.value = '' }, 4500)
+  }
+}
+
+const sendChargeReminder = async (charge) => {
+  await triggerWhatsAppReminder({
+    id: charge.tenant_id,
+    tenancy_id: charge.tenancy_id,
+    name: charge.tenant_name,
+    phone: charge.tenant_phone,
+    bed_label: charge.bed_label,
+    balanceDue: charge.balance_due,
+    daysOverdue: charge.days_overdue,
+    nextDueDate: charge.due_date
+  })
+  billingToast.value = `WhatsApp reminder opened & logged for ${charge.tenant_name}`
+  setTimeout(() => { billingToast.value = '' }, 3500)
+}
 
 const viewReceipt = (payment) => {
   selectedReceipt.value = payment
@@ -26,6 +79,17 @@ const viewReceipt = (payment) => {
 <template>
   <BentoSkeleton v-if="state.isLoading" variant="table" :rows="6" />
   <div v-else class="space-y-6">
+    <!-- Billing Toast Notification -->
+    <transition enter-active-class="transition duration-200 ease-out" enter-from-class="opacity-0 -translate-y-2" enter-to-class="opacity-100 translate-y-0" leave-active-class="transition duration-150 ease-in" leave-from-class="opacity-100 translate-y-0" leave-to-class="opacity-0 -translate-y-2">
+      <div
+        v-if="billingToast"
+        class="fixed top-20 right-6 z-50 flex items-center gap-2.5 px-4 py-3 bg-primary text-white rounded-full shadow-lg text-xs font-semibold border border-white/20"
+      >
+        <span class="material-symbols-outlined text-[18px]">receipt_long</span>
+        <span>{{ billingToast }}</span>
+      </div>
+    </transition>
+
     <!-- Payment Modal Component -->
     <RecordPaymentModal 
       :is-open="isPaymentModalOpen" 
@@ -42,11 +106,22 @@ const viewReceipt = (payment) => {
         </div>
         <h2 class="text-2xl sm:text-3xl font-bold text-on-surface tracking-tight">Financial Ledger & Receipts</h2>
         <p class="text-sm text-on-surface-variant mt-1">
-          Audited payment records with automatic receipt issuance and gateway reconciliation.
+          Monthly rent charges with FIFO payment allocation, overdue tracking, and audited receipts.
         </p>
       </div>
 
-      <div class="flex items-center gap-3">
+      <div class="flex flex-wrap items-center gap-2.5">
+        <button
+          @click="handleGenerateMonthlyBills"
+          :disabled="isGeneratingBills"
+          class="btn-pill-outline text-xs sm:text-sm disabled:opacity-60 cursor-pointer"
+        >
+          <span class="material-symbols-outlined text-[17px]" :class="{ 'animate-spin': isGeneratingBills }">
+            {{ isGeneratingBills ? 'progress_activity' : 'calendar_add_on' }}
+          </span>
+          <span>{{ isGeneratingBills ? 'Generating...' : 'Generate Monthly Bills' }}</span>
+        </button>
+
         <button 
           @click="isPaymentModalOpen = true"
           class="btn-pill-primary text-xs sm:text-sm transition-all duration-200 hover:scale-[1.02] active:scale-[0.98]"
@@ -112,6 +187,80 @@ const viewReceipt = (payment) => {
         <p class="text-xs text-on-surface-variant mt-3 pt-2 border-t border-border-card">
           100% digital ledger records
         </p>
+      </div>
+    </div>
+
+    <!-- Monthly Rent Charges & FIFO Balances -->
+    <div v-if="monthlyChargesRows.length > 0" class="card-bento p-5 bg-surface space-y-4">
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-border-card pb-3">
+        <div>
+          <h3 class="font-bold text-sm text-on-surface uppercase tracking-wide font-data-mono">
+            Monthly Rent Charges (FIFO Allocated)
+          </h3>
+          <p class="text-xs text-on-surface-variant mt-0.5">
+            Only verified payments (<code class="font-data-mono">status = success</code>) reduce balances. Due dates determine overdue status automatically.
+          </p>
+        </div>
+        <span class="badge-pill bg-surface-dim text-on-surface-variant font-data-mono text-xs">
+          {{ monthlyChargesRows.length }} charge{{ monthlyChargesRows.length === 1 ? '' : 's' }}
+        </span>
+      </div>
+
+      <div class="overflow-x-auto">
+        <table class="w-full text-left text-xs font-data-mono">
+          <thead>
+            <tr class="border-b border-border-card text-on-surface-muted uppercase text-[10px] font-bold bg-surface-dim/50">
+              <th class="py-2.5 px-3">Tenant &amp; Bed</th>
+              <th class="py-2.5 px-3">Billing Period</th>
+              <th class="py-2.5 px-3">Due Date</th>
+              <th class="py-2.5 px-3 text-right">Due</th>
+              <th class="py-2.5 px-3 text-right">Paid</th>
+              <th class="py-2.5 px-3 text-right">Balance</th>
+              <th class="py-2.5 px-3">Status</th>
+              <th class="py-2.5 px-3 text-right">Action</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-border-card/60">
+            <tr v-for="c in monthlyChargesRows" :key="c.id" class="hover:bg-surface-dim/30">
+              <td class="py-2.5 px-3 font-sans">
+                <p class="font-semibold text-on-surface">{{ c.tenant_name }}</p>
+                <p class="text-[11px] text-on-surface-variant">{{ c.bed_label }}</p>
+              </td>
+              <td class="py-2.5 px-3 text-on-surface">{{ c.description || c.billing_month }}</td>
+              <td class="py-2.5 px-3 text-on-surface-variant">{{ c.due_date }}</td>
+              <td class="py-2.5 px-3 text-right text-on-surface">ZMW {{ Number(c.amount_due).toLocaleString() }}</td>
+              <td class="py-2.5 px-3 text-right text-primary font-semibold">ZMW {{ Number(c.amount_paid).toLocaleString() }}</td>
+              <td class="py-2.5 px-3 text-right font-bold" :class="c.balance_due > 0 ? 'text-error' : 'text-primary'">
+                ZMW {{ Number(c.balance_due).toLocaleString() }}
+              </td>
+              <td class="py-2.5 px-3">
+                <span
+                  class="badge-pill text-[10px] font-bold uppercase"
+                  :class="{
+                    'bg-primary-container text-primary': c.charge_status === 'paid',
+                    'bg-error-container text-error': c.charge_status === 'overdue',
+                    'bg-tertiary-container text-tertiary': c.charge_status === 'partial',
+                    'bg-surface-dim text-on-surface-variant': c.charge_status === 'unpaid'
+                  }"
+                >
+                  {{ c.charge_status === 'overdue' ? `Overdue (${c.days_overdue}d)` : c.charge_status }}
+                </span>
+              </td>
+              <td class="py-2.5 px-3 text-right">
+                <button
+                  v-if="c.balance_due > 0 && c.tenant_phone"
+                  @click="sendChargeReminder(c)"
+                  class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-primary-container text-primary hover:bg-primary hover:text-white transition-colors font-sans text-[11px] font-semibold cursor-pointer"
+                  title="Open pre-filled WhatsApp reminder"
+                >
+                  <span class="material-symbols-outlined text-[13px]">chat</span>
+                  <span>WhatsApp</span>
+                </button>
+                <span v-else class="text-on-surface-muted text-[11px]">&mdash;</span>
+              </td>
+            </tr>
+          </tbody>
+        </table>
       </div>
     </div>
 

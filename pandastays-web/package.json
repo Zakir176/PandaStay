@@ -12,7 +12,7 @@
     "server": "node server/index.js",
     "build": "vite build",
     "preview": "vite preview",
-    "test": "node scripts/test-security.js && node scripts/test-round-4.js && node scripts/test-round-5.js && node scripts/test-round-6.js && node scripts/test-payment-e2e.js",
+    "test": "node scripts/test-security.js && node scripts/test-round-4.js && node scripts/test-round-5.js && node scripts/test-round-6.js && node scripts/test-billing.js && node scripts/test-payment-e2e.js",
     "test:supabase": "node scripts/test-supabase.js",
     "test:rls": "node scripts/test-rls.js",
     "test:payments": "node scripts/test-payments.js",
@@ -21,6 +21,7 @@
     "test:round4": "node scripts/test-round-4.js",
     "test:round5": "node scripts/test-round-5.js",
     "test:round6": "node scripts/test-round-6.js",
+    "test:billing": "node scripts/test-billing.js",
     "test:e2e": "node scripts/test-payment-e2e.js"
   },
   "dependencies": {

@@ -7,6 +7,8 @@
 1. `migrations/20261020_security_round_3.sql`
 2. `migrations/20261021_security_round_4.sql`
 3. `migrations/20261022_security_round_5.sql`
+4. `migrations/20261202_billing_monthly.sql`
+5. `migrations/20261203_reservations_and_reminders.sql`
 
 New changes go in a new, later-dated migration file. Never edit an applied one.
 

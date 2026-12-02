@@ -3,6 +3,7 @@ import { reactive } from 'vue'
 const paymentGatewayState = reactive({
   loaded: false,
   paymentsEnabled: true,
+  feeBearer: 'customer',
   message: ''
 })
 
@@ -18,6 +19,7 @@ export const loadPaymentGatewayStatus = async () => {
       if (res.ok) {
         const data = await res.json()
         paymentGatewayState.paymentsEnabled = data.paymentsEnabled !== false
+        paymentGatewayState.feeBearer = data.feeBearer || 'customer'
         paymentGatewayState.message = data.message || ''
       }
     } catch {

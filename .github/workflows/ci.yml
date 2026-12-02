@@ -44,6 +44,9 @@ jobs:
       - name: Run Round 6 Go-Live Readiness Suite
         run: npm run test:round6
 
+      - name: Run Phase 2 Monthly Billing & Reminders Suite
+        run: npm run test:billing
+
       - name: Run End-to-End Payment & Receipt Suite
         run: npm run test:e2e
         env:

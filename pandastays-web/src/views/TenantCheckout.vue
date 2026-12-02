@@ -3,6 +3,7 @@ import { ref, computed, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useStore } from '../lib/store'
 import { usePaymentGatewayStatus } from '../lib/paymentsStatus'
+import { calculateCollectionFeeBreakdown } from '../lib/billingEngine'
 import { paymentService } from '../services/paymentService'
 import { ReceiptVoucher, BentoSkeleton } from '../components'
 
@@ -24,6 +25,17 @@ const tenant = computed(() => {
 
 const bed = computed(() => {
   return state.bedSpaces.find(b => b.tenantId === tenant.value?.id || b.tenantName === tenant.value?.name) || state.bedSpaces[0] || null
+})
+
+const rentAmountDue = computed(() => {
+  if ((bed.value?.balanceDue || 0) > 0) return Number(bed.value.balanceDue)
+  return Number(bed.value?.rent_amount || 0)
+})
+
+const feeBreakdown = computed(() => {
+  return calculateCollectionFeeBreakdown(rentAmountDue.value, {
+    feeBearer: gatewayStatus.feeBearer || 'customer'
+  })
 })
 
 watch(tenant, (t) => {
@@ -66,7 +78,7 @@ const initiateMobileMoneyPayment = async () => {
       zamtel: 'Zamtel Kwacha'
     }
 
-    const amount = Number(bed.value?.rent_amount || 0)
+    const amount = Number(rentAmountDue.value || 0)
     if (!(amount > 0)) {
       throw new Error('Unable to determine rent amount for your bed space.')
     }
@@ -184,10 +196,29 @@ const printReceipt = () => {
             <span class="text-on-surface-variant">Landlord:</span>
             <span class="text-on-surface">{{ state.currentLandlord?.name || 'Property Management' }}</span>
           </div>
-          <div class="border-t border-outline-variant pt-2 mt-2 flex justify-between text-sm font-bold text-primary">
-            <span>TOTAL RENT:</span>
-            <span>ZMW {{ Number(bed?.rent_amount || 0).toLocaleString() }}</span>
+          <div class="border-t border-outline-variant/60 pt-2 mt-2 space-y-1">
+            <div class="flex justify-between">
+              <span class="text-on-surface-variant">Monthly Rent Credited:</span>
+              <span class="font-semibold text-on-surface">ZMW {{ feeBreakdown.rentAmount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) }}</span>
+            </div>
+            <div class="flex justify-between">
+              <span class="text-on-surface-variant">
+                Est. MoMo Fee ({{ feeBreakdown.feePercent }}% &bull; Tenant):
+              </span>
+              <span class="text-on-surface">ZMW {{ feeBreakdown.collectionFee.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) }}</span>
+            </div>
+            <div class="flex justify-between">
+              <span class="text-on-surface-variant">PandaStays Platform Fee:</span>
+              <span class="text-primary font-semibold">ZMW 0.00 (Pilot)</span>
+            </div>
           </div>
+          <div class="border-t border-outline-variant pt-2 mt-2 flex justify-between text-sm font-bold text-primary">
+            <span>EST. TOTAL CHARGED:</span>
+            <span>ZMW {{ feeBreakdown.totalPayable.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) }}</span>
+          </div>
+          <p class="text-[10px] font-sans text-on-surface-variant pt-1 leading-snug">
+            ZMW {{ feeBreakdown.rentAmount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) }} is credited to your rent balance. Mobile Money gateway collection fees are borne by the paying tenant.
+          </p>
         </div>
 
         <!-- Mobile Money Operator Selection -->
@@ -246,7 +277,7 @@ const printReceipt = () => {
         >
           <span v-if="isProcessing" class="material-symbols-outlined animate-spin text-[18px]">sync</span>
           <span v-if="!gatewayStatus.paymentsEnabled">Mobile Money Activation Pending</span>
-          <span v-else-if="!isProcessing">Pay ZMW {{ Number(bed?.rent_amount || 0).toLocaleString() }} via STK Push</span>
+          <span v-else-if="!isProcessing">Pay ZMW {{ feeBreakdown.totalPayable.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) }} via STK Push</span>
           <span v-else>Waiting for phone prompt confirmation...</span>
         </button>
       </div>

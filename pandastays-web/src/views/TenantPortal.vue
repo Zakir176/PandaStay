@@ -151,13 +151,33 @@ const submitReport = () => {
       <div class="card-bento p-4.5 bg-surface border-border-card">
         <div class="flex items-center justify-between">
           <p class="text-xs font-bold uppercase tracking-wider text-on-surface-muted">Current Rent Status</p>
-          <span class="w-2 h-2 rounded-full bg-primary animate-pulse"></span>
+          <span
+            class="w-2 h-2 rounded-full"
+            :class="bed?.paymentStatus === 'overdue' ? 'bg-error animate-pulse' : bed?.paymentStatus === 'partial' || bed?.paymentStatus === 'unpaid' ? 'bg-tertiary' : 'bg-primary'"
+          ></span>
         </div>
-        <p class="text-2xl font-bold font-data-mono text-primary mt-1.5">
-          {{ bed?.paymentStatus === 'paid' ? 'Up to date' : 'ZMW 0 Due' }}
+        <p
+          class="text-2xl font-bold font-data-mono mt-1.5"
+          :class="bed?.paymentStatus === 'overdue' ? 'text-error' : (bed?.balanceDue || 0) > 0 ? 'text-tertiary' : 'text-primary'"
+        >
+          {{
+            bed?.paymentStatus === 'under_review'
+              ? 'Under review'
+              : (bed?.balanceDue || 0) > 0
+                ? `ZMW ${Number(bed.balanceDue).toLocaleString()} Due`
+                : 'Up to date'
+          }}
         </p>
         <p class="text-xs text-on-surface-variant mt-0.5">
-          Next cycle due Nov 1, 2026
+          <template v-if="bed?.daysOverdue > 0">
+            {{ bed.daysOverdue }} day{{ bed.daysOverdue === 1 ? '' : 's' }} overdue (due {{ bed.nextDueDate }})
+          </template>
+          <template v-else-if="bed?.nextDueDate">
+            Next due date: {{ bed.nextDueDate }}
+          </template>
+          <template v-else>
+            All monthly rent charges settled
+          </template>
         </p>
       </div>
 

@@ -3,6 +3,12 @@ import { supabase } from './supabaseClient.js'
 import { paymentService } from '../services/paymentService.js'
 import { tenantService } from '../services/tenantService.js'
 import { propertyService } from '../services/propertyService.js'
+import { billingService } from '../services/billingService.js'
+import {
+  computeTenancyBilling,
+  synthesizeMonthlyChargesForTenancy,
+  buildWhatsAppReminderLink
+} from './billingEngine.js'
 
 const getStoredActivePropertyId = () => {
   try {
@@ -26,6 +32,9 @@ const state = reactive({
   tenants: [],
   tenancies: [],
   payments: [],
+  rentCharges: [],
+  tenancyBilling: {},
+  billingSupported: false,
   reports: [],
   reminderLogs: []
 })
@@ -42,6 +51,8 @@ export const syncWithSupabase = async () => {
     state.tenants = []
     state.tenancies = []
     state.payments = []
+    state.rentCharges = []
+    state.tenancyBilling = {}
     state.reports = []
 
     // 1. Fetch Landlord & Properties
@@ -114,6 +125,9 @@ export const syncWithSupabase = async () => {
 
       state.bedSpaces = scopedBeds.map(b => {
         const resInfo = savedReservations[b.id] || {}
+        const reservedName = b.reserved_by_name || resInfo.name || null
+        const reservedPhone = b.reserved_by_phone || resInfo.phone || null
+        const reservedNotes = b.reservation_notes || resInfo.notes || null
         return {
           id: b.id,
           room_id: b.room_id,
@@ -122,9 +136,15 @@ export const syncWithSupabase = async () => {
           rent_amount: Number(b.rent_amount),
           status: b.status,
           tenantId: null,
-          tenantName: b.status === 'reserved' ? (resInfo.name || 'Reserved (Deposit Pending)') : null,
-          tenantPhone: b.status === 'reserved' ? (resInfo.phone || null) : null,
-          reservationNotes: b.status === 'reserved' ? (resInfo.notes || null) : null
+          tenantName: b.status === 'reserved' ? (reservedName || 'Reserved (Deposit Pending)') : null,
+          tenantPhone: b.status === 'reserved' ? reservedPhone : null,
+          reservationNotes: b.status === 'reserved' ? reservedNotes : null,
+          reservedAt: b.reserved_at || resInfo.reservedAt || null,
+          reservedUntil: b.reserved_until || null,
+          balanceDue: 0,
+          overdueAmount: 0,
+          daysOverdue: 0,
+          nextDueDate: null
         }
       })
     }
@@ -237,6 +257,74 @@ export const syncWithSupabase = async () => {
       })
     }
 
+    // 5b. Monthly Billing Engine (FIFO allocation against rent_charges or synthesized monthly schedule)
+    const { charges: dbCharges, supported: billingSupported } = await billingService.getRentChargeBalances()
+    state.billingSupported = billingSupported
+    const scopedCharges = activePropId
+      ? dbCharges.filter(c => activeTenancyIds.has(c.tenancy_id))
+      : dbCharges
+
+    const allEvaluatedCharges = []
+    for (const tenancy of scopedTenancies.filter(tc => tc.status === 'active')) {
+      const tenancyPayments = state.payments.filter(p => p.tenancy_id === tenancy.id)
+      const explicitCharges = scopedCharges.filter(c => c.tenancy_id === tenancy.id)
+      const sourceCharges = explicitCharges.length > 0
+        ? explicitCharges
+        : synthesizeMonthlyChargesForTenancy(tenancy)
+
+      const billing = computeTenancyBilling({
+        charges: sourceCharges,
+        payments: tenancyPayments
+      })
+
+      state.tenancyBilling[tenancy.id] = billing
+      allEvaluatedCharges.push(...billing.charges)
+
+      const bed = state.bedSpaces.find(b => b.id === tenancy.bed_space_id)
+      const tenant = state.tenants.find(t => t.id === tenancy.tenant_id)
+      if (bed) {
+        bed.paymentStatus = billing.billingStatus
+        bed.balanceDue = billing.totalBalanceDue
+        bed.overdueAmount = billing.overdueAmount
+        bed.daysOverdue = billing.maxDaysOverdue
+        bed.nextDueDate = billing.nextDueDate
+        bed.creditBalance = billing.creditBalance
+      }
+      if (tenant) {
+        tenant.billingStatus = billing.billingStatus
+        tenant.balanceDue = billing.totalBalanceDue
+        tenant.overdueAmount = billing.overdueAmount
+        tenant.daysOverdue = billing.maxDaysOverdue
+        tenant.nextDueDate = billing.nextDueDate
+        tenant.creditBalance = billing.creditBalance
+      }
+    }
+    state.rentCharges = allEvaluatedCharges
+
+    // 5c. Hydrate persisted reminder logs from Supabase
+    const dbReminders = await billingService.getReminderLogs()
+    if (dbReminders && dbReminders.length > 0) {
+      const scopedReminders = activePropId
+        ? dbReminders.filter(r => activeTenancyIds.has(r.tenancy_id))
+        : dbReminders
+      state.reminderLogs = scopedReminders.map(r => {
+        const tenancy = scopedTenancies.find(tc => tc.id === r.tenancy_id)
+        const tenant = state.tenants.find(t => t.id === tenancy?.tenant_id)
+        const bed = state.bedSpaces.find(b => b.id === tenancy?.bed_space_id)
+        return {
+          id: r.id,
+          tenancy_id: r.tenancy_id,
+          tenant_name: tenant?.name || 'Resident',
+          phone: tenant?.phone || '',
+          bed_label: bed?.label || 'Bed Space',
+          sent_at: r.sent_at?.substring(0, 16).replace('T', ' ') || '',
+          channel: r.channel,
+          reminder_type: r.reminder_type,
+          delivery_status: r.delivery_status
+        }
+      })
+    }
+
     // 6. Fetch Reports
     let reportsQuery = supabase.from('reports').select('*').order('priority_rank', { ascending: true })
     if (activePropId) {
@@ -295,10 +383,16 @@ export const occupancyStats = computed(() => {
     .reduce((sum, p) => sum + Number(p.amount), 0)
 
   const overdueBedSpaces = state.bedSpaces
-    .filter(b => b.paymentStatus === 'overdue' || b.paymentStatus === 'partial')
+    .filter(b => b.status === 'occupied' && (b.paymentStatus === 'overdue' || b.paymentStatus === 'partial' || (b.balanceDue || 0) > 0))
+
+  const strictlyOverdueBeds = state.bedSpaces
+    .filter(b => b.status === 'occupied' && b.paymentStatus === 'overdue')
 
   const overdueRent = overdueBedSpaces
-    .reduce((sum, b) => sum + (b.balanceDue || (b.paymentStatus === 'overdue' ? Number(b.rent_amount) : 0)), 0)
+    .reduce((sum, b) => sum + Number(b.balanceDue || b.overdueAmount || 0), 0)
+
+  const strictlyOverdueAmount = strictlyOverdueBeds
+    .reduce((sum, b) => sum + Number(b.overdueAmount || b.balanceDue || 0), 0)
 
   return {
     totalBeds,
@@ -308,7 +402,9 @@ export const occupancyStats = computed(() => {
     percentage,
     totalRentCollected,
     overdueRent,
-    overdueTenantCount: overdueBedSpaces.length
+    strictlyOverdueAmount,
+    overdueTenantCount: strictlyOverdueBeds.length,
+    outstandingTenantCount: overdueBedSpaces.length
   }
 })
 
@@ -650,43 +746,81 @@ export const useStore = () => {
     return { tenantId, tenancyId }
   }
 
-  // Reserve Bed-Space (locks bed as reserved without payment)
-  const reserveBedSpace = async ({ bedSpaceId, studentName, studentPhone, notes }) => {
-    try {
-      await supabase.from('bed_spaces').update({ status: 'reserved' }).eq('id', bedSpaceId)
-    } catch (e) {
-      console.warn('Supabase reserve note:', e.message)
+  // Reserve Bed-Space (persists reservation metadata to Supabase bed_spaces columns)
+  const reserveBedSpace = async ({ bedSpaceId, studentName, studentPhone, notes, reservedUntil = null }) => {
+    const cleanName = (studentName || '').trim() || 'Reserved (Deposit Pending)'
+    const cleanPhone = (studentPhone || '').trim() || null
+    const cleanNotes = (notes || '').trim() || null
+    const reservedAt = new Date().toISOString()
+
+    // Attempt full DB persistence (requires 20261203_reservations_and_reminders.sql);
+    // fall back to status-only update if columns are not yet migrated on remote DB.
+    const { error: fullErr } = await supabase
+      .from('bed_spaces')
+      .update({
+        status: 'reserved',
+        reserved_by_name: cleanName,
+        reserved_by_phone: cleanPhone,
+        reservation_notes: cleanNotes,
+        reserved_at: reservedAt,
+        reserved_until: reservedUntil
+      })
+      .eq('id', bedSpaceId)
+
+    if (fullErr) {
+      const { error: fallbackErr } = await supabase
+        .from('bed_spaces')
+        .update({ status: 'reserved' })
+        .eq('id', bedSpaceId)
+      if (fallbackErr) console.warn('Supabase reserve note:', fallbackErr.message)
     }
 
     const targetBed = state.bedSpaces.find(b => b.id === bedSpaceId)
     if (targetBed) {
       targetBed.status = 'reserved'
-      targetBed.tenantName = studentName || 'Reserved (Deposit Pending)'
-      targetBed.tenantPhone = studentPhone || ''
-      targetBed.reservationNotes = notes || ''
+      targetBed.tenantName = cleanName
+      targetBed.tenantPhone = cleanPhone
+      targetBed.reservationNotes = cleanNotes
+      targetBed.reservedAt = reservedAt
+      targetBed.reservedUntil = reservedUntil
       targetBed.paymentStatus = 'unpaid'
     }
 
+    // Mirror locally only as fallback for pre-migration environments
     try {
       const saved = JSON.parse(localStorage.getItem('pandastays_reservations') || '{}')
       saved[bedSpaceId] = {
-        name: studentName || 'Reserved (Deposit Pending)',
-        phone: studentPhone || '',
-        notes: notes || '',
-        reservedAt: new Date().toISOString()
+        name: cleanName,
+        phone: cleanPhone || '',
+        notes: cleanNotes || '',
+        reservedAt
       }
       localStorage.setItem('pandastays_reservations', JSON.stringify(saved))
     } catch (e) {}
 
-    return { success: true, bed: targetBed }
+    return { success: true, bed: targetBed, persistedToDb: !fullErr }
   }
 
-  // Release Bed-Space back to vacant
+  // Release Bed-Space back to vacant and clear reservation metadata in Supabase
   const releaseBedSpace = async (bedSpaceId) => {
-    try {
-      await supabase.from('bed_spaces').update({ status: 'vacant' }).eq('id', bedSpaceId)
-    } catch (e) {
-      console.warn('Supabase release note:', e.message)
+    const { error: fullErr } = await supabase
+      .from('bed_spaces')
+      .update({
+        status: 'vacant',
+        reserved_by_name: null,
+        reserved_by_phone: null,
+        reservation_notes: null,
+        reserved_at: null,
+        reserved_until: null
+      })
+      .eq('id', bedSpaceId)
+
+    if (fullErr) {
+      const { error: fallbackErr } = await supabase
+        .from('bed_spaces')
+        .update({ status: 'vacant' })
+        .eq('id', bedSpaceId)
+      if (fallbackErr) console.warn('Supabase release note:', fallbackErr.message)
     }
 
     const targetBed = state.bedSpaces.find(b => b.id === bedSpaceId)
@@ -696,6 +830,8 @@ export const useStore = () => {
       targetBed.tenantName = null
       targetBed.tenantPhone = null
       targetBed.reservationNotes = null
+      targetBed.reservedAt = null
+      targetBed.reservedUntil = null
       targetBed.paymentStatus = null
     }
 
@@ -818,16 +954,67 @@ export const useStore = () => {
     }
   }
 
-  const triggerWhatsAppReminder = (tenant) => {
+  // Generate monthly rent charges for all active tenancies in Supabase
+  const generateMonthlyBills = async ({ billingMonth = new Date(), dueDay = 5 } = {}) => {
+    const count = await billingService.generateMonthlyCharges({ billingMonth, dueDay })
+    await syncWithSupabase()
+    return count
+  }
+
+  // Soft-void an existing rent charge
+  const voidRentCharge = async (chargeId, reason = 'Adjusted by landlord') => {
+    const result = await billingService.voidCharge(chargeId, reason)
+    await syncWithSupabase()
+    return result
+  }
+
+  // One-tap WhatsApp reminder: opens pre-filled wa.me link and persists record to reminder_log
+  const triggerWhatsAppReminder = async (tenant, { openWindow = true } = {}) => {
+    const bedLabel = tenant.bed_label || tenant.bedLabel || 'Bed Space'
+    const balanceDue = Number(tenant.balanceDue ?? tenant.overdueAmount ?? 0)
+    const daysOverdue = Number(tenant.daysOverdue || 0)
+    const reminderType = daysOverdue > 0 ? 'overdue' : 'upcoming'
+    const origin = typeof window !== 'undefined' ? window.location.origin : ''
+    const checkoutUrl = origin ? `${origin}/pay` : ''
+
+    const whatsappUrl = buildWhatsAppReminderLink({
+      phone: tenant.phone,
+      tenantName: tenant.name,
+      propertyName: state.currentProperty?.name || '',
+      bedLabel,
+      balanceDue,
+      dueDate: tenant.nextDueDate || null,
+      daysOverdue,
+      checkoutUrl
+    })
+
+    if (openWindow && whatsappUrl && typeof window !== 'undefined') {
+      window.open(whatsappUrl, '_blank', 'noopener,noreferrer')
+    }
+
+    const matchedTenant = state.tenants.find(t => t.id === tenant.id || t.name === tenant.name)
+    const tenancyId = tenant.tenancy_id || matchedTenant?.tenancy_id || null
+
+    const savedLog = tenancyId
+      ? await billingService.logReminder({
+          tenancyId,
+          channel: 'whatsapp',
+          reminderType,
+          deliveryStatus: 'delivered'
+        })
+      : null
+
     const newReminder = {
-      id: `rem-${Date.now()}`,
+      id: savedLog?.id || `rem-${Date.now()}`,
+      tenancy_id: tenancyId,
       tenant_name: tenant.name,
       phone: tenant.phone,
-      bed_label: tenant.bed_label,
-      sent_at: new Date().toISOString().replace('T', ' ').substring(0, 16),
+      bed_label: bedLabel,
+      sent_at: (savedLog?.sent_at || new Date().toISOString()).replace('T', ' ').substring(0, 16),
       channel: 'whatsapp',
-      reminder_type: tenant.balanceDue > 0 ? 'overdue' : 'upcoming',
-      delivery_status: 'delivered'
+      reminder_type: reminderType,
+      delivery_status: 'delivered',
+      whatsappUrl
     }
     state.reminderLogs.unshift(newReminder)
     return newReminder
@@ -850,6 +1037,8 @@ export const useStore = () => {
     releaseBedSpace,
     syncWithSupabase,
     recordPayment,
+    generateMonthlyBills,
+    voidRentCharge,
     addReport,
     reorderReport,
     updateReportStatus,

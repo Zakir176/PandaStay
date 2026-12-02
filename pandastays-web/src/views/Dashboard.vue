@@ -73,25 +73,33 @@ const handleSelectBed = ({ bed, room }) => {
   }
 }
 
-const sendReminder = (tenant) => {
-  triggerWhatsAppReminder(tenant)
-  reminderNotification.value = `WhatsApp reminder dispatched to ${tenant.name} (${tenant.phone})`
+const sendReminder = async (tenant) => {
+  await triggerWhatsAppReminder(tenant)
+  reminderNotification.value = `WhatsApp reminder opened & logged for ${tenant.name} (${tenant.phone || 'registered phone'})`
   setTimeout(() => {
     reminderNotification.value = null
   }, 4000)
 }
 
-// Critical Overdue Tenant for Reminders Spotlight Card
+// Critical Overdue Tenant for Reminders Spotlight Card (highest overdue days / balance first)
 const primaryOverdueTenant = computed(() => {
-  const overdueBed = state.bedSpaces.find(b => b.paymentStatus === 'overdue' && b.tenantName)
+  const overdueBeds = state.bedSpaces
+    .filter(b => b.status === 'occupied' && (b.paymentStatus === 'overdue' || (b.balanceDue || 0) > 0) && b.tenantName)
+    .sort((a, b) => (b.daysOverdue || 0) - (a.daysOverdue || 0) || (b.balanceDue || 0) - (a.balanceDue || 0))
+
+  const overdueBed = overdueBeds[0]
   if (!overdueBed) return null
   const tenant = state.tenants.find(t => t.id === overdueBed.tenantId || t.name === overdueBed.tenantName)
   return {
+    id: tenant?.id || overdueBed.tenantId,
+    tenancy_id: tenant?.tenancy_id || null,
     name: overdueBed.tenantName,
     phone: tenant?.phone || '',
     bedLabel: overdueBed.label,
-    balanceDue: overdueBed.balanceDue || Number(overdueBed.rent_amount) || 0,
-    daysOverdue: overdueBed.daysOverdue || 0
+    bed_label: overdueBed.label,
+    balanceDue: Number(overdueBed.balanceDue || overdueBed.overdueAmount || 0),
+    daysOverdue: Number(overdueBed.daysOverdue || 0),
+    nextDueDate: overdueBed.nextDueDate || null
   }
 })
 
