@@ -1,7 +1,7 @@
 <script setup>
 import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
-import { RecordPaymentModal, AuthModal, CreatePropertyModal } from '../components'
+import { RecordPaymentModal, AuthModal, CreatePropertyModal, BrandLogo } from '../components'
 import { getInitials } from '../utils/formatters'
 import { useAuth, initAuth } from '../lib/auth'
 import { useStore } from '../lib/store'
@@ -148,7 +148,7 @@ const operationsNav = [
       >
         <div class="flex items-center gap-2.5 overflow-hidden">
           <div class="w-9 h-9 min-w-9 rounded-xl bg-primary-container flex items-center justify-center text-primary shadow-xs">
-            <span class="material-symbols-outlined text-[20px]">holiday_village</span>
+            <BrandLogo :size="20" />
           </div>
           <div 
             v-if="!isSidebarCollapsed" 

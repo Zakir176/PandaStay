@@ -2,6 +2,7 @@
 import { ref, onMounted, onUnmounted, watch } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import AuthModal from '../components/AuthModal.vue'
+import BrandLogo from '../components/BrandLogo.vue'
 import { applyTheme } from '../lib/theme'
 import { useAuth } from '../lib/auth'
 
@@ -217,7 +218,7 @@ const getBedPreviewClass = (status) => {
           <div class="relative flex items-center justify-center">
             <span class="absolute w-16 h-16 rounded-2xl bg-primary-accent/20 animate-ping"></span>
             <div class="relative w-14 h-14 rounded-2xl bg-primary flex items-center justify-center text-white shadow-xl border border-white/15">
-              <span class="material-symbols-outlined text-[28px]">real_estate_agent</span>
+              <BrandLogo :size="28" />
             </div>
           </div>
           <div class="text-center space-y-1">
@@ -240,7 +241,7 @@ const getBedPreviewClass = (status) => {
         <!-- Brand -->
         <router-link to="/" class="flex items-center gap-3 group">
           <div class="w-9 h-9 rounded-xl bg-primary flex items-center justify-center text-white shadow-xs group-hover:bg-primary-hover transition-colors">
-            <span class="material-symbols-outlined text-[20px]">real_estate_agent</span>
+            <BrandLogo :size="20" />
           </div>
           <div class="flex items-center gap-2">
             <span class="text-on-surface font-bold text-lg tracking-tight font-headline">PandaStays</span>
@@ -663,7 +664,7 @@ const getBedPreviewClass = (status) => {
       <div class="max-w-7xl mx-auto flex flex-col md:flex-row items-center justify-between gap-6">
         <div class="flex items-center gap-3">
           <div class="w-8 h-8 rounded-xl bg-primary flex items-center justify-center text-white">
-            <span class="material-symbols-outlined text-[18px]">real_estate_agent</span>
+            <BrandLogo :size="18" />
           </div>
           <div>
             <span class="text-on-surface font-bold text-base tracking-tight font-headline">PandaStays</span>

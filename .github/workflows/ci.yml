@@ -22,7 +22,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: 'npm'
           cache-dependency-path: pandastays-web/package-lock.json
 
@@ -40,6 +40,9 @@ jobs:
 
       - name: Run Round 5 Regression Suite
         run: npm run test:round5
+
+      - name: Run Round 6 Go-Live Readiness Suite
+        run: npm run test:round6
 
       - name: Run End-to-End Payment & Receipt Suite
         run: npm run test:e2e

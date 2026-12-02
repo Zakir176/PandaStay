@@ -1,4 +1,5 @@
 <script setup>
+import BrandLogo from '../components/BrandLogo.vue'
 const lastUpdated = 'December 2026'
 </script>
 
@@ -9,7 +10,7 @@ const lastUpdated = 'December 2026'
       <div class="max-w-4xl mx-auto flex items-center justify-between">
         <router-link to="/" class="flex items-center gap-2.5">
           <div class="w-8 h-8 rounded-xl bg-primary flex items-center justify-center text-white">
-            <span class="material-symbols-outlined text-[18px]">real_estate_agent</span>
+            <BrandLogo :size="18" />
           </div>
           <span class="font-bold text-base tracking-tight text-on-surface">PandaStays</span>
         </router-link>
