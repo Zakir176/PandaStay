@@ -4,6 +4,7 @@ import { useStore, occupancyStats } from '../lib/store'
 import RecordPaymentModal from '../components/RecordPaymentModal.vue'
 import ReceiptVoucherModal from '../components/ReceiptVoucherModal.vue'
 import AnimatedNumber from '../components/AnimatedNumber.vue'
+import BentoSkeleton from '../components/BentoSkeleton.vue'
 import { paymentStatusLabel } from '../utils/formatters'
 
 const { state } = useStore()
@@ -23,7 +24,8 @@ const viewReceipt = (payment) => {
 </script>
 
 <template>
-  <div class="space-y-6">
+  <BentoSkeleton v-if="state.isLoading" variant="table" :rows="6" />
+  <div v-else class="space-y-6">
     <!-- Payment Modal Component -->
     <RecordPaymentModal 
       :is-open="isPaymentModalOpen" 

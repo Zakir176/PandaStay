@@ -2,7 +2,7 @@
 import { ref, computed } from 'vue'
 import { useStore } from '../lib/store'
 import { useAuth } from '../lib/auth'
-import { BedIcon } from '../components'
+import { BedIcon, BentoSkeleton } from '../components'
 
 const { state, addReport } = useStore()
 const { userProfile, currentRole } = useAuth()
@@ -13,13 +13,7 @@ const tenant = computed(() => {
     const match = state.tenants.find(t => t.id === userProfile.value.id || t.email === userProfile.value.email || t.name === userProfile.value.name)
     if (match) return match
   }
-  return state.tenants[0] || {
-    id: 'demo-tenant',
-    name: 'John Phiri',
-    email: 'john.phiri@unza.zm',
-    phone: '+260 97 1122334',
-    room_number: '101'
-  }
+  return state.tenants[0] || userProfile.value || {}
 })
 
 // Scoped bed space
@@ -65,7 +59,8 @@ const submitReport = () => {
 </script>
 
 <template>
-  <div class="space-y-6">
+  <BentoSkeleton v-if="state.isLoading" variant="tenant-portal" />
+  <div v-else class="space-y-6">
     <!-- Live Toast -->
     <transition enter-active-class="transition duration-200 ease-out" enter-from-class="opacity-0 -translate-y-2" enter-to-class="opacity-100 translate-y-0" leave-active-class="transition duration-150 ease-in" leave-from-class="opacity-100 translate-y-0" leave-to-class="opacity-0 -translate-y-2">
       <div 

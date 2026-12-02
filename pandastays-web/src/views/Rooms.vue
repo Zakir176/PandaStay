@@ -7,7 +7,8 @@ import {
   AssignTenantModal, 
   AddRoomModal, 
   EditRoomModal,
-  AnimatedNumber 
+  AnimatedNumber,
+  BentoSkeleton
 } from '../components'
 
 const { state, deleteRoom } = useStore()
@@ -147,7 +148,8 @@ const handleRoomDeleted = (deletedRoom) => {
 </script>
 
 <template>
-  <div class="space-y-6">
+  <BentoSkeleton v-if="state.isLoading" variant="grid" />
+  <div v-else class="space-y-6">
     <!-- Page Header -->
     <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-2 animate-bento-in">
       <div>

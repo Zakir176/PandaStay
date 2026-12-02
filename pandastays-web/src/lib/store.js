@@ -15,6 +15,7 @@ const getStoredActivePropertyId = () => {
 // Clean-slate state initialized empty until live Supabase data loads
 const state = reactive({
   isLiveDbConnected: false,
+  isLoading: true,
   hasSynced: false,
   properties: [],
   activePropertyId: getStoredActivePropertyId(),
@@ -31,6 +32,7 @@ const state = reactive({
 
 // Async synchronization with Supabase
 export const syncWithSupabase = async () => {
+  state.isLoading = true
   try {
     const { data: { user } } = await supabase.auth.getUser()
 
@@ -261,6 +263,7 @@ export const syncWithSupabase = async () => {
   } catch (err) {
     console.warn('Supabase sync note:', err)
   } finally {
+    state.isLoading = false
     state.hasSynced = true
   }
 }

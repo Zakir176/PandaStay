@@ -11,6 +11,10 @@ const { isAuthenticated } = useAuth()
 const isScrolled = ref(false)
 const isAuthModalOpen = ref(false)
 const authInitialRole = ref('landlord')
+const isInitialLoading = ref(true)
+const loadingPortal = ref(null)
+
+let loaderTimer = null
 
 const handleScroll = () => {
   isScrolled.value = window.scrollY > 20
@@ -23,10 +27,11 @@ const openAuth = (role = 'landlord') => {
 
 const handlePortalClick = (role = 'landlord') => {
   if (isAuthenticated.value) {
+    loadingPortal.value = role
     if (role === 'landlord') {
-      router.push('/app')
+      router.push('/app').finally(() => { loadingPortal.value = null })
     } else {
-      router.push('/tenant/portal')
+      router.push('/tenant/portal').finally(() => { loadingPortal.value = null })
     }
   } else {
     openAuth(role)
@@ -37,8 +42,18 @@ onMounted(() => {
   applyTheme('Forest')
   window.addEventListener('scroll', handleScroll)
   if (route.query.auth_required) {
+    isInitialLoading.value = false
     openAuth(route.query.restricted === 'tenant_only' ? 'tenant' : 'landlord')
+  } else {
+    loaderTimer = setTimeout(() => {
+      isInitialLoading.value = false
+    }, 550)
   }
+})
+
+onUnmounted(() => {
+  window.removeEventListener('scroll', handleScroll)
+  if (loaderTimer) clearTimeout(loaderTimer)
 })
 
 watch(() => route.query.auth_required, (val) => {
@@ -186,6 +201,36 @@ const getBedPreviewClass = (status) => {
 
 <template>
   <div class="min-h-screen bg-background text-on-surface">
+    <!-- ─── INITIAL BRAND LOADING REVEAL ─── -->
+    <transition
+      leave-active-class="transition duration-300 ease-out"
+      leave-from-class="opacity-100"
+      leave-to-class="opacity-0"
+    >
+      <div
+        v-if="isInitialLoading"
+        class="fixed inset-0 z-[90] bg-hero-dark bg-topo-dark flex flex-col items-center justify-center px-6"
+        role="status"
+        aria-label="Loading PandaStays"
+      >
+        <div class="flex flex-col items-center gap-4">
+          <div class="relative flex items-center justify-center">
+            <span class="absolute w-16 h-16 rounded-2xl bg-primary-accent/20 animate-ping"></span>
+            <div class="relative w-14 h-14 rounded-2xl bg-primary flex items-center justify-center text-white shadow-xl border border-white/15">
+              <span class="material-symbols-outlined text-[28px]">real_estate_agent</span>
+            </div>
+          </div>
+          <div class="text-center space-y-1">
+            <p class="text-white font-bold text-xl tracking-tight font-headline">PandaStays</p>
+            <p class="text-white/65 text-xs tracking-wide">Student Housing Management &bull; Zambia</p>
+          </div>
+          <div class="w-44 h-1 rounded-full bg-white/15 overflow-hidden mt-1">
+            <div class="h-full rounded-full bg-primary-accent brand-loader-bar"></div>
+          </div>
+        </div>
+      </div>
+    </transition>
+
     <!-- ─── NAVBAR ─── -->
     <nav
       class="fixed top-0 left-0 right-0 z-50 transition-all duration-300 px-6 md:px-12"
@@ -220,18 +265,22 @@ const getBedPreviewClass = (status) => {
           </button>
           <button
             @click="handlePortalClick('tenant')"
-            class="btn-pill-outline text-xs cursor-pointer"
+            :disabled="loadingPortal === 'tenant'"
+            class="btn-pill-outline text-xs cursor-pointer disabled:opacity-70"
             title="Resident Portal"
           >
-            <span class="material-symbols-outlined text-[15px]">school</span>
+            <span v-if="loadingPortal === 'tenant'" class="material-symbols-outlined text-[15px] animate-spin">progress_activity</span>
+            <span v-else class="material-symbols-outlined text-[15px]">school</span>
             <span>Resident Portal</span>
           </button>
           <button
             @click="handlePortalClick('landlord')"
-            class="btn-pill-primary text-xs cursor-pointer"
+            :disabled="loadingPortal === 'landlord'"
+            class="btn-pill-primary text-xs cursor-pointer disabled:opacity-70"
             title="Landlord Operations Portal"
           >
-            <span class="material-symbols-outlined text-[15px]">real_estate_agent</span>
+            <span v-if="loadingPortal === 'landlord'" class="material-symbols-outlined text-[15px] animate-spin">progress_activity</span>
+            <span v-else class="material-symbols-outlined text-[15px]">real_estate_agent</span>
             <span>Landlord Portal</span>
           </button>
         </div>
@@ -246,7 +295,7 @@ const getBedPreviewClass = (status) => {
       <div class="max-w-7xl mx-auto px-6 md:px-12 relative">
         <div class="grid grid-cols-1 lg:grid-cols-12 gap-12 items-center">
           <!-- Left Column: Copy & CTAs -->
-          <div class="lg:col-span-7 space-y-6">
+          <div class="lg:col-span-7 space-y-6 animate-bento-in">
             <!-- Honest Pre-launch Badge -->
             <div class="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-primary-container border border-primary/20 text-primary text-xs font-semibold">
               <span class="w-2 h-2 rounded-full bg-primary-accent animate-pulse"></span>
@@ -296,7 +345,7 @@ const getBedPreviewClass = (status) => {
           </div>
 
           <!-- Right Column: Tactile Bento Dashboard Preview Widget -->
-          <div class="lg:col-span-5">
+          <div class="lg:col-span-5 animate-bento-in animate-delay-2">
             <div class="card-bento p-5 border border-border-card shadow-sm space-y-4 bg-surface">
               <!-- Widget Header -->
               <div class="flex items-center justify-between pb-3 border-b border-border-card">

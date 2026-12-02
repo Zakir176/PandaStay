@@ -3,6 +3,7 @@ import { ref, computed } from 'vue'
 import { useStore } from '../lib/store'
 import { useAuth } from '../lib/auth'
 import ReceiptVoucherModal from '../components/ReceiptVoucherModal.vue'
+import BentoSkeleton from '../components/BentoSkeleton.vue'
 import { paymentStatusLabel } from '../utils/formatters'
 
 const { state } = useStore()
@@ -15,11 +16,7 @@ const tenant = computed(() => {
     const match = state.tenants.find(t => t.id === userProfile.value.id || t.email === userProfile.value.email || t.name === userProfile.value.name)
     if (match) return match
   }
-  return state.tenants[0] || {
-    id: 'demo-tenant',
-    name: 'John Phiri',
-    email: 'john.phiri@unza.zm'
-  }
+  return state.tenants[0] || userProfile.value || {}
 })
 
 const bed = computed(() => {
@@ -38,7 +35,8 @@ const totalPaid = computed(() => {
 </script>
 
 <template>
-  <div class="space-y-6">
+  <BentoSkeleton v-if="state.isLoading" variant="table" :rows="4" />
+  <div v-else class="space-y-6">
     <!-- Header -->
     <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-2">
       <div>

@@ -2,7 +2,7 @@
 import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { useStore, roomsWithBeds, occupancyStats, topPriorityReport, termProgress } from '../lib/store'
-import { BedGrid, RecordPaymentModal, AssignTenantModal, AnimatedNumber } from '../components'
+import { BedGrid, RecordPaymentModal, AssignTenantModal, AnimatedNumber, BentoSkeleton } from '../components'
 import { formatCurrency, getInitials, formatNRC } from '../utils/formatters'
 
 const router = useRouter()
@@ -107,7 +107,8 @@ const activeRosterTenants = computed(() => {
 </script>
 
 <template>
-  <div class="space-y-6">
+  <BentoSkeleton v-if="state.isLoading" variant="dashboard" />
+  <div v-else class="space-y-6">
     <!-- Live Toast Alert for WhatsApp Reminders -->
     <transition enter-active-class="transition duration-200 ease-out" enter-from-class="opacity-0 -translate-y-2" enter-to-class="opacity-100 translate-y-0" leave-active-class="transition duration-150 ease-in" leave-from-class="opacity-100 translate-y-0" leave-to-class="opacity-0 -translate-y-2">
       <div 

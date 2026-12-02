@@ -1,6 +1,7 @@
 <script setup>
 import { ref, computed } from 'vue'
 import { useStore } from '../lib/store'
+import BentoSkeleton from '../components/BentoSkeleton.vue'
 
 const { state } = useStore()
 
@@ -27,7 +28,8 @@ const refundDeposit = (tenant) => {
 </script>
 
 <template>
-  <div class="space-y-6">
+  <BentoSkeleton v-if="state.isLoading" variant="table" :rows="5" />
+  <div v-else class="space-y-6">
     <!-- Live Toast -->
     <transition enter-active-class="transition duration-200 ease-out" enter-from-class="opacity-0 -translate-y-2" enter-to-class="opacity-100 translate-y-0" leave-active-class="transition duration-150 ease-in" leave-from-class="opacity-100 translate-y-0" leave-to-class="opacity-0 -translate-y-2">
       <div 

@@ -2,6 +2,7 @@
 import { ref, computed } from 'vue'
 import { useStore } from '../lib/store'
 import { useAuth } from '../lib/auth'
+import BentoSkeleton from '../components/BentoSkeleton.vue'
 
 const { state, addReport } = useStore()
 const { userProfile, currentRole } = useAuth()
@@ -12,12 +13,7 @@ const tenant = computed(() => {
     const match = state.tenants.find(t => t.id === userProfile.value.id || t.email === userProfile.value.email || t.name === userProfile.value.name)
     if (match) return match
   }
-  return state.tenants[0] || {
-    id: 'demo-tenant',
-    name: 'John Phiri',
-    phone: '+260 97 1122334',
-    room_number: '101'
-  }
+  return state.tenants[0] || userProfile.value || {}
 })
 
 const myReports = computed(() => {
@@ -61,7 +57,8 @@ const handleSubmit = async () => {
 </script>
 
 <template>
-  <div class="space-y-6">
+  <BentoSkeleton v-if="state.isLoading" variant="list" :rows="3" />
+  <div v-else class="space-y-6">
     <!-- Success Alert -->
     <transition enter-active-class="transition duration-200 ease-out" enter-from-class="opacity-0 -translate-y-2" enter-to-class="opacity-100 translate-y-0" leave-active-class="transition duration-150 ease-in" leave-from-class="opacity-100 translate-y-0" leave-to-class="opacity-0 -translate-y-2">
       <div 

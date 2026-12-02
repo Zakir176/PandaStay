@@ -4,7 +4,7 @@ import { useRouter } from 'vue-router'
 import { useStore } from '../lib/store'
 import { usePaymentGatewayStatus } from '../lib/paymentsStatus'
 import { paymentService } from '../services/paymentService'
-import { ReceiptVoucher } from '../components'
+import { ReceiptVoucher, BentoSkeleton } from '../components'
 
 const router = useRouter()
 const { state } = useStore()
@@ -116,8 +116,13 @@ const printReceipt = () => {
       <p class="text-xs text-on-surface-variant font-medium">Official Student Housing Rent Checkout</p>
     </div>
 
+    <!-- Loading Skeleton while tenancy data loads -->
+    <div v-if="state.isLoading" class="w-full max-w-md">
+      <BentoSkeleton variant="card" />
+    </div>
+
     <!-- Main Payment Container (Checkout form when not yet paid) -->
-    <div v-if="!isSuccess" class="w-full max-w-md receipt-paper rounded-2xl p-4 sm:p-6 shadow-md border border-border-card space-y-4 sm:space-y-5">
+    <div v-else-if="!isSuccess" class="w-full max-w-md receipt-paper rounded-2xl p-4 sm:p-6 shadow-md border border-border-card space-y-4 sm:space-y-5">
       <div class="space-y-4">
         <div class="flex items-center justify-between border-b border-outline-variant pb-3">
           <div>

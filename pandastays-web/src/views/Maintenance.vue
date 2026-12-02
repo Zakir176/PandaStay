@@ -2,6 +2,7 @@
 import { ref, computed } from 'vue'
 import { useStore } from '../lib/store'
 import LogMaintenanceModal from '../components/LogMaintenanceModal.vue'
+import BentoSkeleton from '../components/BentoSkeleton.vue'
 
 const { state, reorderReport, updateReportStatus } = useStore()
 
@@ -49,7 +50,8 @@ const onDrop = (targetIndex) => {
 </script>
 
 <template>
-  <div class="space-y-6">
+  <BentoSkeleton v-if="state.isLoading" variant="list" :rows="4" />
+  <div v-else class="space-y-6">
     <!-- Header -->
     <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-2">
       <div>

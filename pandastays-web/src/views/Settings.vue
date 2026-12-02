@@ -3,6 +3,7 @@ import { ref, watch } from 'vue'
 import { useStore } from '../lib/store'
 import { supabase } from '../lib/supabaseClient'
 import { currentAccent, customColor, applyTheme, ACCENT_THEMES } from '../lib/theme'
+import BentoSkeleton from '../components/BentoSkeleton.vue'
 
 const { state } = useStore()
 
@@ -84,7 +85,8 @@ const saveSettings = async () => {
 </script>
 
 <template>
-  <div class="space-y-6 max-w-3xl">
+  <BentoSkeleton v-if="state.isLoading" variant="card" />
+  <div v-else class="space-y-6 max-w-3xl">
     <!-- Save Toast Notification -->
     <transition enter-active-class="transition duration-200 ease-out" enter-from-class="opacity-0 -translate-y-2" enter-to-class="opacity-100 translate-y-0" leave-active-class="transition duration-150 ease-in" leave-from-class="opacity-100 translate-y-0" leave-to-class="opacity-0 -translate-y-2">
       <div 
