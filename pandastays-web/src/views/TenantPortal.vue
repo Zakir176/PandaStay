@@ -2,7 +2,7 @@
 import { ref, computed } from 'vue'
 import { useStore } from '../lib/store'
 import { useAuth } from '../lib/auth'
-import { BedIcon } from '../components'
+import { BedIcon, BentoSkeleton } from '../components'
 
 const { state, addReport } = useStore()
 const { userProfile, currentRole } = useAuth()
@@ -13,13 +13,7 @@ const tenant = computed(() => {
     const match = state.tenants.find(t => t.id === userProfile.value.id || t.email === userProfile.value.email || t.name === userProfile.value.name)
     if (match) return match
   }
-  return state.tenants[0] || {
-    id: 'demo-tenant',
-    name: 'John Phiri',
-    email: 'john.phiri@unza.zm',
-    phone: '+260 97 1122334',
-    room_number: '101'
-  }
+  return state.tenants[0] || userProfile.value || {}
 })
 
 // Scoped bed space
@@ -65,7 +59,8 @@ const submitReport = () => {
 </script>
 
 <template>
-  <div class="space-y-6">
+  <BentoSkeleton v-if="state.isLoading" variant="tenant-portal" />
+  <div v-else class="space-y-6">
     <!-- Live Toast -->
     <transition enter-active-class="transition duration-200 ease-out" enter-from-class="opacity-0 -translate-y-2" enter-to-class="opacity-100 translate-y-0" leave-active-class="transition duration-150 ease-in" leave-from-class="opacity-100 translate-y-0" leave-to-class="opacity-0 -translate-y-2">
       <div 
@@ -89,7 +84,7 @@ const submitReport = () => {
           Welcome back, {{ tenant?.name?.split(' ')[0] || 'Resident' }}!
         </h1>
         <p class="text-xs text-on-surface-variant mt-0.5">
-          {{ state.currentProperty?.name || 'Mukuba House' }} &bull; Room {{ tenant?.room_number || '101' }}, {{ bed?.label || 'Bed Space' }}
+          {{ state.currentProperty?.name || 'Student Boarding House' }}<template v-if="tenant?.room_number"> &bull; Room {{ tenant.room_number }}</template><template v-if="bed?.label">, {{ bed.label }}</template>
         </p>
       </div>
 
@@ -122,7 +117,7 @@ const submitReport = () => {
             </div>
             <h2 class="text-xl font-bold text-on-surface">{{ bed.label }}</h2>
             <p class="text-xs sm:text-sm text-on-surface-variant font-data-mono">
-              Room {{ tenant.room_number || '101' }} &bull; {{ state.currentProperty?.address || 'Plot 402, Great East Road' }}
+              <template v-if="tenant.room_number">Room {{ tenant.room_number }}</template><template v-if="tenant.room_number && state.currentProperty?.address"> &bull; </template>{{ state.currentProperty?.address || 'Allocated Bed-Space' }}
             </p>
             <p class="text-xs text-on-surface-variant">
               Registered Phone: <span class="font-data-mono font-medium text-on-surface">{{ tenant.phone }}</span>
@@ -156,13 +151,33 @@ const submitReport = () => {
       <div class="card-bento p-4.5 bg-surface border-border-card">
         <div class="flex items-center justify-between">
           <p class="text-xs font-bold uppercase tracking-wider text-on-surface-muted">Current Rent Status</p>
-          <span class="w-2 h-2 rounded-full bg-primary animate-pulse"></span>
+          <span
+            class="w-2 h-2 rounded-full"
+            :class="bed?.paymentStatus === 'overdue' ? 'bg-error animate-pulse' : bed?.paymentStatus === 'partial' || bed?.paymentStatus === 'unpaid' ? 'bg-tertiary' : 'bg-primary'"
+          ></span>
         </div>
-        <p class="text-2xl font-bold font-data-mono text-primary mt-1.5">
-          {{ bed?.paymentStatus === 'paid' ? 'Up to date' : 'ZMW 0 Due' }}
+        <p
+          class="text-2xl font-bold font-data-mono mt-1.5"
+          :class="bed?.paymentStatus === 'overdue' ? 'text-error' : (bed?.balanceDue || 0) > 0 ? 'text-tertiary' : 'text-primary'"
+        >
+          {{
+            bed?.paymentStatus === 'under_review'
+              ? 'Under review'
+              : (bed?.balanceDue || 0) > 0
+                ? `ZMW ${Number(bed.balanceDue).toLocaleString()} Due`
+                : 'Up to date'
+          }}
         </p>
         <p class="text-xs text-on-surface-variant mt-0.5">
-          Next cycle due Nov 1, 2026
+          <template v-if="bed?.daysOverdue > 0">
+            {{ bed.daysOverdue }} day{{ bed.daysOverdue === 1 ? '' : 's' }} overdue (due {{ bed.nextDueDate }})
+          </template>
+          <template v-else-if="bed?.nextDueDate">
+            Next due date: {{ bed.nextDueDate }}
+          </template>
+          <template v-else>
+            All monthly rent charges settled
+          </template>
         </p>
       </div>
 

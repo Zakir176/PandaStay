@@ -7,7 +7,8 @@ import {
   AssignTenantModal, 
   AddRoomModal, 
   EditRoomModal,
-  AnimatedNumber 
+  AnimatedNumber,
+  BentoSkeleton
 } from '../components'
 
 const { state, deleteRoom } = useStore()
@@ -147,12 +148,13 @@ const handleRoomDeleted = (deletedRoom) => {
 </script>
 
 <template>
-  <div class="space-y-6">
+  <BentoSkeleton v-if="state.isLoading" variant="grid" />
+  <div v-else class="space-y-6">
     <!-- Page Header -->
     <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-2 animate-bento-in">
       <div>
         <div class="flex items-center gap-2 text-xs text-on-surface-variant mb-1 font-medium">
-          <span>{{ state.currentProperty.name }}</span>
+          <span>{{ state.currentProperty?.name || 'Your Property' }}</span>
           <span>&bull;</span>
           <span class="text-primary font-semibold">Rentable Unit Architecture</span>
         </div>
@@ -173,14 +175,19 @@ const handleRoomDeleted = (deletedRoom) => {
       </div>
     </div>
 
-    <!-- Summary Metrics Cards (Bento 4-Column Row) -->
+    <!-- Summary Metrics Cards (Bento 4-Column Row with Inverted Hero) -->
     <div class="grid grid-cols-2 sm:grid-cols-4 gap-3.5">
-      <div class="card-bento p-4.5 bg-surface animate-bento-in animate-delay-1">
-        <p class="text-xs font-bold uppercase tracking-wider text-on-surface-muted">Total Bed-Spaces</p>
-        <p class="text-2xl font-bold font-data-mono text-on-surface mt-1.5">
-          <AnimatedNumber :value="occupancyStats.totalBeds" :duration="1000" />
-        </p>
-        <p class="text-xs text-on-surface-variant mt-0.5">Across {{ state.rooms.length }} rooms</p>
+      <div class="card-bento-hero p-4.5 animate-bento-in animate-delay-1 flex flex-col justify-between">
+        <div>
+          <div class="flex items-center justify-between text-white/80">
+            <p class="text-xs font-bold uppercase tracking-wider text-white/70">Total Bed-Spaces</p>
+            <span class="w-1.5 h-1.5 rounded-full bg-primary-accent animate-pulse"></span>
+          </div>
+          <p class="text-2xl font-bold font-data-mono text-white mt-1.5 tracking-tight">
+            <AnimatedNumber :value="occupancyStats.totalBeds" :duration="1000" />
+          </p>
+        </div>
+        <p class="text-xs text-white/70 mt-2 pt-2 border-t border-white/15">Across {{ state.rooms.length }} rooms</p>
       </div>
 
       <div class="card-bento p-4.5 bg-surface border-t-3 border-t-primary animate-bento-in animate-delay-2">
@@ -214,7 +221,7 @@ const handleRoomDeleted = (deletedRoom) => {
     <div class="card-bento overflow-visible! p-5 bg-surface animate-bento-in animate-delay-5">
       <BedGrid 
         :rooms="roomsWithBeds" 
-        title="Mukuba House — Architectural Bed-Space Layout" 
+        :title="`${state.currentProperty?.name || 'Property'} — Architectural Bed-Space Layout`" 
         @select-bed="handleSelectBed"
       />
     </div>

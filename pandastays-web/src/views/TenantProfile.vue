@@ -3,6 +3,7 @@ import { ref, computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useStore } from '../lib/store'
 import RecordPaymentModal from '../components/RecordPaymentModal.vue'
+import BentoSkeleton from '../components/BentoSkeleton.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -24,9 +25,9 @@ const tenantPayments = computed(() => {
   return state.payments.filter(p => p.tenant_name === tenant.value?.name)
 })
 
-const sendReminder = () => {
-  triggerWhatsAppReminder(tenant.value)
-  toastMessage.value = `WhatsApp reminder dispatched to ${tenant.value.name}`
+const sendReminder = async () => {
+  await triggerWhatsAppReminder(tenant.value)
+  toastMessage.value = `WhatsApp reminder opened & logged for ${tenant.value.name}`
   setTimeout(() => {
     toastMessage.value = ''
   }, 3500)
@@ -34,7 +35,8 @@ const sendReminder = () => {
 </script>
 
 <template>
-  <div class="space-y-6">
+  <BentoSkeleton v-if="state.isLoading" variant="card" />
+  <div v-else class="space-y-6">
     <!-- Live Toast -->
     <transition enter-active-class="transition duration-200 ease-out" enter-from-class="opacity-0 -translate-y-2" enter-to-class="opacity-100 translate-y-0" leave-active-class="transition duration-150 ease-in" leave-from-class="opacity-100 translate-y-0" leave-to-class="opacity-0 -translate-y-2">
       <div 
@@ -105,7 +107,9 @@ const sendReminder = () => {
           <div class="p-3 bg-surface-container-low rounded-xl">
             <span class="block text-xs uppercase font-bold text-on-surface-variant mb-0.5">Allocated Bed-Space</span>
             <span class="font-bold text-base text-primary">{{ tenant?.bed_label }}</span>
-            <span class="text-on-surface-variant text-xs block mt-0.5">Room {{ tenant?.room_number }} &bull; Mukuba House</span>
+            <span class="text-on-surface-variant text-xs block mt-0.5">
+              <template v-if="tenant?.room_number">Room {{ tenant.room_number }} &bull; </template>{{ state.currentProperty?.name || 'Boarding House' }}
+            </span>
           </div>
 
           <div>

@@ -52,7 +52,8 @@ watch([() => props.isOpen, () => props.bed], ([open, bed]) => {
       reserveForm.value = {
         name: bed.tenantName || '',
         phone: bed.tenantPhone || '',
-        notes: bed.reservationNotes || ''
+        notes: bed.reservationNotes || '',
+        reservedUntil: bed.reservedUntil || ''
       }
       newTenantForm.value.name = bed.tenantName && bed.tenantName !== 'Reserved (Deposit Pending)' ? bed.tenantName : ''
       newTenantForm.value.phone = bed.tenantPhone || ''
@@ -62,7 +63,8 @@ watch([() => props.isOpen, () => props.bed], ([open, bed]) => {
       reserveForm.value = {
         name: '',
         phone: '',
-        notes: ''
+        notes: '',
+        reservedUntil: ''
       }
       newTenantForm.value = {
         name: '',
@@ -138,7 +140,8 @@ const handleReserveBed = async () => {
       bedSpaceId: props.bed.id,
       studentName: reserveForm.value.name,
       studentPhone: reserveForm.value.phone,
-      notes: reserveForm.value.notes
+      notes: reserveForm.value.notes,
+      reservedUntil: reserveForm.value.reservedUntil || null
     })
 
     emit('bedReserved', {
@@ -269,6 +272,11 @@ const proceedToMoveIn = () => {
                 {{ bed.tenantPhone || 'Not provided' }}
               </p>
             </div>
+          </div>
+
+          <div v-if="bed.reservedUntil" class="pt-1 border-t border-primary/10 flex items-center justify-between text-xs">
+            <span class="text-[10px] text-on-surface-muted uppercase font-bold">Hold Expires</span>
+            <span class="font-data-mono font-semibold text-on-surface">{{ bed.reservedUntil }}</span>
           </div>
 
           <div v-if="bed.reservationNotes" class="pt-1 border-t border-primary/10">
@@ -460,6 +468,17 @@ const proceedToMoveIn = () => {
             v-model="reserveForm.phone"
             type="text" 
             placeholder="+260 97 1234567"
+            class="w-full px-3.5 py-2 text-sm rounded-xl border border-outline-variant bg-surface-container-low text-on-surface focus:border-primary focus:outline-none font-data-mono transition-all"
+          />
+        </div>
+
+        <div>
+          <label class="block text-[11px] font-bold text-on-surface-variant uppercase mb-1">
+            Hold Until Date (Optional)
+          </label>
+          <input
+            v-model="reserveForm.reservedUntil"
+            type="date"
             class="w-full px-3.5 py-2 text-sm rounded-xl border border-outline-variant bg-surface-container-low text-on-surface focus:border-primary focus:outline-none font-data-mono transition-all"
           />
         </div>

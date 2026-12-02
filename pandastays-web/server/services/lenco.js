@@ -101,7 +101,7 @@ export async function triggerMoMoCollection({ amount, phone, operator, reference
     phone: normaliseZambianPhone(phone),
     operator: operator.toLowerCase(),
     country: 'zm',
-    bearer: process.env.LENCO_FEE_BEARER || 'merchant',
+    bearer: process.env.LENCO_FEE_BEARER || 'customer',
     reference
   }
 

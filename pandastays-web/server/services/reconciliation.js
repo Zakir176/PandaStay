@@ -10,6 +10,11 @@ const recentSuccessCap = () => Math.max(1, Number(process.env.RECONCILE_RECENT_C
  * Reconcile pending payments and check for reversals against Lenco API
  */
 export async function reconcilePayments() {
+  if (process.env.PAYMENTS_ENABLED === 'false') {
+    console.log('[Reconciliation] PAYMENTS_ENABLED=false, skipping remote status queries.')
+    return { reconciled: 0, skipped: 'payments_disabled' }
+  }
+
   if (LENCO_MOCK) {
     console.log('[Reconciliation] Running in mock mode, skipping remote status queries.')
     return { reconciled: 0, skipped: 'mock_mode' }

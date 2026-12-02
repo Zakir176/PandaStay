@@ -10,6 +10,10 @@ const router = express.Router()
  * Webhook handler for Lenco collection notifications
  */
 router.post('/lenco', async (req, res) => {
+  if (process.env.PAYMENTS_ENABLED === 'false') {
+    return res.status(503).json({ error: 'Payments gateway is currently disabled' })
+  }
+
   if (!verifyLencoSignature(req)) {
     console.warn('Rejected Lenco webhook: invalid or missing signature')
     return res.status(401).json({ error: 'Invalid signature' })

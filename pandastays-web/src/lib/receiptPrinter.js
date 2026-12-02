@@ -20,6 +20,21 @@ export function generateDigitalHash(record) {
 }
 
 /**
+ * Safely escape HTML characters to prevent XSS injection in receipt templates
+ * @param {string|number} str
+ * @returns {string}
+ */
+export function escapeHtml(str) {
+  if (str === null || str === undefined) return ''
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
+}
+
+/**
  * Generates standalone, executive-finish HTML receipt document
  * @param {Object} record Receipt / Payment / Tenancy record
  * @param {Object} options Configuration options
@@ -29,9 +44,9 @@ export async function generateReceiptHtml(record = {}, options = {}) {
   const origin = typeof window !== 'undefined' ? window.location.origin : 'https://pandastays.zm'
   const recordId = record.receipt_number || record.reference || record.id || `REC-${Date.now().toString().slice(-6)}`
   const recordType = options.type || record.type || 'RECEIPT' // RECEIPT, INVOICE, LEASE
-  const propertyName = options.propertyName || record.property_name || 'Mukuba House'
-  const tenantName = record.tenant_name || record.tenant?.name || 'John Phiri'
-  const bedLabel = record.bed_label || record.bed?.label || 'Bed 101-A (Window)'
+  const propertyName = options.propertyName || record.property_name || 'Boarding House'
+  const tenantName = record.tenant_name || record.tenant?.name || 'Resident'
+  const bedLabel = record.bed_label || record.bed?.label || 'Bed Space'
   const rawAmount = Number(record.amount || 2500)
   const formattedAmount = rawAmount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
   const paymentMethod = record.method_label || record.payment_method_label || 'MTN Mobile Money'
@@ -71,12 +86,26 @@ export async function generateReceiptHtml(record = {}, options = {}) {
     ? 'Official Tenancy Invoice' 
     : (recordType === 'LEASE' ? 'Official Tenancy Lease Allocation' : 'Official Rent Payment Receipt')
 
+  // Sanitize all dynamic inputs before template interpolation
+  const safeRecordId = escapeHtml(recordId)
+  const safeDocumentTitle = escapeHtml(documentTitle)
+  const safePropertyName = escapeHtml(propertyName)
+  const safeTenantName = escapeHtml(tenantName)
+  const safeBedLabel = escapeHtml(bedLabel)
+  const safePaymentMethod = escapeHtml(paymentMethod)
+  const safeGatewayRef = escapeHtml(gatewayRef)
+  const safeIssueDate = escapeHtml(issueDate)
+  const safeStatus = escapeHtml(status)
+  const safeVerificationCode = escapeHtml(verificationCode)
+  const safeVerifyUrl = escapeHtml(verifyUrl)
+  const safeOrigin = escapeHtml(origin)
+
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>${documentTitle} — ${recordId}</title>
+  <title>${safeDocumentTitle} — ${safeRecordId}</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600;700&display=swap" rel="stylesheet">
@@ -572,17 +601,17 @@ export async function generateReceiptHtml(record = {}, options = {}) {
         </div>
         <div class="status-pill" style="background: ${statusBg}; border-color: ${statusBorder}; color: ${statusColor};">
           <span class="status-dot" style="background: ${dotColor}; box-shadow: 0 0 6px ${dotColor};"></span>
-          <span>${status}</span>
+          <span>${safeStatus}</span>
         </div>
       </div>
-      <h1 class="record-title">${documentTitle}</h1>
-      <p class="record-subtitle">${propertyName} &bull; Lusaka, Zambia</p>
+      <h1 class="record-title">${safeDocumentTitle}</h1>
+      <p class="record-subtitle">${safePropertyName} &bull; Lusaka, Zambia</p>
     </div>
 
     <!-- Reference Code Strip -->
     <div class="reference-strip font-mono">
-      <span class="reference-id">#${recordId}</span>
-      <span class="reference-time">Issued: ${issueDate}</span>
+      <span class="reference-id">#${safeRecordId}</span>
+      <span class="reference-time">Issued: ${safeIssueDate}</span>
     </div>
 
     <!-- Body -->
@@ -591,8 +620,8 @@ export async function generateReceiptHtml(record = {}, options = {}) {
       <div class="highlight-card">
         <div class="highlight-left">
           <span class="data-label">Allocated Accommodation</span>
-          <div class="data-value" style="font-size: 15px;">${bedLabel}</div>
-          <div style="font-size: 12.5px; color: #6b7280; margin-top: 2px;">${propertyName}</div>
+          <div class="data-value" style="font-size: 15px;">${safeBedLabel}</div>
+          <div style="font-size: 12.5px; color: #6b7280; margin-top: 2px;">${safePropertyName}</div>
         </div>
         <div class="highlight-divider"></div>
         <div class="highlight-right">
@@ -607,15 +636,15 @@ export async function generateReceiptHtml(record = {}, options = {}) {
       <div class="data-grid">
         <div class="data-card">
           <div class="data-label">Resident Tenant</div>
-          <div class="data-value">${tenantName}</div>
+          <div class="data-value">${safeTenantName}</div>
         </div>
         <div class="data-card">
           <div class="data-label">Payment Channel</div>
-          <div class="data-value">${paymentMethod}</div>
+          <div class="data-value">${safePaymentMethod}</div>
         </div>
         <div class="data-card">
           <div class="data-label">Gateway Reference</div>
-          <div class="data-value font-mono" style="font-size: 12.5px;">${gatewayRef}</div>
+          <div class="data-value font-mono" style="font-size: 12.5px;">${safeGatewayRef}</div>
         </div>
         <div class="data-card">
           <div class="data-label">Verification Status</div>
@@ -644,16 +673,16 @@ export async function generateReceiptHtml(record = {}, options = {}) {
           <p class="verify-instructions">
             Scan with any smartphone camera to verify this accommodation payment directly against the PandaStays registry.
           </p>
-          <a href="${verifyUrl}" target="_blank" class="verify-link font-mono">${verifyUrl}</a>
+          <a href="${safeVerifyUrl}" target="_blank" class="verify-link font-mono">${safeVerifyUrl}</a>
           <div>
-            <span class="hash-badge font-mono">${verificationCode}</span>
+            <span class="hash-badge font-mono">${safeVerificationCode}</span>
           </div>
         </div>
       </div>
 
       <!-- Official Footer -->
       <div class="receipt-footer">
-        <p>Official accommodation receipt issued by <a href="${origin}" class="footer-url">PandaStays Housing Management</a>.</p>
+        <p>Official accommodation receipt issued by <a href="${safeOrigin}" class="footer-url">PandaStays Housing Management</a>.</p>
         <p>&copy; 2026 PandaStays Technologies Ltd.</p>
       </div>
     </div>

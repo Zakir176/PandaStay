@@ -66,11 +66,19 @@ const handleSubmit = async () => {
     if (res.success) {
       // Determine destination strictly by verified profile role, falling back to selected tab
       const targetRole = currentRole.value || res.user?.user_metadata?.role || activeRole.value
-      successMessage.value = `Welcome back! Redirecting to ${targetRole === 'tenant' ? 'Tenant Portal' : 'Landlord Dashboard'}...`
+      const destinationLabel =
+        targetRole === 'superadmin'
+          ? 'Superadmin Command Center'
+          : targetRole === 'tenant'
+            ? 'Tenant Portal'
+            : 'Landlord Dashboard'
+      successMessage.value = `Welcome back! Redirecting to ${destinationLabel}...`
       setTimeout(() => {
         emit('authSuccess', res.user)
         handleClose()
-        if (targetRole === 'tenant') {
+        if (targetRole === 'superadmin') {
+          router.push('/admin')
+        } else if (targetRole === 'tenant') {
           router.push('/tenant/portal')
         } else {
           router.push('/app')
@@ -211,7 +219,7 @@ const handleSubmit = async () => {
               v-model="form.name"
               type="text" 
               required
-              :placeholder="activeRole === 'landlord' ? 'e.g. Mwamba Kaunda' : 'e.g. John Phiri'"
+              :placeholder="activeRole === 'landlord' ? 'e.g. Chanda Mulenga' : 'e.g. Mutale Banda'"
               class="w-full px-3 py-2 border border-outline rounded-sm bg-surface-container-low text-on-surface focus:border-primary focus:outline-none"
             />
           </div>

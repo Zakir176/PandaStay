@@ -2,6 +2,7 @@
 import { ref, computed } from 'vue'
 import { useStore } from '../lib/store'
 import LogMaintenanceModal from '../components/LogMaintenanceModal.vue'
+import BentoSkeleton from '../components/BentoSkeleton.vue'
 
 const { state, reorderReport, updateReportStatus } = useStore()
 
@@ -49,12 +50,13 @@ const onDrop = (targetIndex) => {
 </script>
 
 <template>
-  <div class="space-y-6">
+  <BentoSkeleton v-if="state.isLoading" variant="list" :rows="4" />
+  <div v-else class="space-y-6">
     <!-- Header -->
     <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-2">
       <div>
         <div class="flex items-center gap-2 text-xs text-on-surface-variant mb-1 font-medium">
-          <span>{{ state.currentProperty.name }}</span>
+          <span>{{ state.currentProperty?.name || 'Your Property' }}</span>
           <span>&bull;</span>
           <span class="text-primary font-semibold">Maintenance Dispatch</span>
         </div>
@@ -131,6 +133,20 @@ const onDrop = (targetIndex) => {
 
     <!-- Priority Ranked Tickets List (Bento Task Cards) -->
     <div class="space-y-3">
+      <!-- Empty State Card (Bento Diagonal Hatch Pattern) -->
+      <div 
+        v-if="filteredReports.length === 0" 
+        class="card-bento p-10 bg-hatch-diagonal flex flex-col items-center justify-center text-center space-y-3 animate-bento-in"
+      >
+        <div class="w-12 h-12 rounded-2xl bg-primary-container text-primary flex items-center justify-center shadow-2xs">
+          <span class="material-symbols-outlined text-2xl">task_alt</span>
+        </div>
+        <h4 class="font-bold text-sm text-on-surface">No {{ activeCategory !== 'All' ? activeCategory : '' }} tickets</h4>
+        <p class="text-xs text-on-surface-variant max-w-sm">
+          All repairs in this category have been addressed. New student maintenance submissions will appear here automatically.
+        </p>
+      </div>
+
       <div 
         v-for="(report, index) in filteredReports" 
         :key="report.id"

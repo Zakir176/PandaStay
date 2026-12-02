@@ -1,6 +1,7 @@
 <script setup>
 import { ref, computed } from 'vue'
 import { useStore } from '../lib/store'
+import BentoSkeleton from '../components/BentoSkeleton.vue'
 
 const { state } = useStore()
 
@@ -27,7 +28,8 @@ const refundDeposit = (tenant) => {
 </script>
 
 <template>
-  <div class="space-y-6">
+  <BentoSkeleton v-if="state.isLoading" variant="table" :rows="5" />
+  <div v-else class="space-y-6">
     <!-- Live Toast -->
     <transition enter-active-class="transition duration-200 ease-out" enter-from-class="opacity-0 -translate-y-2" enter-to-class="opacity-100 translate-y-0" leave-active-class="transition duration-150 ease-in" leave-from-class="opacity-100 translate-y-0" leave-to-class="opacity-0 -translate-y-2">
       <div 
@@ -43,7 +45,7 @@ const refundDeposit = (tenant) => {
     <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-outline-variant pb-4">
       <div>
         <div class="flex items-center gap-2 text-xs text-on-surface-variant mb-1 font-medium">
-          <span>{{ state.currentProperty.name }}</span>
+          <span>{{ state.currentProperty?.name || 'Your Property' }}</span>
           <span>&bull;</span>
           <span class="text-primary font-semibold">Security Escrow</span>
         </div>
@@ -60,37 +62,58 @@ const refundDeposit = (tenant) => {
       </div>
     </div>
 
-    <!-- Summary Metrics (Tight 4px radius, 3px solid accent bars) -->
+    <!-- Summary Metrics (Bento 3-Column Row with Inverted Hero) -->
     <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
-      <div class="card-tight p-4 bg-surface-container-lowest card-accent-paid">
-        <p class="text-xs text-on-surface-variant font-medium">Total Escrow Funds Held</p>
-        <p class="text-2xl font-bold font-data-mono text-primary mt-1">
-          ZMW {{ totalDeposits.toLocaleString() }}
+      <div class="card-bento-hero p-5 flex flex-col justify-between group animate-bento-in animate-delay-1">
+        <div>
+          <div class="flex items-center justify-between text-white/80">
+            <span class="text-xs font-bold uppercase tracking-wider text-white/70">Total Escrow Funds Held</span>
+            <span class="badge-pill bg-white/10 text-white border border-white/15 text-xs font-semibold">Protected</span>
+          </div>
+          <p class="text-2xl font-bold font-data-mono text-white mt-2 tracking-tight">
+            ZMW {{ totalDeposits.toLocaleString() }}
+          </p>
+        </div>
+        <p class="text-[11px] text-white/70 mt-3 pt-2 border-t border-white/15">
+          Protected in landlord escrow wallet
         </p>
-        <p class="text-[11px] text-on-surface-variant mt-1">Protected in landlord escrow wallet</p>
       </div>
 
-      <div class="card-tight p-4 bg-surface-container-lowest card-accent-partial">
-        <p class="text-xs text-on-surface-variant font-medium">Active Tenancy Deposits</p>
-        <p class="text-2xl font-bold font-data-mono text-tertiary mt-1">
-          {{ state.tenants.length }} Units
+      <div class="card-bento p-5 bg-surface flex flex-col justify-between border-t-3 border-t-tertiary animate-bento-in animate-delay-2">
+        <div>
+          <div class="flex items-center justify-between text-on-surface-variant">
+            <span class="text-xs font-bold uppercase tracking-wider text-on-surface-muted">Active Tenancy Deposits</span>
+            <span class="badge-pill bg-tertiary-container text-tertiary text-xs font-semibold">1:1 Ratio</span>
+          </div>
+          <p class="text-2xl font-bold font-data-mono text-tertiary mt-2">
+            {{ state.tenants.length }} Units
+          </p>
+        </div>
+        <p class="text-[11px] text-on-surface-variant mt-3 pt-2 border-t border-border-card">
+          1 deposit per allocated bed-space
         </p>
-        <p class="text-[11px] text-on-surface-variant mt-1">1 deposit per allocated bed-space</p>
       </div>
 
-      <div class="card-tight p-4 bg-surface-container-lowest card-accent-neutral">
-        <p class="text-xs text-on-surface-variant font-medium">Inspection Status</p>
-        <p class="text-2xl font-bold font-data-mono text-on-surface mt-1">100% In Good Standing</p>
-        <p class="text-[11px] text-on-surface-variant mt-1">No outstanding damages recorded</p>
+      <div class="card-bento p-5 bg-surface flex flex-col justify-between border-t-3 border-t-primary animate-bento-in animate-delay-3">
+        <div>
+          <div class="flex items-center justify-between text-on-surface-variant">
+            <span class="text-xs font-bold uppercase tracking-wider text-on-surface-muted">Inspection Status</span>
+            <span class="badge-pill bg-primary-container text-primary text-xs font-semibold">Clear</span>
+          </div>
+          <p class="text-2xl font-bold font-data-mono text-on-surface mt-2">100% In Good Standing</p>
+        </div>
+        <p class="text-[11px] text-on-surface-variant mt-3 pt-2 border-t border-border-card">
+          No outstanding damages recorded
+        </p>
       </div>
     </div>
 
-    <!-- Escrow Ledger Table -->
-    <div class="receipt-paper rounded-sm p-5 border border-outline-variant space-y-4">
+    <!-- Escrow Ledger Table in Bento Container -->
+    <div class="card-bento p-5.5 bg-surface space-y-4">
       <div class="flex items-center justify-between border-b border-outline-variant pb-3">
         <div>
           <h3 class="font-bold text-sm text-on-surface font-data-mono uppercase">
-            Mukuba House — Security Deposit Escrow Register
+            {{ state.currentProperty?.name || 'Property' }} — Security Deposit Escrow Register
           </h3>
           <p class="text-xs text-on-surface-variant">Each student pays 50% term rate deposit on move-in</p>
         </div>

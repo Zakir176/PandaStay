@@ -3,6 +3,7 @@ import { ref, computed } from 'vue'
 import { useRouter } from 'vue-router'
 import { useStore } from '../lib/store'
 import RecordPaymentModal from '../components/RecordPaymentModal.vue'
+import BentoSkeleton from '../components/BentoSkeleton.vue'
 
 const router = useRouter()
 const { state, triggerWhatsAppReminder } = useStore()
@@ -22,9 +23,9 @@ const filteredTenants = computed(() => {
   )
 })
 
-const sendReminder = (tenant) => {
-  triggerWhatsAppReminder(tenant)
-  toastMessage.value = `WhatsApp reminder dispatched to ${tenant.name}`
+const sendReminder = async (tenant) => {
+  await triggerWhatsAppReminder(tenant)
+  toastMessage.value = `WhatsApp reminder opened & logged for ${tenant.name}`
   setTimeout(() => {
     toastMessage.value = ''
   }, 3500)
@@ -36,7 +37,8 @@ const goToProfile = (tenantId) => {
 </script>
 
 <template>
-  <div class="space-y-6">
+  <BentoSkeleton v-if="state.isLoading" variant="table" :rows="5" />
+  <div v-else class="space-y-6">
     <!-- Live Toast -->
     <transition enter-active-class="transition duration-200 ease-out" enter-from-class="opacity-0 -translate-y-2" enter-to-class="opacity-100 translate-y-0" leave-active-class="transition duration-150 ease-in" leave-from-class="opacity-100 translate-y-0" leave-to-class="opacity-0 -translate-y-2">
       <div 
@@ -57,7 +59,7 @@ const goToProfile = (tenantId) => {
     <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-outline-variant/60 pb-4">
       <div>
         <div class="flex items-center gap-2 text-xs text-on-surface-variant mb-1 font-medium">
-          <span>{{ state.currentProperty.name }}</span>
+          <span>{{ state.currentProperty?.name || 'Your Property' }}</span>
           <span>&bull;</span>
           <span class="text-primary font-semibold">Active Tenants</span>
         </div>

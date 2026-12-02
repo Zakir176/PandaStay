@@ -1,7 +1,9 @@
 <script setup>
-import { ref } from 'vue'
+import { ref, watch } from 'vue'
 import { useStore } from '../lib/store'
+import { supabase } from '../lib/supabaseClient'
 import { currentAccent, customColor, applyTheme, ACCENT_THEMES } from '../lib/theme'
+import BentoSkeleton from '../components/BentoSkeleton.vue'
 
 const { state } = useStore()
 
@@ -41,19 +43,39 @@ const handleApplyCustomColor = () => {
 }
 
 const settingsForm = ref({
-  landlordName: state.currentLandlord.name,
-  email: state.currentLandlord.email,
-  phone: state.currentLandlord.phone,
-  whatsappDaysBefore: state.currentLandlord.whatsapp_reminder_days_before || 3,
+  landlordName: state.currentLandlord?.name || '',
+  email: state.currentLandlord?.email || '',
+  phone: state.currentLandlord?.phone || '',
+  whatsappDaysBefore: state.currentLandlord?.whatsapp_reminder_days_before || 3,
   enableOverdueEscalation: true,
   smsFallback: false
 })
 
-const saveSettings = () => {
-  state.currentLandlord.name = settingsForm.value.landlordName
-  state.currentLandlord.email = settingsForm.value.email
-  state.currentLandlord.phone = settingsForm.value.phone
-  state.currentLandlord.whatsapp_reminder_days_before = Number(settingsForm.value.whatsappDaysBefore)
+watch(() => state.currentLandlord, (landlord) => {
+  if (!landlord) return
+  settingsForm.value.landlordName = landlord.name || ''
+  settingsForm.value.email = landlord.email || ''
+  settingsForm.value.phone = landlord.phone || ''
+  settingsForm.value.whatsappDaysBefore = landlord.whatsapp_reminder_days_before || 3
+})
+
+const saveSettings = async () => {
+  if (state.currentLandlord) {
+    state.currentLandlord.name = settingsForm.value.landlordName
+    state.currentLandlord.phone = settingsForm.value.phone
+    state.currentLandlord.whatsapp_reminder_days_before = Number(settingsForm.value.whatsappDaysBefore)
+
+    if (state.currentLandlord.id) {
+      await supabase
+        .from('landlords')
+        .update({
+          name: settingsForm.value.landlordName,
+          phone: settingsForm.value.phone,
+          whatsapp_reminder_days_before: Number(settingsForm.value.whatsappDaysBefore)
+        })
+        .eq('id', state.currentLandlord.id)
+    }
+  }
 
   toastMessage.value = 'Settings and WhatsApp reminder rules updated successfully!'
   setTimeout(() => {
@@ -63,7 +85,8 @@ const saveSettings = () => {
 </script>
 
 <template>
-  <div class="space-y-6 max-w-3xl">
+  <BentoSkeleton v-if="state.isLoading" variant="card" />
+  <div v-else class="space-y-6 max-w-3xl">
     <!-- Save Toast Notification -->
     <transition enter-active-class="transition duration-200 ease-out" enter-from-class="opacity-0 -translate-y-2" enter-to-class="opacity-100 translate-y-0" leave-active-class="transition duration-150 ease-in" leave-from-class="opacity-100 translate-y-0" leave-to-class="opacity-0 -translate-y-2">
       <div 
@@ -78,7 +101,7 @@ const saveSettings = () => {
     <!-- Header -->
     <div class="pb-2">
       <div class="flex items-center gap-2 text-xs text-on-surface-variant mb-1 font-medium">
-        <span>{{ state.currentProperty.name }}</span>
+        <span>{{ state.currentProperty?.name || 'Your Property' }}</span>
         <span>&bull;</span>
         <span class="text-primary font-semibold">Account & Gateway Configuration</span>
       </div>

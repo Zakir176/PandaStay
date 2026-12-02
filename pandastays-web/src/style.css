@@ -283,6 +283,13 @@ body {
 
 .material-symbols-outlined {
   font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 24;
+  display: inline-block;
+  width: 1em;
+  height: 1em;
+  line-height: 1;
+  overflow: hidden;
+  white-space: nowrap;
+  vertical-align: middle;
 }
 
 /* -------------------------------------------------------------------------- */
@@ -327,4 +334,92 @@ body {
 /* Gauge smooth sweep */
 .gauge-progress-arc {
   transition: stroke-dashoffset 1.4s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* -------------------------------------------------------------------------- */
+/* SKELETON SHIMMER & ROUTE LOADING ANIMATIONS                                */
+/* -------------------------------------------------------------------------- */
+
+@keyframes skeletonShimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+.skeleton-shimmer {
+  background: linear-gradient(
+    90deg,
+    var(--color-surface-dim, #EDF1ED) 25%,
+    var(--color-surface-container-low, #F8FAF8) 50%,
+    var(--color-surface-dim, #EDF1ED) 75%
+  );
+  background-size: 200% 100%;
+  animation: skeletonShimmer 1.45s ease-in-out infinite;
+}
+
+.skeleton-shimmer-dark {
+  background: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0.08) 25%,
+    rgba(255, 255, 255, 0.18) 50%,
+    rgba(255, 255, 255, 0.08) 75%
+  );
+  background-size: 200% 100%;
+  animation: skeletonShimmer 1.45s ease-in-out infinite;
+}
+
+@keyframes routeBarSlide {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(250%);
+  }
+}
+
+.route-progress-bar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 3px;
+  z-index: 100;
+  overflow: hidden;
+  background-color: rgba(20, 77, 47, 0.14);
+  pointer-events: none;
+}
+
+.route-progress-bar::after {
+  content: '';
+  display: block;
+  width: 45%;
+  height: 100%;
+  border-radius: 9999px;
+  background: linear-gradient(90deg, transparent, var(--color-primary-accent, #34A864), var(--color-primary, #144D2F));
+  animation: routeBarSlide 1s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+@keyframes brandProgressFill {
+  0% {
+    width: 0%;
+  }
+  100% {
+    width: 100%;
+  }
+}
+
+.brand-loader-bar {
+  animation: brandProgressFill 0.55s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skeleton-shimmer,
+  .skeleton-shimmer-dark,
+  .route-progress-bar::after,
+  .animate-bento-in {
+    animation: none !important;
+  }
 }
