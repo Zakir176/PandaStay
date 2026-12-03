@@ -21,8 +21,20 @@
 
 ## 🖼️ Platform Screenshots
 
-> Live application screenshots are stored in [`Docs/screenshots/`](Docs/screenshots/README.md).  
-> *(Planned showcase gallery: Public Landing & Bento Preview · Landlord Command Dashboard · Architectural Bed-Grid Floorplan · Financial Ledger & Monthly FIFO Billing · Superadmin Founder Console.)*
+### Public Landing Page & Live Bento Preview
+![PandaStays Landing Page](Docs/screenshots/landing-page.png)
+
+### Landlord Operations Portal (`/app`)
+
+| Landlord Command Dashboard | Rooms & Architectural Bed-Grid Floorplan |
+| :---: | :---: |
+| ![Landlord Dashboard](Docs/screenshots/landlord-dashboard.png) | ![Rooms and Bed-Space Floorplan](Docs/screenshots/rooms-bedgrid.png) |
+| *Inverted hero revenue KPI, occupancy gauge, live Bed-Grid & Overdue Chaser* | *Room-by-room bed-space layout with occupied, reserved & overdue statuses* |
+
+| Monthly FIFO Rent Charges & Financial Ledger | Active Tenant Directory & WhatsApp Nudges |
+| :---: | :---: |
+| ![Financial Ledger and Monthly FIFO Billing](Docs/screenshots/financial-ledger.png) | ![Tenant Directory](Docs/screenshots/tenant-directory.png) |
+| *FIFO-allocated monthly charges, one-tap WhatsApp reminders & QR receipts* | *Allocated student dossiers, NRC IDs, emergency contacts & payment triggers* |
 
 ---
 
