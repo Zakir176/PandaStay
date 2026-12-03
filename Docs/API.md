@@ -1,208 +1,178 @@
 # PandaStays API & Webhook Specification
 
-**API Version:** 1.0.0  
-**Base Server URL:** `http://localhost:3001` (Development) / `https://api.pandastays.zm` (Production)  
+**API Version:** 2.0.0  
+**Base Server URL:** `http://localhost:3001` (Development) / `https://<backend-host>` (Production)  
+**Runtime:** Node.js `>=22.0.0` + Express 5  
 **Protocol:** HTTPS / TLS 1.3  
-**Content-Type:** `application/json`  
+**Content-Type:** `application/json`
 
 ---
 
-## 1. Authentication & Security Headers
+## 1. Authentication, Hold Enforcement & Rate Limiting
 
-The PandaStays backend API gateway enforces role-based access control and cryptographic payload verification.
+All privileged payment, webhook, and platform administration endpoints live on the Express API Gateway (`pandastays-web/server/`).
 
-### 1.1 Bearer Token Authentication
-Client requests originating from authenticated landlords or tenants must include the Supabase session JWT in the standard authorization header:
+### 1.1 Bearer Token Middleware (`server/middleware/auth.js`)
+Authenticated requests must supply a valid Supabase Auth JWT:
 
 ```http
 Authorization: Bearer <supabase_jwt_access_token>
 ```
 
-The server middleware (`server/middleware/auth.js`) verifies the JWT against Supabase Auth:
-- `requireAuth`: Verifies token validity; attaches `req.user` to the request.
-- `requireLandlord`: Verifies token and asserts user exists in `landlords` table. Fails closed with HTTP `403 Forbidden` if unauthorized.
+| Middleware | Enforcement | Failure Status |
+| :--- | :--- | :--- |
+| `requireUser` | Verifies Supabase JWT via `supabaseAuthClient.auth.getUser(token)`. Attaches `req.userId` and `req.userEmail`. | `401 Unauthorized` |
+| `requireLandlord` | Calls `requireUser`, verifies caller exists in `public.landlords`, and checks `account_status`. Rejects held/suspended landlords with `code: "ACCOUNT_ON_HOLD"`. | `403 Forbidden` |
+| `requireSuperAdmin` | Calls `requireUser` and verifies caller exists in `public.platform_admins` (never trusted from editable `user_metadata`). | `403 Forbidden` |
 
-### 1.2 Rate Limiting & Protection
-- General API endpoints: Limited to 100 requests per 15-minute window per IP.
-- MoMo Push endpoints: Limited to 10 requests per minute per IP to prevent telecom network abuse.
-- Security Headers: Configured via `helmet` (HSTS, Content-Security-Policy, X-Frame-Options).
+### 1.2 Startup Fail-Closed Guard & `PAYMENTS_ENABLED` Mode
+- Outside `NODE_ENV=development`, the server **refuses to start** (`exit 1`) if `SUPABASE_SERVICE_ROLE_KEY` is missing.
+- When `PAYMENTS_ENABLED` is `true` (default), `LENCO_SECRET_KEY` is also required at startup.
+- Setting `PAYMENTS_ENABLED=false` enables **Review / Pre-Activation Mode** (for gateway compliance review before live API keys are issued): the server boots cleanly, manual ledger recording remains active, while `/api/payments/momo`, `/api/webhooks/lenco`, and background reconciliation safely return `503` / pause.
+
+### 1.3 Rate Limiting & Security Headers
+- **Security Headers:** `helmet()` + explicit `ALLOWED_ORIGINS` CORS whitelist + `trust proxy = 1`.
+- **Global `/api` Limiter:** 100 requests / 15 minutes per IP.
+- **MoMo Checkout (`/api/payments/momo`):** 5 requests / minute per IP (plus a 5-minute duplicate-pending STK push guard per tenancy).
+- **Public Receipt Verification (`/api/receipts/verify`):** 30 requests / minute per IP.
 
 ---
 
-## 2. Mobile Money Payment Endpoints (`/api/momo`)
+## 2. Health & Capability Endpoints
 
-### 2.1 Trigger Mobile Money STK Push
-Initiates a prompt on the student's mobile device requesting their Mobile Money PIN.
+### 2.1 `GET /health`
+Public health probe for hosting platforms (Railway, Render, uptime monitors).
 
-- **Endpoint:** `POST /api/momo/push`
-- **Authentication:** Required (`requireAuth`)
-- **Rate Limit:** 10 requests / min
+```json
+{
+  "status": "healthy",
+  "paymentsEnabled": true,
+  "timestamp": "2026-12-03T18:00:00.000Z",
+  "service": "PandaStays API Gateway"
+}
+```
+
+### 2.2 `GET /api/payments/status`
+Public capability endpoint used by the Vue frontend (`src/lib/paymentsStatus.js`) to display honest Mobile Money status and fee-bearer configuration.
+
+```json
+{
+  "paymentsEnabled": true,
+  "provider": "lenco",
+  "feeBearer": "customer",
+  "message": "Mobile Money collections active"
+}
+```
+
+---
+
+## 3. Payment Endpoints (`/api/payments`)
+
+### 3.1 `POST /api/payments/momo`
+Initiates a Mobile Money STK/USSD Push via Lenco API v2 (`POST /collections/mobile-money`) with `country: "zm"` and `bearer: process.env.LENCO_FEE_BEARER || "customer"` (tenant pays collection fee; exact rent amount is credited to the ledger).
+
+- **Auth:** `requireUser` (caller must be the active tenant of `tenancy_id` OR the owning landlord)
+- **Rate Limit:** 5 requests / minute per IP
+- **When `PAYMENTS_ENABLED=false`:** Returns `503` `{ "success": false, "code": "PAYMENTS_DISABLED", "error": "..." }`
 
 #### Request Body
 ```json
 {
-  "tenancyId": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+  "tenancy_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+  "phone_number": "0971122334",
   "amount": 2500,
-  "phone": "0971122334",
-  "operator": "mtn",
-  "country": "zm"
+  "operator": "mtn"
 }
 ```
 
-| Field | Type | Required | Description |
+| Field | Type | Required | Rules |
 | :--- | :--- | :--- | :--- |
-| `tenancyId` | `string` (UUID) | Yes | Valid active tenancy ID. |
-| `amount` | `number` | Yes | Positive integer in ZMW (Kwacha). |
-| `phone` | `string` | Yes | 10-digit Zambian mobile number (`097...` or `096...` or `095...`). |
-| `operator` | `string` | Yes | One of: `mtn`, `airtel`, `zamtel`. |
-| `country` | `string` | No | Default: `zm`. |
+| `tenancy_id` | UUID | Yes | Must be an active tenancy owned by or assigned to the caller. |
+| `phone_number` | string | Yes | Valid Zambian mobile number (`095/096/097/75/76/77`), normalized to `260XXXXXXXXX`. |
+| `amount` | number | Yes | Must be `> 0` and `<= tenancy.rent_amount`. |
+| `operator` | string | Yes | `mtn`, `airtel`, or `zamtel`. |
 
-#### Successful Response (`200 OK`)
+#### Response (`200 OK`)
 ```json
 {
   "success": true,
-  "reference": "LNC-MTN-20261021-00123",
-  "paymentId": "4bf83f64-8817-4562-b3fc-1c963f66afa8",
-  "receiptNumber": "REC-2026-007",
-  "verificationToken": "d4e5f6a7-b8c9-40d1-e2f3-a4b5c6d7e8f9",
-  "status": "pending",
-  "message": "Mobile Money STK push prompt dispatched to 0971122334. Please enter your PIN on your mobile phone."
-}
-```
-
-#### Error Responses
-- `400 Bad Request`: Missing mandatory parameters or invalid phone format.
-- `401 Unauthorized`: Missing or invalid Bearer token.
-- `502 Bad Gateway`: Lenco API error or telecom network rejection.
-
----
-
-### 2.2 Query Collection Status
-Retrieves real-time status of an ongoing collection directly from the Lenco gateway.
-
-- **Endpoint:** `GET /api/momo/status/:reference`
-- **Authentication:** Required (`requireAuth`)
-
-#### Path Parameters
-| Parameter | Type | Description |
-| :--- | :--- | :--- |
-| `reference` | `string` | The gateway reference code (e.g., `LNC-MTN-20261021-00123`). |
-
-#### Successful Response (`200 OK`)
-```json
-{
-  "success": true,
-  "reference": "LNC-MTN-20261021-00123",
-  "status": "success",
-  "amount": 2500,
-  "settledAt": "2026-10-21T07:42:10.000Z"
+  "reference": "PS-a1b2c3d4e5f6g7h8",
+  "payment_id": "4bf83f64-8817-4562-b3fc-1c963f66afa8",
+  "receipt_number": "REC-2026-000042",
+  "status": "pending"
 }
 ```
 
 ---
 
-## 3. Webhook Ingestion (`/api/webhooks`)
+### 3.2 `POST /api/payments/record`
+Allows an **active (non-held)** landlord to record a verified manual payment (Cash, Bank Transfer, or externally settled Mobile Money) into the audited ledger via service role.
 
-### 3.1 Lenco Webhook Listener
-Receives asynchronous payment settlement notifications from Lenco.
-
-- **Endpoint:** `POST /api/webhooks/lenco`
-- **Authentication:** Cryptographic Header Signature (`x-lenco-signature`)
-
-#### Webhook Security & Verification Algorithm
-Each incoming payload must be verified using HMAC-SHA512 against the raw request body buffer:
-
-$$\text{Signature} = \text{HMAC-SHA512}(\text{rawBody}, \text{LENCO\_SECRET\_KEY})$$
-
-The server verifies the signature in constant-time using `crypto.timingSafeEqual` to prevent timing attacks.
-
-#### Payload Schema (`collection.successful`)
-```json
-{
-  "event": "collection.successful",
-  "data": {
-    "reference": "LNC-MTN-20261021-00123",
-    "amount": 2500.00,
-    "currency": "ZMW",
-    "fee": 37.50,
-    "status": "successful",
-    "operator": "mtn",
-    "mobileNumber": "0971122334",
-    "completedAt": "2026-10-21T07:45:00Z",
-    "subaccountId": "sub_landlord_9981"
-  }
-}
-```
-
-#### Server Processing Workflow
-1. Verify `x-lenco-signature`. If invalid, return `401 Unauthorized`.
-2. Check database for existing payment with matching `gateway_reference`.
-3. Query Lenco `GET /collections/status/:reference` to prevent spoofing.
-4. Update payment status to `success` and set `paid_at = completedAt`.
-5. Update child `bed_spaces` status to `occupied` and `paymentStatus = 'paid'`.
-6. Return `200 OK` with `{"received": true}` within 1500ms to prevent gateway retries.
+- **Auth:** `requireLandlord` (blocks held/suspended landlords with `403 ACCOUNT_ON_HOLD`)
+- **Allowed `method` values:** `momo_mtn`, `momo_airtel`, `momo_zamtel`, `card`, `bank_transfer`, `cash`
+- **Reference Safety:** Client-provided references are sanitized and forcibly prefixed with `MANUAL-` (`buildManualReference`) so manual entries can never impersonate or collide with Lenco gateway references.
 
 ---
 
-## 4. Digital Receipt Verification (`/api/receipts`)
+## 4. Lenco Webhook Ingestion (`/api/webhooks`)
 
-### 4.1 Public Verification by Token
-Validates the authenticity of an issued digital receipt. Designed for zero-auth public consumption via QR codes.
+### 4.1 `POST /api/webhooks/lenco`
+Receives asynchronous collection notifications from Lenco.
 
-- **Endpoint:** `GET /api/receipts/verify/:token`
-- **Authentication:** Public (No token required)
-- **Rate Limit:** 60 requests / min
+- **When `PAYMENTS_ENABLED=false`:** Returns `503`.
+- **Signature Verification (`server/services/lenco.js`):**
+  1. Compute `webhookHashKey = SHA256(LENCO_SECRET_KEY)` (hex).
+  2. Compute `expectedSignature = HMAC-SHA512(rawBody, webhookHashKey)` (hex).
+  3. Compare against `x-lenco-signature` using `crypto.timingSafeEqual`.
+- **Processing Workflow:**
+  1. Reject invalid/missing signature with `401`.
+  2. Ignore unknown references or already-settled payments (`status !== 'pending'`) idempotently with `200`.
+  3. On `collection.successful`: compare webhook amount against `payment.amount`, then re-verify directly against Lenco `GET /collections/status/:reference`.
+  4. On **any amount mismatch**: flag payment as `needs_review` and dispatch an operator alert via `ALERT_WEBHOOK_URL` (`server/services/alerts.js`).
+  5. On verified match: mark payment `status = 'success'`.
+- **Background Reconciliation (`server/services/reconciliation.js`):** Polls pending payments older than 10 minutes (and bounded recent successes) every 30 minutes against Lenco's authoritative status API; skips when `PAYMENTS_ENABLED=false` or `LENCO_MOCK=true`.
 
-#### Successful Response (`200 OK`)
+---
+
+## 5. Public Digital Receipt Verification (`/api/receipts`)
+
+### 5.1 `GET /api/receipts/verify/:token`
+Zero-auth cryptographic verification endpoint backing scannable QR codes (`/verify/:token`).
+
+- **Auth:** Public (Rate limited: 30 req/min per IP)
+- **Privacy Guarantee:** Masks tenant full names strictly to initials (e.g., `Kasongo Mwansa Banda` -> `K. M. B.`) and never returns phone numbers, emails, or NRC numbers.
+
 ```json
 {
   "verified": true,
   "receipt": {
-    "receiptNumber": "REC-2026-006",
+    "receipt_number": "REC-2026-000042",
     "status": "success",
     "amount": 2500,
-    "currency": "ZMW",
-    "paidAt": "2026-10-21 06:48",
-    "tenantName": "Natasha Zimba",
-    "bedLabel": "Bed 101-A (Window)",
-    "propertyName": "Mukuba House",
-    "method": "MTN Mobile Money",
-    "gatewayReference": "MANUAL-320549"
+    "paid_at": "2026-12-03T10:15:00.000Z",
+    "method": "momo_mtn",
+    "payer": "N. Z.",
+    "bed": "Bed 101-A (Window)",
+    "property": "Riverside Student Lodge"
   }
-}
-```
-
-#### Invalid / Unverified Response (`404 Not Found`)
-```json
-{
-  "verified": false,
-  "error": "Digital receipt token could not be verified against the PandaStays registry."
 }
 ```
 
 ---
 
-## 5. Tenant Profile Synchronization (`/api/tenants`)
+## 6. Superadmin Command Center API (`/api/admin`)
 
-### 5.1 Auto-Link Auth Profile
-Links an authenticated student tenant's Supabase UID to their pre-existing landlord-created tenant dossier.
+Every endpoint under `/api/admin/*` is protected by `requireSuperAdmin` (verified against `public.platform_admins`). Every mutation writes an immutable audit row to `public.admin_audit_log`.
 
-- **Endpoint:** `POST /api/tenants/link`
-- **Authentication:** Required (`requireAuth`)
-
-#### Request Body
-```json
-{
-  "email": "natasha.zimba@unza.zm"
-}
-```
-
-#### Successful Response (`200 OK`)
-```json
-{
-  "success": true,
-  "linked": true,
-  "tenantId": "8fa85f64-5717-4562-b3fc-2c963f66afa1",
-  "name": "Natasha Zimba"
-}
-```
+| Method & Path | Purpose |
+| :--- | :--- |
+| `GET /api/admin/me` | Verifies current user is a platform superadmin. |
+| `GET /api/admin/overview` | Returns founder revenue (`collectedThisMonth`, `expectedMrr`, `totalCollectedAllTime`), user breakdown (`landlords`, `tenants`), tracked inventory (`properties`, `rooms`, `bed_spaces`, occupancy %), platform student GMV, gateway mode, `needs_review` count, and landlords needing action. |
+| `GET /api/admin/landlords` | Enriched directory of all landlords with per-landlord property/bed/tenant counts, GMV, subscription plan, monthly fee, paid-until date, `lenco_subaccount_id`, and `account_status`. |
+| `PATCH /api/admin/landlords/:id/status` | Sets `account_status` (`active`, `on_hold`, `suspended`, `pending_approval`) and `hold_reason`. Immediately enforces `/account-held` & API hold blocking. |
+| `PATCH /api/admin/landlords/:id/subscription` | Updates `subscription_plan` (`pilot_free`, `starter`, `growth`, `enterprise`), `monthly_subscription_fee`, `subscription_paid_until`, and verified `lenco_subaccount_id`. |
+| `GET /api/admin/subscriptions/payments` | Lists all landlord-to-PandaStays subscription payment receipts. |
+| `POST /api/admin/subscriptions/payments` | Records a landlord monthly subscription payment (`momo_mtn`, `momo_airtel`, `momo_zamtel`, `bank_transfer`, `cash`, `card`). With `auto_unlock: true` (default), immediately sets `account_status = 'active'` and extends `subscription_paid_until` to the end of the billed month. |
+| `GET /api/admin/reviews` | Cross-platform `needs_review` payment radar across all boarding houses. |
+| `PATCH /api/admin/reviews/:paymentId` | Resolves a flagged payment (`decision: "approve"` -> `success`, `"reject"` -> `failed`) with an audit note. |
+| `GET /api/admin/audit-log` | Returns the latest 100 entries from `public.admin_audit_log`. |
