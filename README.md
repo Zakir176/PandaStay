@@ -2,173 +2,122 @@
 
 <div align="center">
 
-[![Build Status](https://img.shields.io/badge/build-passing-brightgreen?style=flat-square)](file:///d:/code/GitHub/Personal/PandaStay/pandastays-web)
-[![Security Review](https://img.shields.io/badge/security%20audit-Round%204%20Hardened-emerald?style=flat-square)](file:///d:/code/GitHub/Personal/PandaStay/Docs/ARCHITECTURE.md)
-[![Vue 3](https://img.shields.io/badge/frontend-Vue%203%20%2B%20Vite%208-4FC08D?style=flat-square&logo=vuedotjs)](file:///d:/code/GitHub/Personal/PandaStay/pandastays-web)
-[![Tailwind CSS](https://img.shields.io/badge/styling-Tailwind%20v4%20Bento-38B2AC?style=flat-square&logo=tailwind-css)](file:///d:/code/GitHub/Personal/PandaStay/Design.md)
-[![Supabase](https://img.shields.io/badge/database-Supabase%20PostgreSQL-3ECF8E?style=flat-square&logo=supabase)](file:///d:/code/GitHub/Personal/PandaStay/pandastays-web/supabase)
-[![Payment Rails](https://img.shields.io/badge/payments-Lenco%20Mobile%20Money-0A6640?style=flat-square)](file:///d:/code/GitHub/Personal/PandaStay/Docs/API.md)
-[![License](https://img.shields.io/badge/license-Proprietary-blue?style=flat-square)](file:///d:/code/GitHub/Personal/PandaStay/README.md)
+[![Tests](https://img.shields.io/badge/tests-142%20passing-brightgreen?style=flat-square)](pandastays-web/package.json)
+[![Node.js](https://img.shields.io/badge/node-%3E%3D22.0.0-339933?style=flat-square&logo=nodedotjs)](pandastays-web/package.json)
+[![Security Audit](https://img.shields.io/badge/security-Rounds%201--6%20%2B%20Superadmin-0A6640?style=flat-square)](Docs/ARCHITECTURE.md)
+[![Vue 3](https://img.shields.io/badge/frontend-Vue%203%20%2B%20Vite%208-4FC08D?style=flat-square&logo=vuedotjs)](pandastays-web)
+[![Tailwind CSS](https://img.shields.io/badge/styling-Tailwind%20v4%20Bento-38B2AC?style=flat-square&logo=tailwind-css)](Design.md)
+[![Supabase](https://img.shields.io/badge/database-Supabase%20PostgreSQL%20RLS-3ECF8E?style=flat-square&logo=supabase)](pandastays-web/supabase/README.md)
+[![Payments](https://img.shields.io/badge/payments-Lenco%20Mobile%20Money-0A6640?style=flat-square)](Docs/API.md)
 
-**Next-generation PropTech engineered specifically for Zambian student boarding houses, private hostels, and property landlords.**  
-*Automates MTN MoMo, Airtel Money, and Zamtel Kwacha rent collection, visual bed-level occupancy, and tenant management with sub-account settlement.*
+**PropTech SaaS engineered specifically for Zambian student boarding houses and private hostels (UNZA & CBU corridors).**  
+*Tracks individual bed-spaces, FIFO monthly rent billing, MTN/Airtel/Zamtel Mobile Money collections, cryptographic QR receipts, WhatsApp reminders, and founder-level landlord subscription governance.*
 
-[System Overview](#-system-architecture--dual-portal-design) • [Key Features](#-key-features) • [Directory Map](#-repository-structure--directory-map) • [Quick Start](#-quick-start--local-development) • [API & Webhooks](Docs/API.md) • [Architecture Spec](Docs/ARCHITECTURE.md) • [Design System](Design.md)
+[System Architecture](#-tri-portal-system-architecture) • [Platform Tour](#-platform-screenshots) • [Key Features](#-key-features) • [Directory Map](#-repository-structure) • [Quick Start](#-quick-start--local-development) • [API Spec](Docs/API.md) • [Architecture](Docs/ARCHITECTURE.md) • [SRS](Docs/SRS.md)
 
 </div>
 
 ---
 
-## 🏛️ System Architecture & Dual Portal Design
+## 🖼️ Platform Screenshots
 
-PandaStays enforces strict architectural role separation, multi-tenant isolation, and database-level security between **Property Landlords** and **Student Residents**:
+> Live application screenshots are stored in [`Docs/screenshots/`](Docs/screenshots/README.md).  
+> *(Planned showcase gallery: Public Landing & Bento Preview · Landlord Command Dashboard · Architectural Bed-Grid Floorplan · Financial Ledger & Monthly FIFO Billing · Superadmin Founder Console.)*
 
-```
-                                      ┌────────────────────────┐
-                                      │   Public Landing (/)   │
-                                      └───────────┬────────────┘
-                                                  │
-                         ┌────────────────────────┴────────────────────────┐
-                         ▼                                                 ▼
-        ┌───────────────────────────────────┐             ┌──────────────────────────────────┐
-        │  Landlord Operations Portal (/app)│             │  Student Resident Portal (/tenant│
-        │      [Layout: AppLayout.vue]      │             │     [Layout: TenantLayout.vue]   │
-        └─────────────────┬─────────────────┘             └────────────────┬─────────────────┘
-                          │                                                │
-         ├── /app (Dashboard & Bento KPIs)                 ├── /tenant/portal (Bed Silhouette & Room)
-         ├── /app/rooms (Floorplans & Bed CRUD)            ├── /tenant/payments (Receipts & History)
-         ├── /app/financials (Ledger & MoMo)               ├── /tenant/maintenance (Ticket Tracker)
-         ├── /app/tenants (Roster & NRC Records)           ├── /tenant/lease (Digital Contract & Rules)
-         └── /app/maintenance, /app/leases, etc.          └── /tenant/checkout (MoMo STK Push)
-```
+---
+
+## 🏛️ Tri-Portal System Architecture
+
+PandaStays enforces database-verified role separation across **Platform Superadmins**, **Property Landlords**, **Student Residents**, and **Public Verifiers**:
 
 ```
-                                  ┌───────────────────────────────┐
-                                  │ Public Receipt Route (/verify)│
-                                  │   [PublicVerification.vue]    │
-                                  └───────────────┬───────────────┘
-                                                  ▼
-                                      Zero-Auth QR Verification
-                                      Unguessable UUID v4 Token
+                                   ┌────────────────────────────────────────────┐
+                                   │     Public Site & Compliance Routes        │
+                                   │  /  •  /privacy  •  /terms  •  /contact    │
+                                   │  /verify/:token (Zero-Auth QR Receipts)    │
+                                   └─────────────────────┬──────────────────────┘
+                                                         │
+             ┌───────────────────────────────────────────┼───────────────────────────────────────────┐
+             ▼                                           ▼                                           ▼
+┌────────────────────────────┐         ┌───────────────────────────────────┐        ┌───────────────────────────────────┐
+│ Superadmin Console (/admin)│         │  Landlord Operations Portal (/app)│        │ Student Resident Portal (/tenant) │
+│  [Layout: AdminLayout.vue] │         │     [Layout: AppLayout.vue]       │        │   [Layout: TenantLayout.vue]      │
+│  Auth: platform_admins     │         │  Auth: landlords (status=active)  │        │   Auth: tenants                   │
+└─────────────┬──────────────┘         └─────────────────┬─────────────────┘        └─────────────────┬─────────────────┘
+              │                                          │                                            │
+ ├── /admin (Founder MRR, Users, GMV)   ├── /app (KPI Dashboard & Chaser)            ├── /tenant/portal (Bed & Balance)
+ ├── /admin/landlords (Hold/Unlock)     ├── /app/rooms (Bed-Grid & Reservations)     ├── /tenant/payments (QR Receipts)
+ ├── /admin/subscriptions (Income/CSV)  ├── /app/financials (FIFO Bills & Ledger)    ├── /tenant/checkout (MoMo + Fee)
+ └── /admin/reviews (Radar & Audit)     ├── /app/tenants, /maintenance, /leases,     ├── /tenant/maintenance (Tickets)
+                                        │   /deposits, /settings                     └── /tenant/lease (Digital Rules)
+                                        └── /account-held (If placed on hold)
 ```
 
-### 🔒 Enterprise Security & Multi-Tenancy Boundary
-- **Row-Level Security (RLS):** Every database table is protected by PostgreSQL Row-Level Security policies tied to `auth.uid()`. Landlords can only query properties and tenancies they own; students can only view their own records.
-- **Fail-Closed API Gateway:** Privileged Express backend (`server/`) validates incoming bearer tokens and aborts startup immediately if critical security credentials (`LENCO_SECRET_KEY`, `SUPABASE_SERVICE_ROLE_KEY`) are missing.
-- **Column-Level Revocation:** Direct client updates to sensitive columns (`landlords.lenco_subaccount_id`) are revoked at the PostgreSQL engine level.
-- **HMAC-SHA512 Webhook Verification:** Incoming Lenco payment notifications are verified in constant time (`timingSafeEqual`) against raw request buffers, followed by an authoritative status re-query.
-- **Unguessable Receipt Tokens:** Public receipt verification URLs use cryptographically random UUID v4 tokens (`/verify/d4e5f6a7-...`) rather than predictable primary keys, eliminating scraping risks.
+### 🔒 Security & Multi-Tenancy Highlights
+- **Kernel-Level Row-Level Security (RLS):** Every table is locked down by PostgreSQL RLS tied to `auth.uid()` plus column-level `UPDATE` revocations preventing landlords from tampering with `lenco_subaccount_id`, `account_status`, or subscription fields.
+- **Database-Verified Roles Only:** User-editable `user_metadata.role` never grants access; roles resolve strictly from `public.platform_admins`, `public.landlords`, and `public.tenants` (falling back to `/account-pending`).
+- **Fail-Closed Express 5 Gateway (`server/`):** Refuses to boot in production without `SUPABASE_SERVICE_ROLE_KEY` (and `LENCO_SECRET_KEY` unless `PAYMENTS_ENABLED=false` review mode is explicitly enabled).
+- **Cryptographic Webhook & Receipt Integrity:** Constant-time HMAC-SHA512 verification (`SHA256(LENCO_SECRET_KEY)` key) + Lenco status re-query + `needs_review` operator alerts + HTML-escaped DOM-XSS-safe QR vouchers with masked payer initials (`K. M. B.`).
+- **Student Safety Shield:** Holding an unpaid landlord blocks `/app/*` and landlord API writes (`403 ACCOUNT_ON_HOLD`) while keeping existing student receipts safely verifiable.
 
 ---
 
 ## ✨ Key Features
 
+### 👑 Superadmin Command Center (`/admin`)
+- **Founder Income & Subscriptions:** Tracks monthly landlord subscription payments collected, expected MRR, active paid vs. pilot accounts, and exports income ledgers to CSV.
+- **Landlord Account Hold & Reactivation:** Place unpaid landlord accounts **On Hold** or **Suspended** with a visible reason, or record a monthly payment with **Auto-Unlock & Paid-Until Extension**.
+- **Platform Telemetry Breakdown:** Live counts of Landlords, Student Tenants (active vs. unassigned), Registered Boarding Houses, Tracked Bed-Spaces (occupancy %), and Platform Student Rent GMV.
+- **Founder Ops Tools:** Verified **Lenco Sub-Account Configurator**, cross-platform **`needs_review` Payment Radar**, one-tap **WhatsApp Landlord Billing Nudges (`wa.me`)**, and an immutable **`admin_audit_log`**.
+
 ### 🏢 Landlord Operations Portal (`/app`)
-- **Interactive Architectural Bed-Grid Floorplan (`<BedGrid>`):** Top-down bed silhouette visualizer with real-time occupancy and payment statuses (Occupied, Partial, Overdue, Reserved, Vacant).
-- **Tactile Bento KPI Dashboard:** Inverted dark hero cards (`#0B2416`), live 60fps/120fps animated count-up numbers (`<AnimatedNumber>`), and dynamic user area/timezone detection.
-- **Audited Financial Ledger:** Real-time revenue tracking, manual cash collection logger, and automated receipt issuance.
-- **Overdue Rent Chaser & WhatsApp Escalation:** Rules-based WhatsApp reminder dispatch compiling personalized payment links directly to student phone numbers.
-- **Prioritized Maintenance Triage:** Maintenance ticket queue with category filters and manual priority ranking.
-- **Customizable Theming:** 6 curated Zambian color palettes (Forest Emerald, Savanna Ochre, Midnight Slate, Kafue Teal, Copper Sunset, Jacaranda Indigo).
+- **Zero-Friction Onboarding & Multi-Property Switcher:** Brand-new landlords are guided through `CreatePropertyModal` and can manage multiple boarding houses from the sidebar switcher.
+- **Architectural Bed-Grid Floorplan (`<BedGrid>`):** Visual bed-space matrix showing real-time occupancy, payment status, and **persistent Supabase bed reservations** (with optional hold-until date).
+- **Monthly FIFO Billing Engine (`rent_charges`):** Generates monthly bills per active tenancy, allocates **only `status = 'success'` payments** FIFO against oldest charges first, and computes exact overdue days without off-by-one errors.
+- **One-Tap WhatsApp Reminders:** Opens pre-filled Zambian `wa.me` messages with exact overdue days, balance due, and payment link, automatically logged to `public.reminder_log`.
+- **Tactile Bento UX:** Inverted dark hero cards, instant inline SVG `<BrandLogo />`, global route progress bar, `<BentoSkeleton />` shimmer loaders across every view, and 10 curated accent themes.
 
 ### 🎓 Student Resident Portal (`/tenant`)
-- **My Bed & Room Overview:** View assigned room number, bed space label, room capacity, and active house rules.
-- **Mobile Money STK Push Checkout (`/tenant/checkout`):** Native checkout supporting MTN MoMo, Airtel Money, and Zamtel Kwacha directly dispatched to the student's handset.
-- **Cryptographic Digital Receipt Voucher (`<ReceiptVoucher>`):** Official downloadable payment voucher with anti-tamper security patterns and scannable QR verification code.
-- **Maintenance Ticket Submission:** Submit repair requests with photo attachments and track progress from open to resolved.
-- **Digital Lease & Agreement:** Direct access to lease dates, monthly rental rate, and boarding house policies.
+- **Live Rent Balance & Due Dates:** Real-time view of assigned bed-space, monthly balance due, overdue alerts, and upcoming due date.
+- **Transparent MoMo Checkout (`/tenant/checkout`):** MTN MoMo, Airtel Money, and Zamtel Kwacha STK push with clear **Tenant-Paid Collection Fee Breakdown** (`Monthly Rent + Est. MoMo Fee + ZMW 0.00 Pilot Fee`) and honest `PAYMENTS_ENABLED=false` activation-pending handling.
+- **Verifiable Digital Receipts & Leases:** Downloadable/printable QR vouchers (`/verify/:token`), digital boarding house rules, and maintenance ticket submission.
 
 ---
 
-## 📁 Repository Structure & Directory Map
+## 📁 Repository Structure
 
 ```
 PandaStay/
-├── Docs/                            # Formal System Documentation (IEEE-830 / C4 Specs)
-│   ├── SRS.md                       # Software Requirements Specification (v1.0.0)
-│   ├── API.md                       # REST API & Lenco Webhook Ingestion Reference
-│   ├── ARCHITECTURE.md              # System Architecture, RLS Matrix & Security Audits
-│   └── pandastays-full-rebuild-brief.md # Original Rebuild Brief & Scope
-├── Design.md                        # Tactile Bento Grid Design System & Tokens
-├── pandastays-web/                  # Primary Application Package
-│   ├── public/                      # Static web assets & icons
-│   ├── scripts/                     # Automated diagnostic & verification suites
-│   │   ├── test-supabase.js         # Supabase connection & schema test
-│   │   ├── test-rls.js              # Row-Level Security policy validation test
-│   │   └── test-payments.js         # Lenco payment rail integration test
-│   ├── server/                      # Express 5 Backend API Gateway (Port 3001)
-│   │   ├── config/                  # Supabase service-role client & environment validation
-│   │   │   └── supabase.js
-│   │   ├── middleware/              # Authentication & security middlewares
-│   │   │   └── auth.js              # requireAuth, requireLandlord, and rate limiters
-│   │   ├── routes/                  # Express route controllers
-│   │   │   ├── payments.js          # /api/momo/push, /api/momo/status, /api/receipts
-│   │   │   ├── tenants.js           # /api/tenants/link auto-link profile endpoint
-│   │   │   └── webhooks.js          # /api/webhooks/lenco HMAC-SHA512 listener
-│   │   ├── services/                # External gateway adapters
-│   │   │   └── lenco.js             # Lenco API client with sub-account routing
-│   │   └── index.js                 # Server entry point & global error middleware
-│   ├── src/                         # Vue 3 Frontend Single Page Application
-│   │   ├── components/              # Reusable UI components & modals
-│   │   │   ├── AnimatedNumber.vue   # 60fps/120fps ease-out cubic count-up component
-│   │   │   ├── BedGrid.vue          # Architectural Bento bed floorplan grid
-│   │   │   ├── BedIcon.vue          # Top-down silhouette bed visualizer
-│   │   │   ├── AuthModal.vue        # Dual-role Supabase auth modal
-│   │   │   ├── ReceiptVoucher.vue   # Official printable voucher with QR code
-│   │   │   ├── ReceiptVoucherModal.vue # Modal container for receipt vouchers
-│   │   │   ├── RecordPaymentModal.vue  # Manual payment logging modal
-│   │   │   ├── AddRoomModal.vue     # Room provisioning modal
-│   │   │   ├── EditRoomModal.vue    # Room editor modal
-│   │   │   ├── AssignTenantModal.vue# Student bed allocation modal
-│   │   │   ├── LogMaintenanceModal.vue # Maintenance ticket modal
-│   │   │   └── index.js             # Component library barrel export
-│   │   ├── constants/               # Domain enumerations (Roles, Statuses, Methods)
-│   │   ├── layouts/                 # Root portal shells
-│   │   │   ├── AppLayout.vue        # Landlord layout with collapsible Bento rail
-│   │   │   └── TenantLayout.vue     # Student layout with top navigation tabs
-│   │   ├── lib/                     # Global reactive stores & clients
-│   │   │   ├── auth.js              # Supabase session, role verification, and profile loader
-│   │   │   ├── store.js             # Reactive domain state, live KPIs, and Supabase sync
-│   │   │   ├── supabaseClient.js    # Browser Supabase client
-│   │   │   ├── theme.js             # HSL theme switcher & palette store
-│   │   │   └── receiptPrinter.js    # PDF & printable receipt utilities
-│   │   ├── router/                  # Vue Router configuration & role navigation guards
-│   │   │   └── index.js
-│   │   ├── services/                # Pure frontend data access services
-│   │   │   ├── propertyService.js   # Properties, rooms, and bed-spaces
-│   │   │   ├── tenantService.js     # Tenants, tenancies, and dossiers
-│   │   │   ├── paymentService.js    # Payments and MoMo push triggers
-│   │   │   ├── reportService.js     # Maintenance tickets and priority updates
-│   │   │   └── index.js             # Services barrel export
-│   │   ├── utils/                   # Formatting utilities (ZMW Currency, NRC, Phone, Dates)
-│   │   ├── views/                   # Full-page route views
-│   │   │   ├── LandingPage.vue      # Public landing page with dual portal access
-│   │   │   ├── Dashboard.vue        # Landlord KPI command center
-│   │   │   ├── Rooms.vue            # Room inventory & bed management
-│   │   │   ├── Financials.vue       # Financial ledger & receipt registry
-│   │   │   ├── Maintenance.vue      # Maintenance queue & triage
-│   │   │   ├── Leases.vue           # Academic semester lease transitions
-│   │   │   ├── Deposits.vue         # Refundable security deposit escrow
-│   │   │   ├── Tenants.vue          # Student resident directory
-│   │   │   ├── TenantProfile.vue    # Student identity dossier & payment ledger
-│   │   │   ├── Settings.vue         # Landlord settings & gateway preferences
-│   │   │   ├── TenantPortal.vue     # Student resident bed & room overview
-│   │   │   ├── TenantPayments.vue   # Personal payment history & receipts
-│   │   │   ├── TenantMaintenance.vue# Student maintenance ticket tracker
-│   │   │   ├── TenantLease.vue      # Digital tenancy agreement & house rules
-│   │   │   ├── TenantCheckout.vue   # Mobile money checkout gateway
-│   │   │   ├── PublicVerification.vue # Zero-auth receipt verification page
-│   │   │   └── index.js             # Views barrel export
-│   │   ├── App.vue                  # Root application component
-│   │   ├── main.js                  # Application bootstrapper
-│   │   └── style.css                # Bento design tokens & Tailwind v4 styling
-│   ├── supabase/                    # Database definitions & migrations
-│   │   ├── migrations/              # Incremental SQL migration scripts
-│   │   ├── schema.reset.sql         # DESTRUCTIVE local reset (drops all tables). Never run on live
-│   │   └── seed.sql                 # Seed fixtures for Mukuba House demo data
-│   ├── package.json                 # Dependency manifests & NPM scripts
-│   └── vite.config.js               # Vite bundler configuration
-└── README.md                        # Master repository documentation
+├── .github/workflows/ci.yml           # Node 22 CI pipeline (142 automated tests + Vite build)
+├── Docs/
+│   ├── API.md                         # REST API, Webhook & /api/admin/* Reference (v2.0)
+│   ├── ARCHITECTURE.md                # ADRs, Tri-Portal Topology, RLS Matrix & Audit History (v2.0)
+│   ├── SRS.md                         # IEEE-830 Software Requirements Specification (v2.0)
+│   └── screenshots/                   # Application screenshots for README
+├── Design.md                          # Tactile Bento Grid Design System & Tokens
+├── pandastays-web/
+│   ├── server/                        # Express 5 API Gateway (Port 3001)
+│   │   ├── config/supabase.js         # Service-role & auth Supabase clients
+│   │   ├── middleware/auth.js         # requireUser, requireLandlord (hold check), requireSuperAdmin
+│   │   ├── routes/                    # payments.js, webhooks.js, receipts.js, admin.js
+│   │   ├── services/                  # lenco.js, reconciliation.js, alerts.js
+│   │   └── index.js                   # Fail-closed entry point & PAYMENTS_ENABLED mode
+│   ├── src/
+│   │   ├── components/                # BedGrid, BedIcon, BentoSkeleton, BrandLogo, CreatePropertyModal, Modals
+│   │   ├── layouts/                   # AppLayout.vue, TenantLayout.vue, AdminLayout.vue
+│   │   ├── lib/                       # auth.js, store.js, billingEngine.js, adminUtils.js, paymentsStatus.js, receiptPrinter.js, theme.js
+│   │   ├── router/                    # index.js & pure unit-tested guard.js
+│   │   ├── services/                  # propertyService, tenantService, paymentService, billingService, reportService, adminService
+│   │   └── views/                     # Landing, Legal (/privacy,/terms,/contact), Landlord, Resident, Superadmin, AccountHeld, PublicVerification
+│   ├── supabase/
+│   │   ├── migrations/                # 6 sequential production SQL migrations (20261020 -> 20261204)
+│   │   ├── README.md                  # Safe live migration order & reset warnings
+│   │   ├── schema.reset.sql           # DESTRUCTIVE local/throwaway reset only
+│   │   └── seed.sql                   # Local demo seed only
+│   ├── scripts/                       # 7 automated test suites (142 checks) + live DB diagnostics
+│   ├── package.json                   # Node >=22 engine, start/dev/server/build/test scripts
+│   └── vercel.json                    # External backend /api rewrite + SPA fallback
+└── README.md                          # Master repository documentation
 ```
 
 ---
@@ -177,95 +126,111 @@ PandaStay/
 
 | Layer | Technology | Version | Purpose |
 | :--- | :--- | :--- | :--- |
-| **Frontend Framework** | **Vue.js (Composition API)** | `v3.5.13` | Reactive components, composables, `<script setup>` |
-| **Build Tooling** | **Vite** | `v8.2.0` | High-speed ESM development & Rollup production bundling |
-| **Routing** | **Vue Router** | `v4.5.0` | Dual-portal routing & role-based navigation guards |
-| **Styling & Tokens** | **Tailwind CSS v4 + Custom CSS**| `v4.0.0` | Tactile Bento grid, capsule geometry, dynamic HSL theming |
-| **Backend Gateway** | **Node.js + Express** | `v5.0.1` | Port `3001` service-role API gateway (bypasses RLS safely) |
-| **Database & Auth** | **Supabase (PostgreSQL 15)** | Cloud | Row-Level Security, JWT Auth, Relational Schema |
-| **Payment Rail** | **Lenco API v2** | `v2` | MTN, Airtel, and Zamtel MoMo STK Push & Webhooks |
-| **Cryptographic QR** | **qrcode** | `v1.5.4` | Offline-verifiable digital receipt QR codes |
+| **Runtime** | **Node.js** | `>=22.0.0` | Native `WebSocket` support for Supabase SDK & Express 5 |
+| **Frontend** | **Vue 3 + Vue Router** | `v3.5` / `v4.6` | Composition API SPA with Tri-Portal route & hold guards |
+| **Build Tooling** | **Vite** | `v8.2` | Fast HMR dev server & production bundling |
+| **Styling** | **Tailwind CSS v4** | `v4.3` | Tactile Bento Grid, capsule pills, shimmer skeletons, HSL themes |
+| **Backend Gateway** | **Express** | `v5.2` | Port `3001` service-role API, webhooks, reconciliation, `/api/admin` |
+| **Database & Auth** | **Supabase (PostgreSQL 15)** | Cloud | Auth, RLS, `security_invoker` FIFO billing views, RPCs |
+| **Payment Rail** | **Lenco API v2** | `v2` | MTN MoMo, Airtel Money, Zamtel Kwacha STK push & webhooks |
+| **QR Receipts** | **qrcode** | `v1.5` | Offline-scannable SVG/PNG receipt verification codes |
 
 ---
 
 ## 🚀 Quick Start & Local Development
 
 ### 1. Prerequisites
-- **Node.js** >= `18.0.0 LTS` (Recommended: Node 20 LTS)
-- **npm** >= `9.0.0`
-- Active **Supabase** project instance (or local Supabase CLI)
+- **Node.js `>=22.0.0`** (`node -v`)
+- **npm `>=10.0.0`**
+- A **Supabase** project (with custom SMTP such as Resend or Brevo recommended for production auth emails)
 
 ### 2. Environment Configuration
-Navigate to `pandastays-web/` and configure your `.env` file:
-
 ```bash
 cd pandastays-web
 cp .env.example .env
 ```
 
-Configure your environment variables:
+Key environment variables (see [`pandastays-web/.env.example`](pandastays-web/.env.example)):
 ```ini
-# Supabase Configuration (Client & Backend)
+# Frontend (build-time)
 VITE_SUPABASE_URL=https://your-project.supabase.co
 VITE_SUPABASE_ANON_KEY=your-supabase-anon-key
-SUPABASE_SERVICE_ROLE_KEY=your-supabase-service-role-key
+VITE_API_BASE_URL=https://your-backend.example.com/api
 
-# Lenco Mobile Money Payment Gateway
-LENCO_SECRET_KEY=your-lenco-api-secret-key
-LENCO_BASE_URL=https://api.lenco.co/access/v2
-
-# Express Backend Service
+# Backend
+# NODE_ENV=production
 PORT=3001
-CORS_ORIGIN=http://localhost:5173
+ALLOWED_ORIGINS=http://localhost:5173
+SUPABASE_SERVICE_ROLE_KEY=your-supabase-service-role-key
+PAYMENTS_ENABLED=true         # set false for Lenco review deploy before live keys arrive
+LENCO_SECRET_KEY=your-lenco-api-secret
+LENCO_MOCK=false
+LENCO_API_BASE=https://api.lenco.co/access/v2
+LENCO_FEE_BEARER=customer     # tenant pays collection fee
+ALERT_WEBHOOK_URL=            # Slack/Discord webhook for needs_review alerts
 ```
 
-### 3. Database Migration & Seed Data
-> ⚠️ **Live database:** only apply files from `pandastays-web/supabase/migrations/`, in filename order. See [`supabase/README.md`](pandastays-web/supabase/README.md).
+### 3. Database Migrations (Live Production Order)
+> ⚠️ **Live database:** Only apply files from `pandastays-web/supabase/migrations/` in filename order (see [`pandastays-web/supabase/README.md`](pandastays-web/supabase/README.md)). Never run `schema.reset.sql` on live data.
 
-For a **local/throwaway** database only:
-1. Run [`pandastays-web/supabase/schema.reset.sql`](pandastays-web/supabase/schema.reset.sql) (**drops all data**, then initializes tables, RLS policies, and functions).
-2. Run [`pandastays-web/supabase/seed.sql`](pandastays-web/supabase/seed.sql) (Loads demo data for *Mukuba House*).
+1. `20261020_security_round_3.sql`
+2. `20261021_security_round_4.sql`
+3. `20261022_security_round_5.sql`
+4. `20261202_billing_monthly.sql`
+5. `20261203_reservations_and_reminders.sql`
+6. `20261204_superadmin_subscriptions.sql`
 
-### 4. Install Dependencies
+To promote your founder account to Superadmin after applying migration #6:
+```sql
+INSERT INTO public.platform_admins (user_id, email, name)
+SELECT id, email, 'Founder'
+FROM auth.users
+WHERE LOWER(email) = LOWER('your-founder-email@example.com')
+ON CONFLICT (user_id) DO NOTHING;
+```
+
+### 4. Install & Run Locally
 ```bash
 cd pandastays-web
 npm install
-```
 
-### 5. Start Development Servers
-Open two terminal windows:
-
-**Terminal 1 — Vite Frontend Web Server (Port 5173):**
-```bash
+# Terminal 1 — Vite Frontend (http://localhost:5173)
 npm run dev
-```
 
-**Terminal 2 — Express Backend Gateway (Port 3001):**
-```bash
+# Terminal 2 — Express Backend Gateway (http://localhost:3001)
 npm run server
 ```
 
-Access the application in your browser at `http://localhost:5173`.
+---
+
+## 🧪 Automated Test & Verification Suites (142 Checks)
+
+Run all automated suites at once:
+```bash
+cd pandastays-web
+npm test
+```
+
+| Command | Checks | What It Verifies |
+| :--- | :---: | :--- |
+| `npm run test:security` | 6 | Fail-closed startup, HMAC-SHA512 webhook buffers, receipt status, method allow-list, `MANUAL-` prefix, R4 SQL |
+| `npm run test:round4` | 9 | Webhook signature rejection/acceptance, payment method validation, reference sanitization |
+| `npm run test:round5` | 37 | `vercel.json` rewrites, fabricated data audit, role guard isolation, `link_tenant_profile`, `needs_review` alerts |
+| `npm run test:round6` | 23 | Demo string removal, property onboarding & multi-property, `/privacy`/`/terms`/`/contact`, `PAYMENTS_ENABLED=false` boot |
+| `npm run test:billing` | 26 | FIFO multi-month allocation, off-by-one due dates, failed/pending isolation, voiding, credit carry-forward, fees, `wa.me` links |
+| `npm run test:superadmin` | 28 | `/admin` isolation, landlord hold enforcement (`/account-held` + `ACCOUNT_ON_HOLD`), CSV export, migration grants |
+| `npm run test:e2e` | 13 | Zambian phone normalization, mock MoMo collection, tampered webhook rejection, QR receipt & DOM XSS escaping |
+| `npm run build` | — | Full Vite production bundle compilation |
 
 ---
 
-## 🧪 Verification & Testing Scripts
+## 📚 Documentation Index
 
-| Command | Purpose | Verification Details |
-| :--- | :--- | :--- |
-| `npm run build` | Asset compilation | Builds production bundles in `dist/` with zero compiler errors. |
-| `npm run test:supabase` | Database connectivity | Validates connection to Supabase and asserts table existence. |
-| `npm run test:rls` | Security audit | Simulates landlord vs tenant queries to verify RLS policy isolation. |
-| `npm run test:payments` | Gateway test | Verifies Lenco Mobile Money credentials and STK push endpoints. |
-
----
-
-## 📚 Complete Documentation Index
-
-- 📄 [**Software Requirements Specification (SRS)**](Docs/SRS.md): Comprehensive functional and non-functional requirements adhering to IEEE-830 standards.
-- 🔌 [**API & Webhook Documentation**](Docs/API.md): Complete REST endpoint specifications, request/response models, and HMAC-SHA512 webhook integration guide.
-- 🏗️ [**Architecture & Security Specification**](Docs/ARCHITECTURE.md): C4 system models, database entity relationships, Row-Level Security policy matrix, and security audit history.
-- 🎨 [**Tactile Bento Design System**](Design.md): Design tokens, color schemes, typography scale, component geometry, and micro-animation physics.
+- 📄 [**Software Requirements Specification (SRS v2.0)**](Docs/SRS.md)
+- 🔌 [**API & Webhook Specification (v2.0)**](Docs/API.md)
+- 🏗️ [**Architecture & Security Specification (v2.0)**](Docs/ARCHITECTURE.md)
+- 🗄️ [**Supabase Migration Guide**](pandastays-web/supabase/README.md)
+- 🎨 [**Tactile Bento Design System**](Design.md)
 
 ---
 

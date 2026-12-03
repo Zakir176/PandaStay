@@ -1,10 +1,10 @@
 # Software Requirements Specification (SRS)
 ## PandaStays: Zambian Student Boarding & Bed-Space Management SaaS
 
-**Document Version:** 1.0.0 (Production Release)  
+**Document Version:** 2.0.0 (Go-Live & Superadmin Release)  
 **Standard:** IEEE 830 / ISO/IEC/IEEE 29148 Compliant  
 **Status:** Approved  
-**Target Region:** Republic of Zambia (Lusaka, Copperbelt, and University Municipalities)  
+**Target Region:** Republic of Zambia (Lusaka — UNZA corridor, Kitwe — CBU corridor, and University Municipalities)  
 **Security Classification:** Confidential / Proprietary  
 
 ---
@@ -25,9 +25,11 @@ Historical management methods rely on physical counter books, paper cash receipt
 
 ### 1.3 Scope of the Product
 PandaStays resolves these operational challenges by treating the **individual bed-space as the atomic rentable unit**. The platform provides:
-- **Landlord Operations Portal (`/app`):** Complete portfolio overview, visual architectural bed-grid floorplans, financial ledger with mobile money integration, tenant dossiers with National Registration Card (NRC) verification, automated WhatsApp overdue reminders, and a priority-ranked maintenance queue.
-- **Student Resident Portal (`/tenant`):** Bed-space overview, digital lease and house rules repository, Mobile Money (MTN MoMo, Airtel Money, Zamtel Kwacha) STK push checkout, instant cryptographically-verifiable digital receipts with QR codes, and maintenance ticket logging.
-- **Backend API Gateway & Webhook Service:** Privileged Express.js service coordinating Lenco Mobile Money STK push transactions, HMAC-SHA512 webhook signature verification, sub-account payout routing, and automated payment reconciliation.
+- **Superadmin Command Center (`/admin`):** Founder-only platform oversight tracking monthly landlord subscription revenue, active vs. pilot subscriptions, total platform users (landlords + student tenants), registered boarding houses, tracked bed-spaces, platform GMV, landlord account hold/reactivation controls, Lenco sub-account assignment, `needs_review` payment radar, and an immutable audit log.
+- **Landlord Operations Portal (`/app`):** Multi-property onboarding and switcher, visual architectural bed-grid floorplans, persistent bed reservations, monthly FIFO rent billing and overdue tracking, financial ledger with Mobile Money integration, tenant dossiers with NRC verification, one-tap WhatsApp reminders (`wa.me` + `reminder_log`), and a priority-ranked maintenance queue.
+- **Student Resident Portal (`/tenant`):** Bed-space overview with live monthly balance and due dates, digital lease and house rules repository, Mobile Money (MTN MoMo, Airtel Money, Zamtel Kwacha) STK push checkout with transparent tenant-paid collection fee breakdown, instant cryptographically-verifiable digital receipts with QR codes, and maintenance ticket logging.
+- **Public Verification & Compliance Pages:** Zero-auth QR receipt verification (`/verify/:token`) plus public `/privacy`, `/terms`, and `/contact` pages required for payment gateway approval.
+- **Backend API Gateway & Webhook Service:** Privileged Express 5 service coordinating Lenco Mobile Money STK pushes, `PAYMENTS_ENABLED` review mode, HMAC-SHA512 webhook signature verification, background payment reconciliation, landlord hold enforcement, and `/api/admin/*` endpoints.
 
 ### 1.4 Definitions, Acronyms, and Abbreviations
 | Term / Acronym | Definition |
@@ -88,16 +90,16 @@ PandaStays operates as a cloud-hosted, multi-tenant web application deployed on 
 
 | User Class | Scope & Permissions | Interface |
 | :--- | :--- | :--- |
-| **Property Landlord** | Full CRUD on own properties, rooms, beds, tenancies, payment logs, and maintenance priorities. Read-only on unassigned platform entities. | `/app/*` (Bento Shell with Collapsible Rail) |
-| **Student Resident (Tenant)** | Read-only access to own allocated bed-space, lease document, and payment history. Write access to personal maintenance tickets and payment checkouts. | `/tenant/*` (Top-Tabbed Mobile Optimized Shell) |
-| **Public Verifier** | Zero-auth read-only validation of cryptographic digital payment receipts via QR code scan or URL lookup. | `/verify/:id` (Standalone Verification Portal) |
-| **Platform Administrator** | System health monitoring, API gateway telemetry, and sub-account onboarding assistance (internal service-role). | CLI / Supabase Studio |
+| **Platform Superadmin (Founder)** | Full platform visibility (landlords, tenants, houses, bed-spaces, GMV), landlord monthly subscription income tracking, authority to place unpaid landlords on hold or reactivate accounts, Lenco sub-account assignment, `needs_review` payment resolution, and CSV export. | `/admin/*` (Dark-Emerald Founder Console via `/api/admin/*`) |
+| **Property Landlord** | Multi-property CRUD on own properties, rooms, beds, persistent reservations, monthly rent charges, tenancies, payment logs, WhatsApp reminders, and maintenance priorities. Held landlords are redirected to `/account-held`. | `/app/*` (Bento Shell with Collapsible Rail & Property Switcher) |
+| **Student Resident (Tenant)** | Read-only access to own allocated bed-space, monthly balance due, lease document, and payment history. Write access to personal maintenance tickets and Mobile Money checkouts. Retains receipt access even if landlord is on hold. | `/tenant/*` (Top-Tabbed Mobile Optimized Shell) |
+| **Public Verifier** | Zero-auth read-only validation of cryptographic digital payment receipts via QR code scan or URL lookup (payer name masked to initials). | `/verify/:token` (Standalone Verification Portal) |
 
 ### 2.3 Operating Environment
 1. **Client Devices:** Modern desktop browsers (Chrome, Edge, Firefox, Safari) and mobile browsers (Android Chrome, iOS Safari) with responsive viewports down to 320px width.
-2. **Server Runtime:** Node.js runtime environment (v18.0.0 LTS or v20.0.0 LTS).
-3. **Database Engine:** PostgreSQL 15+ managed instance with `pgcrypto` extension.
-4. **Networking:** Low-latency TLS 1.3 encrypted HTTPS channels. Client-side optimistic updates to accommodate variable cellular bandwidth in Zambia.
+2. **Server Runtime:** Node.js `>=22.0.0 LTS` (required for native `WebSocket` support in `@supabase/supabase-js` v2.112+).
+3. **Database Engine:** PostgreSQL 15+ managed instance (Supabase) with `uuid-ossp` / `pgcrypto` extensions and strict RLS.
+4. **Networking:** Low-latency TLS 1.3 encrypted HTTPS channels, Bento shimmer skeletons (`<BentoSkeleton>`), and global route progress indicators to accommodate variable cellular bandwidth in Zambia.
 
 ### 2.4 Design and Implementation Constraints
 - **Multi-Tenancy Isolation:** Strictly enforce multi-tenant separation using PostgreSQL Row-Level Security. Landlord A must never read, modify, or infer data belonging to Landlord B.
@@ -168,8 +170,20 @@ PandaStays operates as a cloud-hosted, multi-tenant web application deployed on 
 
 ### 4.7 Prioritized Maintenance Queue
 - **FR-MNT-1:** Tenants shall be able to submit maintenance tickets specifying category (Plumbing, Electrical, Furniture, Security, Structural), description, and optional photo URL.
-- **FR-MNT-2:** Landlords shall view all open tickets across their property in an operations queue.
+- **FR-MNT-2:** Landlords shall view all open tickets across their active property in an operations queue.
 - **FR-MNT-3:** Landlords shall be able to update ticket status (`open`, `in_progress`, `resolved`) and manually rank priority tickets.
+
+### 4.8 Monthly FIFO Rent Billing & Collection Fees
+- **FR-BILL-1:** The system shall generate one active monthly rent charge per active tenancy (`rent_charges`) with a configurable due day, supporting soft-voiding (`voided_at`) without deleting financial history.
+- **FR-BILL-2:** Verified payments (`status = 'success'`) shall be allocated FIFO against oldest active charges first via `security_invoker` views (`rent_charge_balances`, `tenancy_billing_summary`). Failed and pending payments shall never reduce rent balances.
+- **FR-BILL-3:** Overdue status shall trigger strictly when `CURRENT_DATE > due_date` (zero off-by-one errors on the due date itself).
+- **FR-BILL-4:** Mobile Money collection fees shall be borne by the paying tenant (`LENCO_FEE_BEARER=customer`) and itemized transparently at checkout alongside ZMW 0.00 pilot platform fees.
+
+### 4.9 Superadmin Platform Governance & Landlord Subscriptions
+- **FR-ADM-1:** Platform superadmins verified in `public.platform_admins` shall access `/admin/*` with live metrics for monthly landlord subscription revenue, expected MRR, active/pilot/held landlords, student tenants, registered boarding houses, tracked bed-spaces, and platform GMV.
+- **FR-ADM-2:** Superadmins shall be able to place unpaid landlords `on_hold` or `suspended` with a custom reason, immediately blocking `/app/*` and landlord API writes while keeping student receipts verifiable.
+- **FR-ADM-3:** Recording a landlord subscription payment shall optionally auto-unlock the landlord account and extend `subscription_paid_until`, and the ledger shall be exportable to CSV.
+- **FR-ADM-4:** All Superadmin mutations shall be recorded in an immutable `admin_audit_log`.
 
 ---
 
@@ -193,6 +207,6 @@ PandaStays operates as a cloud-hosted, multi-tenant web application deployed on 
 ---
 
 ## 6. Verification and Acceptance Criteria
-1. **Multi-Tenancy Verification:** Automated test suite (`npm run test:rls`) executes and passes, proving Landlord A cannot read Landlord B's records.
-2. **Payment Flow Verification:** Simulated STK push requests and signed webhooks update tenancy payment statuses from `pending` to `success` with zero manual intervention.
-3. **Build Validation:** `npm run build` completes with zero TypeScript/Vue compiler errors.
+1. **Security & Isolation Verification:** Automated regression suites (`npm test`) run 142 assertions across `test:security`, `test:round4`, `test:round5`, `test:round6`, `test:billing`, `test:superadmin`, and `test:e2e`, plus live DB `test:rls` and `test:roles` diagnostics.
+2. **Billing & Payment Accuracy:** FIFO multi-month allocation, off-by-one due dates, failed/pending/`needs_review` isolation, HMAC-SHA512 webhook signatures, and DOM-XSS-safe receipt HTML rendering all pass automated verification.
+3. **Build & CI Validation:** `npm run build` and GitHub Actions CI (Node 22) pass with zero errors.

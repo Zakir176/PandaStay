@@ -1,189 +1,104 @@
 # PandaStays Architecture & Security Specification
 
-**Document Version:** 1.0.0 (Production Release)  
+**Document Version:** 2.0.0 (Go-Live & Superadmin Release)  
 **Standard:** C4 Model / ISO 27001 Security Architecture Guidelines  
-**Status:** Approved  
-**Security Classification:** Confidential / Proprietary  
+**Status:** Production-Hardened (142 Automated Tests Passing)  
+**Security Classification:** Confidential / Proprietary
 
 ---
 
-## 1. Architectural Philosophy & Core Decisions
+## 1. Architectural Philosophy & Core Decisions (ADRs)
 
-PandaStays is engineered to address the specific economic and infrastructural realities of student housing in the Republic of Zambia. The system architecture is guided by five foundational architectural decisions (ADRs):
+PandaStays is engineered for the Zambian student boarding house ecosystem (UNZA, CBU, and surrounding private hostels). Seven architectural decisions govern the platform:
 
 ### ADR-1: The Bed-Space as the Atomic Rentable Unit
-- **Context:** Unlike standard property management software where apartments or whole houses are the rentable entity, Zambian student boarding houses accommodate 2 to 8 students per shared room.
-- **Decision:** Every financial transaction, tenancy lease, maintenance ticket, and reminder is scoped to the **individual bed-space** (`bed_spaces.id`), not the room or building.
-- **Impact:** Landlords gain visibility into room-level profitability and individual student arrears without ambiguity.
+Zambian boarding houses lease **individual bed-spaces** inside shared rooms (2–8 beds per room). Every tenancy, monthly rent charge, payment, reservation, maintenance report, and reminder is anchored to `bed_spaces.id`.
 
 ### ADR-2: PostgreSQL Row-Level Security (RLS) for Kernel-Level Multi-Tenancy
-- **Context:** Storing all landlords in a shared database requires mathematical guarantees against cross-tenant data leakage.
-- **Decision:** Multi-tenancy isolation is enforced at the database engine level via PostgreSQL RLS policies tied to `auth.uid()`, rather than relying solely on application-level `WHERE` clauses.
-- **Impact:** Even if a frontend query omits a landlord filter, the database kernel strictly suppresses rows belonging to other landlords.
+Multi-tenant isolation is enforced inside PostgreSQL via RLS policies tied to `auth.uid()`. Landlords can only query properties, rooms, beds, tenancies, charges, and payments they own; students can only read their own tenancy, charges, receipts, and reports.
 
-### ADR-3: Hybrid Edge Client + Privileged Backend Gateway
-- **Context:** Client applications should query the database directly for fast performance, but sensitive payment webhooks, sub-account credentials, and telecom push dispatches require elevated privileges.
-- **Decision:** Deploy Vue 3 to the edge (Vercel) using Supabase anonymous tokens under RLS, paired with a lightweight Node.js/Express service on Port `3001` with `SUPABASE_SERVICE_ROLE_KEY` for privileged payment reconciliation and webhook processing.
+### ADR-3: Hybrid Edge SPA + Privileged Express API Gateway
+The Vue 3 SPA runs on Vercel using the Supabase anon key under strict RLS. Privileged operations — Mobile Money STK pushes, HMAC-SHA512 webhook ingestion, manual payment ledger writes, background reconciliation, and cross-tenant Superadmin operations — execute exclusively through the Express 5 backend (`pandastays-web/server/`) using `SUPABASE_SERVICE_ROLE_KEY`.
 
-### ADR-4: Lenco Sub-Account Segregation (Non-Custodial Architecture)
-- **Context:** Pooling rent from multiple landlords into a single startup bank account introduces regulatory compliance overhead (clearing house licensing) and insolvency risk.
-- **Decision:** Every landlord registers a `lenco_subaccount_id`. Mobile money collections route settlements directly into the respective landlord's sub-account via Lenco API v2. PandaStays operates non-custodially.
+### ADR-4: Tenant-Paid Collection Fees & Sub-Account Readiness
+Mobile Money collection fees default to `LENCO_FEE_BEARER=customer` (borne by the paying student and displayed transparently on checkout), while the exact agreed monthly rent is credited to the ledger. Each landlord carries a protected `lenco_subaccount_id` assignable only by Superadmin.
 
 ### ADR-5: Unguessable Cryptographic Tokens for Public Receipt Verification
-- **Context:** Students, university bursars, and guardians need to verify receipts without logging into the platform or exposing private landlord account data.
-- **Decision:** Every payment record is assigned an unguessable UUID v4 `verification_token`. The public verification route (`/verify/:token`) queries strictly by this token and returns a sanitized public view.
+Every payment receives a random UUID v4 `verification_token`. `/verify/:token` resolves receipts publicly without authentication while masking payer names strictly to initials (e.g., `K. M. B.`) and HTML-escaping all rendered receipt values against DOM XSS.
+
+### ADR-6: Deterministic FIFO Monthly Billing Engine (`rent_charges`)
+Monthly rent obligations live in `public.rent_charges` (one non-voided charge per tenancy per month, soft-voidable only — never hard-deleted). The `security_invoker = true` views `rent_charge_balances` and `tenancy_billing_summary` allocate **only `status = 'success'` payments** FIFO against oldest charges first, using exact date boundaries (`CURRENT_DATE > due_date` is overdue; the due date itself is not overdue yet). Failed/pending payments never reduce balances, and `needs_review` payments surface as **Under review**.
+
+### ADR-7: Tri-Portal Isolation & Superadmin Authority with Student Safety Shield
+Platform administration (`/admin/*`) is verified strictly against `public.platform_admins` (zero client write grants; never derived from editable `user_metadata`). Superadmins can place unpaid landlord accounts `on_hold` or `suspended`, enforced simultaneously by Vue Router (`guard.js` -> `/account-held`) and backend `requireLandlord` (`403 ACCOUNT_ON_HOLD`). Existing student tenants retain read-only access to their already-paid QR receipts (**Student Safety Shield**).
 
 ---
 
-## 2. Relational Data Model & Schema Map
-
-```
-┌────────────────────────────────────────────────────────────────────────────────────────┐
-│                                   DATABASE ENTITY MAP                                  │
-└────────────────────────────────────────────────────────────────────────────────────────┘
-
- ┌─────────────────────────┐           ┌───────────────────────────┐
- │       auth.users        │           │         landlords         │
- │  (Supabase Auth Engine) │           ├───────────────────────────┤
- │  id: UUID (PK)          │◄──────────┤ id: UUID (PK, FK)         │
- └─────────────────────────┘           │ name: VARCHAR             │
-                                       │ email: VARCHAR            │
-                                       │ phone: VARCHAR            │
-                                       │ lenco_subaccount_id: TEXT │
-                                       └─────────────┬─────────────┘
-                                                     │ 1:N
-                                                     ▼
-                                       ┌───────────────────────────┐
-                                       │        properties         │
-                                       ├───────────────────────────┤
-                                       │ id: UUID (PK)             │
-                                       │ landlord_id: UUID (FK)    │
-                                       │ name: VARCHAR             │
-                                       │ address: TEXT             │
-                                       └─────────────┬─────────────┘
-                                                     │ 1:N
-                                                     ▼
-                                       ┌───────────────────────────┐
-                                       │           rooms           │
-                                       ├───────────────────────────┤
-                                       │ id: UUID (PK)             │
-                                       │ property_id: UUID (FK)    │
-                                       │ room_number: VARCHAR      │
-                                       │ capacity: INTEGER         │
-                                       └─────────────┬─────────────┘
-                                                     │ 1:N
-                                                     ▼
- ┌─────────────────────────┐           ┌───────────────────────────┐
- │         tenants         │           │        bed_spaces         │
- ├─────────────────────────┤           ├───────────────────────────┤
- │ id: UUID (PK)           │           │ id: UUID (PK)             │
- │ auth_user_id: UUID (FK) │           │ room_id: UUID (FK)        │
- │ name: VARCHAR           │           │ label: VARCHAR            │
- │ email: VARCHAR          │           │ rent_amount: NUMERIC      │
- │ phone: VARCHAR          │           │ status: vacant|occ|res    │
- │ id_number: VARCHAR(NRC) │           └─────────────┬─────────────┘
- └────────────┬────────────┘                         │ 1:N
-              │                                      │
-              └──────────────┐        ┌──────────────┘
-                             │ 1:N    │ 1:N
-                             ▼        ▼
-                      ┌────────────────────────────┐
-                      │         tenancies          │
-                      ├────────────────────────────┤
-                      │ id: UUID (PK)              │
-                      │ bed_space_id: UUID (FK)    │
-                      │ tenant_id: UUID (FK)       │
-                      │ rent_amount: NUMERIC       │
-                      │ start_date: DATE           │
-                      │ end_date: DATE (Nullable)  │
-                      │ status: active|ended       │
-                      └─────────────┬──────────────┘
-                                    │ 1:N
-                                    ▼
-                      ┌────────────────────────────┐
-                      │          payments          │
-                      ├────────────────────────────┤
-                      │ id: UUID (PK)              │
-                      │ tenancy_id: UUID (FK)      │
-                      │ amount: NUMERIC            │
-                      │ method: momo_mtn|airtel|...│
-                      │ gateway_reference: VARCHAR │
-                      │ receipt_number: VARCHAR    │
-                      │ verification_token: UUID   │
-                      │ status: pend|succ|fail|rev │
-                      │ paid_at: TIMESTAMPTZ       │
-                      └────────────────────────────┘
-```
-
----
-
-## 3. Row-Level Security (RLS) Policy Matrix
-
-| Table | Operation | Role | Policy Name | Enforcement Mechanism |
-| :--- | :--- | :--- | :--- | :--- |
-| `landlords` | `SELECT` | Authenticated | `landlords_select_own` | `auth.uid() = id` |
-| `landlords` | `UPDATE` | Authenticated | Column-level Grant | Restricted to `(name, phone, whatsapp_reminder_days_before)`. Direct updates to `lenco_subaccount_id` revoked. |
-| `properties`| `ALL` | Authenticated | `properties_all_own` | `landlord_id = auth.uid()` |
-| `rooms` | `ALL` | Authenticated | `rooms_all_own` | `EXISTS (SELECT 1 FROM properties p WHERE p.id = rooms.property_id AND p.landlord_id = auth.uid())` |
-| `bed_spaces`| `ALL` | Authenticated | `bed_spaces_landlord_all` | Relational join chain asserting `properties.landlord_id = auth.uid()` |
-| `bed_spaces`| `SELECT` | Tenant | `bed_spaces_tenant_select_own` | Asserts tenancy linked to bed has `tenants.auth_user_id = auth.uid()` |
-| `tenants` | `SELECT` | Landlord | `tenants_landlord_select` | Asserts tenant has an active tenancy on a bed belonging to landlord's property |
-| `tenants` | `SELECT` | Tenant | `tenants_select_own` | `auth_user_id = auth.uid()` |
-| `tenancies` | `ALL` | Landlord | `tenancies_landlord_all` | Relational join through bed_space and room asserting landlord ownership |
-| `tenancies` | `SELECT` | Tenant | `tenancies_tenant_select_own`| Asserts `tenant.auth_user_id = auth.uid()` |
-| `payments` | `SELECT` | Landlord | `payments_landlord_select` | Relational join through tenancy asserting landlord ownership |
-| `payments` | `SELECT` | Tenant | `payments_tenant_select_own` | Asserts tenancy belongs to student with `auth_user_id = auth.uid()` |
-| `payments` | `INSERT/UPDATE`| Client | **None** | Completely revoked from `anon` and `authenticated`. Writes restricted to server service-role. |
-
----
-
-## 4. End-to-End Mobile Money Payment & Webhook Lifecycle
+## 2. Tri-Portal System Topology
 
 ```mermaid
-sequenceDiagram
-    autonumber
-    actor Tenant as Student Tenant
-    participant Web as Vue 3 Client (/tenant/checkout)
-    participant API as Express API Gateway (:3001)
-    participant DB as Supabase PostgreSQL
-    participant Lenco as Lenco Payment Rail
-    participant Telco as MTN / Airtel / Zamtel
-
-    Tenant->>Web: Selects Network & Enters Mobile Number (e.g. 0971122334)
-    Web->>API: POST /api/momo/push (Bearer JWT, tenancyId, amount, operator)
-    API->>DB: Verify tenancy ownership & resolve landlord lenco_subaccount_id
-    API->>DB: Insert payment record (status = 'pending', verification_token = UUID)
-    API->>Lenco: POST /collections/mobile-money (subaccount, amount, bearer = landlord)
-    Lenco->>Telco: Dispatch USSD STK Prompt
-    Telco-->>Tenant: Mobile Phone Displays Prompt: "Authorize PandaStays K2,500?"
-    Tenant->>Telco: Enters Secret MoMo PIN
-    Telco-->>Lenco: Funds Cleared & Settled
-    Lenco->>API: POST /api/webhooks/lenco (Header: x-lenco-signature)
-    API->>API: Verify HMAC-SHA512(rawBody, LENCO_SECRET_KEY)
-    API->>Lenco: GET /collections/status/:reference (Re-query to prevent spoofing)
-    API->>DB: UPDATE payments SET status = 'success', paid_at = NOW()
-    API->>DB: UPDATE bed_spaces SET status = 'occupied', paymentStatus = 'paid'
-    API-->>Lenco: HTTP 200 OK {"received": true}
-    Web->>API: GET /api/momo/status/:reference
-    API-->>Web: {"status": "success", "receiptNumber": "REC-2026-001"}
-    Web-->>Tenant: Render <ReceiptVoucher> with Scannable QR Code
+flowchart TD
+  Public["Public Site (/ , /privacy , /terms , /contact , /verify/:token)"]
+  Public --> Admin["Superadmin Command Center (/admin/*)\nLayout: AdminLayout.vue\nAuth: public.platform_admins"]
+  Public --> Landlord["Landlord Portal (/app/*)\nLayout: AppLayout.vue\nAuth: public.landlords (account_status = active)"]
+  Public --> Held["Account Held Notice (/account-held)\nHeld / Suspended Landlords"]
+  Public --> Tenant["Student Resident Portal (/tenant/*)\nLayout: TenantLayout.vue\nAuth: public.tenants"]
+  Admin -->|Bearer JWT| AdminAPI["Express /api/admin/* (requireSuperAdmin)"]
+  Landlord -->|Anon + RLS| Supabase[(Supabase PostgreSQL + RLS)]
+  Landlord -->|Bearer JWT| PayAPI["Express /api/payments/* (requireLandlord)"]
+  Tenant -->|Anon + RLS| Supabase
+  Tenant -->|Bearer JWT| PayAPI
+  AdminAPI -->|service_role| Supabase
+  PayAPI -->|service_role| Supabase
+  PayAPI <-->|HTTPS + HMAC-SHA512| Lenco["Lenco Payment Gateway (MTN / Airtel / Zamtel)"]
 ```
 
 ---
 
-## 5. Security Audit Log & Review Round Hardening
+## 3. Relational Data Model & Migrations
 
-PandaStays has undergone four comprehensive security review cycles. All documented defects and security controls have been validated:
+Live databases **only** apply sequential files from `pandastays-web/supabase/migrations/` (never `schema.reset.sql`):
 
-1. **Review Round 1 (Subaccount Isolation):**
-   - Fixed: Eliminated pooled landlord collections; introduced sub-account routing per property.
-2. **Review Round 2 (Unguessable Receipt Tokens):**
-   - Fixed: Replaced incremental primary key references in public verification URLs with cryptographically random UUID v4 tokens.
-3. **Review Round 3 (Fail-Closed Backend Gateway):**
-   - Fixed: Added startup checks that verify `LENCO_SECRET_KEY` and `SUPABASE_SERVICE_ROLE_KEY` existence; crashes immediately if missing rather than failing silently.
-   - Fixed: Added rate limits, Helmet security headers, and strict CORS whitelisting.
-4. **Review Round 4 (Database Level Column Revocation):**
-   - Fixed: Revoked table-level `UPDATE` permissions on `landlords` for `anon` and `authenticated`.
-   - Fixed: Granted updates only to non-sensitive columns (`name`, `phone`, `whatsapp_reminder_days_before`), preventing landlords from tampering with their assigned `lenco_subaccount_id`.
-   - Fixed: Added unique constraints on `payments.gateway_reference` to guarantee webhook idempotency.
-   - Fixed: Enabled constant-time HMAC verification (`timingSafeEqual`) on webhook signatures.
+1. `20261020_security_round_3.sql` — Confirmation-gated tenant linking, receipt verification tokens, unique gateway references.
+2. `20261021_security_round_4.sql` — Table-level `REVOKE UPDATE` + column-level grants on `landlords`/`tenants`, `needs_review` payment status, multi-landlord tenant linking.
+3. `20261022_security_round_5.sql` — Hardened `link_tenant_profile()` to claim only unlinked (`auth_user_id IS NULL`) rows.
+4. `20261202_billing_monthly.sql` — `rent_charges` table, `rent_charge_balances` & `tenancy_billing_summary` (`security_invoker = true`) FIFO views, `generate_monthly_rent_charges()` RPC.
+5. `20261203_reservations_and_reminders.sql` — Persistent reservation columns on `bed_spaces` (`reserved_by_name`, `reserved_by_phone`, `reservation_notes`, `reserved_at`, `reserved_until`) and `reminder_log_landlord_insert` policy.
+6. `20261204_superadmin_subscriptions.sql` — `platform_admins`, landlord subscription/hold columns (`account_status`, `hold_reason`, `held_at`, `subscription_plan`, `monthly_subscription_fee`, `subscription_paid_until`), `landlord_subscription_payments`, and `admin_audit_log`.
+
+---
+
+## 4. Row-Level Security (RLS) Policy Matrix
+
+| Table / View | Operation | Role | Enforcement Mechanism |
+| :--- | :--- | :--- | :--- |
+| `platform_admins` | `SELECT` | Authenticated | `user_id = auth.uid()` or email match. **Zero** client INSERT/UPDATE/DELETE grants. |
+| `landlords` | `SELECT` | Landlord | `id = auth.uid()` |
+| `landlords` | `UPDATE` | Landlord | Column-level grant strictly limited to `(name, phone, whatsapp_reminder_days_before)`. Cannot self-edit `account_status`, `subscription_*`, or `lenco_subaccount_id`. |
+| `properties` | `ALL` | Landlord | `landlord_id = auth.uid()` (multi-property supported) |
+| `rooms` | `ALL` | Landlord | Ownership join through `properties.landlord_id = auth.uid()` |
+| `bed_spaces` | `ALL` / `SELECT` | Landlord / Tenant | Landlord full CRUD via property chain; tenant read-only for own allocated bed. |
+| `tenants` | `SELECT` / `INSERT` / `UPDATE` | Landlord / Tenant | Landlord scoped by property; tenant updates restricted to profile/emergency contact columns. |
+| `tenancies` | `ALL` / `SELECT` | Landlord / Tenant | Scoped via property chain (landlord) or `tenants.auth_user_id = auth.uid()` (tenant). |
+| `rent_charges` | `SELECT, INSERT, UPDATE` | Landlord / Tenant | Landlord full billing management (no DELETE — soft void via `voided_at`); tenant read-only on own charges. |
+| `rent_charge_balances` & `tenancy_billing_summary` | `SELECT` | Authenticated | `WITH (security_invoker = true)` — inherits caller RLS automatically. |
+| `payments` | `SELECT` | Landlord / Tenant | Read-only for clients; all writes revoked from `anon`/`authenticated` and routed through Express service-role. |
+| `reports` | `ALL` / `SELECT, INSERT` | Landlord / Tenant | Landlord manages property tickets; tenant reads/submits own tickets. |
+| `reminder_log` | `SELECT, INSERT` | Landlord | Scoped via tenancy -> property ownership chain. |
+| `landlord_subscription_payments` | `SELECT` | Landlord | `landlord_id = auth.uid()`. Writes strictly via `/api/admin/*` (`service_role`). |
+| `admin_audit_log` | None (Client) | Backend Only | `REVOKE ALL` from `anon` and `authenticated`; written & queried exclusively via `/api/admin/*`. |
+
+---
+
+## 5. Security Hardening & Verification History
+
+| Audit / Milestone | Key Controls Hardened & Verified | Test Suite |
+| :--- | :--- | :--- |
+| **Rounds 1–3** | Sub-account isolation, UUID v4 receipt tokens, fail-closed startup, Helmet/CORS/rate-limiting, confirmation-gated tenant linking. | `npm run test:security` (6 checks) |
+| **Round 4** | Constant-time HMAC-SHA512 webhook verification (`SHA256(secret)` key), table-level `REVOKE UPDATE` + column grants, `MANUAL-` ref prefixing, payment method allow-list, `needs_review` status. | `npm run test:round4` (9 checks) |
+| **Round 5** | Eliminated fabricated fallback data, strict `null` pending role (`/account-pending`) never trusting `user_metadata.role`, `link_tenant_profile()` unlinked-only guard, `ALERT_WEBHOOK_URL` operator alerts, destructive `schema.reset.sql` isolation. | `npm run test:round5` (37 checks) |
+| **Round 6 / Go-Live** | Zero demo strings in operational views, brand-new landlord `CreatePropertyModal` + multi-property switcher, `PAYMENTS_ENABLED=false` review mode, public `/privacy`, `/terms`, `/contact` pages, DOM XSS escaping in `receiptPrinter.js`, Node 22 CI. | `npm run test:round6` (23 checks) & `test:e2e` (13 checks) |
+| **Phase 2 (Billing & Ops)** | Monthly `rent_charges` FIFO allocation, off-by-one due-date verification, failed/pending payment isolation, tenant-paid collection fee breakdown, one-tap `wa.me` WhatsApp reminders + `reminder_log`, persistent DB bed reservations. | `npm run test:billing` (26 checks) |
+| **Superadmin Command Center** | Database-verified `platform_admins`, `/api/admin/*` service-role endpoints, landlord account hold enforcement (`guard.js` + `requireLandlord`), Student Safety Shield, landlord subscription ledger + CSV export, `needs_review` radar, immutable `admin_audit_log`. | `npm run test:superadmin` (28 checks) |
+
+**Total Automated Regression Coverage:** **142 / 142 checks passing** via `npm test` and enforced in GitHub Actions (`.github/workflows/ci.yml` on Node 22).

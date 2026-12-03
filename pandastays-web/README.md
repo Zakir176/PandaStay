@@ -1,74 +1,82 @@
 # 🐼 PandaStays Web Application Package
 
-The core web application package for the PandaStays Student Housing Platform. Contains the Vue 3 single-page application and the Express backend API gateway.
+The core web application package for the PandaStays Student Housing SaaS Platform. Contains the Vue 3 + Tailwind v4 SPA and the Express 5 backend API gateway.
 
 ---
 
-## 🏗️ Architecture & Component Design
-
-The application follows a layered modular architecture:
+## 🏗️ Architecture & Modular Structure
 
 ```
-src/
-├── components/          # Reusable UI widgets, interactive floorplans, and modals
-├── constants/           # Centralized domain enumerations (Roles, Statuses, Methods)
-├── layouts/             # Dual-portal shells (Landlord AppLayout & Student TenantLayout)
-├── lib/                 # Core stores (Auth, Reactive Store, Dynamic Theme Engine)
-├── router/              # Route configuration & role-based beforeEach navigation guards
-├── services/            # Pure data access modules (Property, Tenant, Payment, Report)
-├── utils/               # Data formatting helpers (ZMW Kwacha Currency, Dates, NRC, Phone)
-└── views/               # Route pages (Landlord Operations & Student Resident Portal)
+pandastays-web/
+├── server/              # Express 5 API Gateway (Port 3001, Node >=22)
+│   ├── config/          # Supabase service-role & auth clients
+│   ├── middleware/      # requireUser, requireLandlord (with hold check), requireSuperAdmin
+│   ├── routes/          # payments.js, webhooks.js, receipts.js, admin.js
+│   ├── services/        # lenco.js, reconciliation.js, alerts.js
+│   └── index.js         # Fail-closed entry point & PAYMENTS_ENABLED review mode
+├── src/
+│   ├── components/      # BedGrid, BedIcon, BentoSkeleton, BrandLogo, CreatePropertyModal, Modals
+│   ├── constants/       # Domain enumerations
+│   ├── layouts/         # AppLayout (Landlord), TenantLayout (Resident), AdminLayout (Superadmin)
+│   ├── lib/             # auth.js, store.js, billingEngine.js, adminUtils.js, paymentsStatus.js, receiptPrinter.js, theme.js
+│   ├── router/          # Vue Router & pure unit-tested guard.js (role + account hold isolation)
+│   ├── services/        # propertyService, tenantService, paymentService, billingService, reportService, adminService
+│   ├── utils/           # ZMW formatting, NRC/phone helpers
+│   └── views/           # Landing, Legal (/privacy, /terms, /contact), Landlord (/app), Resident (/tenant), Superadmin (/admin), /account-held, /verify/:id
+├── supabase/
+│   ├── migrations/      # Sequential production SQL migrations (apply in filename order)
+│   ├── schema.reset.sql # DESTRUCTIVE local/throwaway reset only (never run on live DB)
+│   └── seed.sql         # Local demo data only
+└── scripts/             # 142 automated security, billing, superadmin, go-live & E2E tests
 ```
 
 ---
 
-## 🎨 Tactile Bento Grid Design System
+## 🛠️ Development, Production & Testing
 
-The application design is built on the **Bento Grid** design system:
-- **Asymmetric Grid Layouts**: 2:1:1 hero tiering with high visual hierarchy.
-- **Top-Down Bed Silhouette**: Architectural floorplan cards displaying real-time occupancy and payment statuses.
-- **Capsule Pill Elements**: Compact, high-density badge status indicators and actionable buttons.
-- **Dynamic HSL Theming**: 6 curated palettes (`Forest Emerald`, `Savanna Ochre`, `Midnight Slate`, `Kafue Teal`, `Copper Sunset`, `Jacaranda Indigo`) driven by CSS variables in `style.css` and managed via `src/lib/theme.js`.
-- **60fps/120fps Motion**: Hardware-accelerated count-up numbers (`<AnimatedNumber>`) and decelerated entrance animations (`bentoFadeUp`).
+**Prerequisite:** Node.js `>=22.0.0`.
 
----
-
-## 🔌 API & Integration Layer
-
-- **Supabase Client (`src/lib/supabaseClient.js`)**: Real-time subscriptions and standard client-side data queries using anonymous keys bounded by PostgreSQL Row-Level Security (RLS).
-- **Backend Service Role Gateway (`server/`)**: Express service running on Port `3001` handling privileged actions (bypassing RLS safely, HMAC-SHA512 webhook verification, and Lenco STK Push payment requests).
-
----
-
-## 🛠️ Development & Testing
-
-### Running the App Locally
 ```bash
-# Start frontend client (Vite on :5173)
+# Install dependencies
+npm install
+
+# Run Vite frontend (http://localhost:5173)
 npm run dev
 
-# Start backend service (Express on :3001)
-npm run server
-```
+# Run Express API gateway (http://localhost:3001)
+npm run server          # development
+npm start               # production start command (Railway / Render)
 
-### Build & Production Output
-```bash
+# Production bundle
 npm run build
 npm run preview
 ```
 
-### Running Integration Diagnostics
+### Automated Test Suites (142 Checks)
 ```bash
-npm run test:supabase   # Test Supabase connection and tables
-npm run test:rls        # Test Row-Level Security policies
-npm run test:payments   # Test Lenco Mobile Money payment integration
+npm test                # Runs all 7 automated verification suites below
+npm run test:security   # Fail-closed startup, HMAC-SHA512 webhooks, receipt status, R4 SQL
+npm run test:round4     # Signature validation, payment method allow-list, MANUAL- ref safety
+npm run test:round5     # Vercel config, fabricated data audit, role guard, link_tenant_profile, alerts
+npm run test:round6     # Zero demo data, property onboarding, legal routes, PAYMENTS_ENABLED=false boot
+npm run test:billing    # FIFO multi-month allocation, due-date boundaries, fees, wa.me reminders, migrations
+npm run test:superadmin # Superadmin isolation, landlord hold enforcement, WhatsApp nudges, CSV export
+npm run test:e2e        # Phone normalization, mock MoMo, webhook tampering, QR & XSS sanitization
+```
+
+Live Supabase diagnostics (require `.env` credentials):
+```bash
+npm run test:supabase   # Database connectivity check
+npm run test:rls        # Live Row-Level Security multi-tenant test
+npm run test:roles      # Live role isolation check
 ```
 
 ---
 
-## 📚 Related Documentation
-- [Master System README](../README.md)
+## 📚 Documentation Links
+- [Master Repository README](../README.md)
 - [Software Requirements Specification (SRS)](../Docs/SRS.md)
-- [API & Webhook Documentation](../Docs/API.md)
+- [API & Webhook Specification](../Docs/API.md)
 - [Architecture & Security Specification](../Docs/ARCHITECTURE.md)
-- [Design System Specification](../Design.md)
+- [Supabase Migration Guide](supabase/README.md)
+- [Tactile Bento Design System](../Design.md)
