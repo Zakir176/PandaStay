@@ -18,8 +18,13 @@ export const billingService = {
       .order('due_date', { ascending: false })
 
     if (error) {
-      // 42P01 / PGRST205 = relation not yet migrated on remote DB
-      if (error.code === '42P01' || error.code === 'PGRST205' || /rent_charge_balances/i.test(error.message || '')) {
+      // 42P01 / PGRST205 = relation not yet migrated; 42501 = unauthenticated/revoked
+      if (
+        error.code === '42P01' ||
+        error.code === 'PGRST205' ||
+        error.code === '42501' ||
+        /rent_charge_balances/i.test(error.message || '')
+      ) {
         return { charges: [], supported: false }
       }
       throw error

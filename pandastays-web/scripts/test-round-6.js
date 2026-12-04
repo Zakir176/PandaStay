@@ -84,6 +84,7 @@ const failProc = spawn('node', ['server/index.js'], {
   cwd: root,
   env: {
     ...process.env,
+    DOTENV_CONFIG_PATH: '.env.nonexistent',
     NODE_ENV: 'production',
     PAYMENTS_ENABLED: 'false',
     LENCO_SECRET_KEY: '',
@@ -102,6 +103,7 @@ const bootProc = spawn('node', ['server/index.js'], {
   cwd: root,
   env: {
     ...process.env,
+    DOTENV_CONFIG_PATH: '.env.nonexistent',
     NODE_ENV: 'production',
     PORT: String(testPort),
     PAYMENTS_ENABLED: 'false',
