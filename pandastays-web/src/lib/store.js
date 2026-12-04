@@ -55,6 +55,15 @@ export const syncWithSupabase = async () => {
     state.tenancyBilling = {}
     state.reports = []
 
+    // Do not query authenticated-only tables/views while signed out (prevents 401 console spam)
+    if (!user) {
+      state.properties = []
+      state.currentProperty = null
+      state.currentLandlord = null
+      state.reminderLogs = []
+      return
+    }
+
     // 1. Fetch Landlord & Properties
     const { data: properties } = await supabase.from('properties').select('*').order('created_at', { ascending: true })
     state.properties = properties || []

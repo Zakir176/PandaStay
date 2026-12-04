@@ -15,7 +15,7 @@ async function runSecurityTests() {
   // TEST 1: Fail closed by default when NODE_ENV is unset / production and keys missing
   // ----------------------------------------------------------------------------
   console.log('[TEST 1] Testing fail-closed startup without development opt-in...')
-  const proc = spawn('node', ['-e', 'process.env.NODE_ENV="production"; delete process.env.LENCO_SECRET_KEY; delete process.env.SUPABASE_SERVICE_ROLE_KEY; import("./server/index.js")'], {
+  const proc = spawn('node', ['-e', 'process.env.NODE_ENV="production"; process.env.LENCO_SECRET_KEY=""; process.env.SUPABASE_SERVICE_ROLE_KEY=""; import("./server/index.js")'], {
     cwd: process.cwd(),
     env: {
       ...process.env,
