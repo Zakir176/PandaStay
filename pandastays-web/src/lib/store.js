@@ -9,6 +9,7 @@ import {
   synthesizeMonthlyChargesForTenancy,
   buildWhatsAppReminderLink
 } from './billingEngine.js'
+import { normalizeDepositState } from './leaseDepositEngine.js'
 
 const getStoredActivePropertyId = () => {
   try {
@@ -194,14 +195,17 @@ export const syncWithSupabase = async () => {
       }
 
       state.tenants = Array.from(deduplicatedMap.values()).map(t => {
-        const tenancy = scopedTenancies.find(tc => tc.tenant_id === t.id && tc.status === 'active')
-        const bed = state.bedSpaces.find(b => b.id === tenancy?.bed_space_id)
+        const activeTenancy = scopedTenancies.find(tc => tc.tenant_id === t.id && tc.status === 'active')
+        const fallbackTenancy = activeTenancy || scopedTenancies.find(tc => tc.tenant_id === t.id)
+        const bed = state.bedSpaces.find(b => b.id === activeTenancy?.bed_space_id)
+        const fallbackBed = bed || state.bedSpaces.find(b => b.id === fallbackTenancy?.bed_space_id)
         if (bed) {
           bed.tenantId = t.id
           bed.tenantName = t.name
           bed.tenantInitials = t.name.split(' ').map(n => n[0]).join('').substring(0, 2).toUpperCase()
           bed.status = 'occupied'
         }
+        const dep = normalizeDepositState(fallbackTenancy || {})
         return {
           id: t.id,
           name: t.name,
@@ -210,15 +214,43 @@ export const syncWithSupabase = async () => {
           id_number: t.id_number,
           emergency_contact_name: t.emergency_contact_name,
           emergency_contact_phone: t.emergency_contact_phone,
-          bed_label: bed?.label || (tenancy ? 'Bed Space' : 'Unallocated'),
-          bed_id: bed?.id || null,
-          room_number: bed?.label?.match(/\d+/)?.[0] || '',
-          deposit_amount: 1250,
-          deposit_status: 'held',
-          status: tenancy ? 'active' : 'unassigned',
-          tenancy_id: tenancy?.id
+          bed_label: fallbackBed?.label || (fallbackTenancy ? 'Bed Space' : 'Unallocated'),
+          bed_id: fallbackBed?.id || null,
+          room_number: fallbackBed?.label?.match(/\d+/)?.[0] || '',
+          rent_amount: Number(fallbackTenancy?.rent_amount ?? fallbackBed?.rent_amount ?? 0),
+          start_date: fallbackTenancy?.start_date || null,
+          end_date: fallbackTenancy?.end_date || null,
+          billing_cycle: fallbackTenancy?.billing_cycle || 'monthly',
+          ...dep,
+          status: activeTenancy ? 'active' : (fallbackTenancy?.status || 'unassigned'),
+          tenancy_id: fallbackTenancy?.id || null
         }
       })
+
+      // Enrich tenancies (both active and ended) for Leases & Security Deposits views
+      const tenantsById = new Map((dbTenants || []).map(t => [t.id, t]))
+      state.tenancies = [...scopedTenancies]
+        .sort((a, b) => {
+          if (a.status !== b.status) return a.status === 'active' ? -1 : 1
+          return String(b.start_date || '').localeCompare(String(a.start_date || ''))
+        })
+        .map(tc => {
+          const tenantRow = tenantsById.get(tc.tenant_id) || {}
+          const bed = state.bedSpaces.find(b => b.id === tc.bed_space_id)
+          const room = state.rooms.find(r => r.id === bed?.room_id)
+          const dep = normalizeDepositState(tc)
+          return {
+            ...tc,
+            rent_amount: Number(tc.rent_amount ?? bed?.rent_amount ?? 0),
+            tenant_name: tenantRow.name || 'Student Tenant',
+            tenant_email: tenantRow.email || '',
+            tenant_phone: tenantRow.phone || '',
+            id_number: tenantRow.id_number || '',
+            bed_label: bed?.label || 'Bed Space',
+            room_number: room?.room_number || bed?.label?.match(/\d+/)?.[0] || '',
+            ...dep
+          }
+        })
     }
 
     const activeTenancyIds = new Set(scopedTenancies.map(tc => tc.id))
@@ -721,6 +753,13 @@ export const useStore = () => {
       targetBed.paymentStatus = 'paid'
     }
 
+    const initialDeposit = normalizeDepositState({
+      deposit_amount: Number(tenantData.depositAmount || 0),
+      deposit_status: Number(tenantData.depositAmount || 0) > 0 ? 'held' : 'none'
+    })
+    const startDate = tenantData.startDate || new Date().toISOString().slice(0, 10)
+    const rentAmount = Number(tenantData.rentAmount || targetBed?.rent_amount || 0)
+
     const newOrUpdatedTenant = {
       id: tenantId,
       name: tenant.name,
@@ -731,9 +770,12 @@ export const useStore = () => {
       emergency_contact_phone: tenant.emergency_contact_phone,
       bed_label: targetBed?.label || 'Bed Space',
       bed_id: tenantData.bedSpaceId,
-      room_number: targetBed?.label?.match(/\d+/)?.[0] || '101',
-      deposit_amount: 1250,
-      deposit_status: 'held',
+      room_number: targetBed?.label?.match(/\d+/)?.[0] || '',
+      rent_amount: rentAmount,
+      start_date: startDate,
+      end_date: tenantData.endDate || null,
+      billing_cycle: tenantData.billingCycle || 'monthly',
+      ...initialDeposit,
       status: 'active',
       tenancy_id: tenancyId
     }
@@ -744,6 +786,24 @@ export const useStore = () => {
     } else {
       state.tenants.push(newOrUpdatedTenant)
     }
+
+    state.tenancies.unshift({
+      id: tenancyId,
+      tenant_id: tenantId,
+      bed_space_id: tenantData.bedSpaceId,
+      start_date: startDate,
+      end_date: tenantData.endDate || null,
+      rent_amount: rentAmount,
+      billing_cycle: tenantData.billingCycle || 'monthly',
+      status: 'active',
+      tenant_name: tenant.name,
+      tenant_email: tenant.email,
+      tenant_phone: tenant.phone,
+      id_number: tenant.id_number,
+      bed_label: targetBed?.label || 'Bed Space',
+      room_number: targetBed?.label?.match(/\d+/)?.[0] || '',
+      ...initialDeposit
+    })
 
     // If bed was previously reserved, clear its reservation entry
     try {
@@ -1029,6 +1089,34 @@ export const useStore = () => {
     return newReminder
   }
 
+  // Renew an active tenancy in Supabase and resync live state
+  const renewLeaseTenancy = async (tenancyId, { newEndDate, newRentAmount = null } = {}) => {
+    const updated = await tenantService.renewTenancy(tenancyId, { newEndDate, newRentAmount })
+    await syncWithSupabase()
+    return updated
+  }
+
+  // End a tenancy in Supabase, release its bed-space to vacant, and resync live state
+  const endLeaseTenancy = async (tenancyId, bedSpaceId, { endDate = new Date().toISOString().slice(0, 10) } = {}) => {
+    const updated = await tenantService.endTenancy(tenancyId, bedSpaceId, { endDate })
+    await syncWithSupabase()
+    return updated
+  }
+
+  // Record a security deposit held in escrow in Supabase and resync live state
+  const recordTenancyDeposit = async (tenancyId, { depositAmount }) => {
+    const updated = await tenantService.recordDeposit(tenancyId, { depositAmount })
+    await syncWithSupabase()
+    return updated
+  }
+
+  // Process a security deposit refund (with optional deductions) in Supabase and resync live state
+  const refundTenancyDeposit = async (tenancyId, payload) => {
+    const result = await tenantService.processDepositRefund(tenancyId, payload)
+    await syncWithSupabase()
+    return result
+  }
+
   return {
     state,
     roomsWithBeds,
@@ -1051,6 +1139,10 @@ export const useStore = () => {
     addReport,
     reorderReport,
     updateReportStatus,
-    triggerWhatsAppReminder
+    triggerWhatsAppReminder,
+    renewLeaseTenancy,
+    endLeaseTenancy,
+    recordTenancyDeposit,
+    refundTenancyDeposit
   }
 }

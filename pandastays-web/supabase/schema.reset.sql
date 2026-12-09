@@ -192,6 +192,15 @@ CREATE TABLE tenancies (
     rent_amount NUMERIC(12, 2) NOT NULL,
     billing_cycle VARCHAR(50) NOT NULL DEFAULT 'monthly', -- 'monthly' or 'semester'
     status tenancy_status NOT NULL DEFAULT 'active',
+    deposit_amount NUMERIC(12, 2) NOT NULL DEFAULT 0.00 CHECK (deposit_amount >= 0),
+    deposit_status VARCHAR(24) NOT NULL DEFAULT 'none' CHECK (deposit_status IN ('none', 'held', 'partially_refunded', 'refunded')),
+    deposit_deduction NUMERIC(12, 2) NOT NULL DEFAULT 0.00 CHECK (deposit_deduction >= 0),
+    deposit_deduction_notes TEXT,
+    deposit_refunded_at TIMESTAMP WITH TIME ZONE,
+    deposit_refund_method VARCHAR(50),
+    deposit_refund_reference VARCHAR(120),
+    renewed_at TIMESTAMP WITH TIME ZONE,
+    ended_at TIMESTAMP WITH TIME ZONE,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW() NOT NULL
 );
 
