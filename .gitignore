@@ -33,5 +33,9 @@ pnpm-debug.log*
 # Media & large binaries
 *.mp4
 Docs/*.mp4
+screenshots-export/
+launch-video-studio/
+scenes.json
+demo-capture-setup.mjs
 .DS_Store
 Thumbs.db

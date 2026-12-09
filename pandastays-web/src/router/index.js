@@ -1,36 +1,40 @@
 import { createRouter, createWebHistory } from 'vue-router'
-import AppLayout from '../layouts/AppLayout.vue'
-import TenantLayout from '../layouts/TenantLayout.vue'
-import AdminLayout from '../layouts/AdminLayout.vue'
-import {
-  LandingPage,
-  Dashboard,
-  Rooms,
-  Financials,
-  Maintenance,
-  Leases,
-  Deposits,
-  Tenants,
-  TenantProfile,
-  Settings,
-  TenantPortal,
-  TenantPayments,
-  TenantMaintenance,
-  TenantLease,
-  TenantCheckout,
-  PublicVerification,
-  PrivacyPolicy,
-  TermsOfService,
-  ContactPage,
-  AccountHeld,
-  AdminDashboard,
-  AdminLandlords,
-  AdminSubscriptions,
-  AdminAuditAndReviews
-} from '../views'
-import AccountPending from '../views/AccountPending.vue'
 import { useAuth, initAuth } from '../lib/auth'
 import { resolveGuardRedirect } from './guard'
+
+// Lazy-loaded layouts & views for per-portal code-splitting (faster loads on Zambian 3G/4G)
+const AppLayout = () => import('../layouts/AppLayout.vue')
+const TenantLayout = () => import('../layouts/TenantLayout.vue')
+const AdminLayout = () => import('../layouts/AdminLayout.vue')
+
+const LandingPage = () => import('../views/LandingPage.vue')
+const PublicVerification = () => import('../views/PublicVerification.vue')
+const PrivacyPolicy = () => import('../views/PrivacyPolicy.vue')
+const TermsOfService = () => import('../views/TermsOfService.vue')
+const ContactPage = () => import('../views/ContactPage.vue')
+const AccountPending = () => import('../views/AccountPending.vue')
+const AccountHeld = () => import('../views/AccountHeld.vue')
+
+const AdminDashboard = () => import('../views/AdminDashboard.vue')
+const AdminLandlords = () => import('../views/AdminLandlords.vue')
+const AdminSubscriptions = () => import('../views/AdminSubscriptions.vue')
+const AdminAuditAndReviews = () => import('../views/AdminAuditAndReviews.vue')
+
+const Dashboard = () => import('../views/Dashboard.vue')
+const Rooms = () => import('../views/Rooms.vue')
+const Financials = () => import('../views/Financials.vue')
+const Maintenance = () => import('../views/Maintenance.vue')
+const Leases = () => import('../views/Leases.vue')
+const Deposits = () => import('../views/Deposits.vue')
+const Tenants = () => import('../views/Tenants.vue')
+const TenantProfile = () => import('../views/TenantProfile.vue')
+const Settings = () => import('../views/Settings.vue')
+
+const TenantPortal = () => import('../views/TenantPortal.vue')
+const TenantPayments = () => import('../views/TenantPayments.vue')
+const TenantMaintenance = () => import('../views/TenantMaintenance.vue')
+const TenantLease = () => import('../views/TenantLease.vue')
+const TenantCheckout = () => import('../views/TenantCheckout.vue')
 
 const routes = [
   // ─── Public Landing Site ───

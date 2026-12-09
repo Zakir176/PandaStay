@@ -1,9 +1,16 @@
 import { supabase } from '../lib/supabaseClient'
+import { validateDepositRecord, validateDepositRefund } from '../lib/leaseDepositEngine'
 
 /**
  * Tenant & Tenancy Data Service
- * Handles onboarding, reservations, and lease allocations.
+ * Handles onboarding, reservations, lease lifecycle, and security deposit escrow.
  */
+
+const isMissingColumnError = (err) => {
+  const msg = String(err?.message || '').toLowerCase()
+  const code = String(err?.code || '')
+  return code === '42703' || code === 'PGRST204' || msg.includes('column') && msg.includes('does not exist') || msg.includes('schema cache')
+}
 
 export const tenantService = {
   /**
@@ -94,7 +101,9 @@ export const tenantService = {
     bedSpaceId,
     rentAmount,
     startDate = new Date().toISOString().substring(0, 10),
-    billingCycle = 'monthly'
+    endDate = null,
+    billingCycle = 'monthly',
+    depositAmount = 0
   }) {
     if (!bedSpaceId) throw new Error('A bed space is required.')
     if (!(Number(rentAmount) > 0)) throw new Error('A valid rent amount is required.')
@@ -104,15 +113,36 @@ export const tenantService = {
       name, email, phone, idNumber, emergencyName, emergencyPhone
     })
 
-    // 2. Create Tenancy
-    const { data: tenancy, error: tenancyErr } = await supabase.from('tenancies').insert({
+    // 2. Create Tenancy (include deposit columns when depositAmount > 0, falling back gracefully if migration not yet applied)
+    const cleanDeposit = Number(depositAmount) > 0 ? Number(Number(depositAmount).toFixed(2)) : 0
+    const baseTenancyPayload = {
       bed_space_id: bedSpaceId,
       tenant_id: tenantId,
       start_date: startDate,
+      ...(endDate ? { end_date: endDate } : {}),
       rent_amount: Number(rentAmount),
       billing_cycle: billingCycle,
       status: 'active'
-    }).select().single()
+    }
+    const fullTenancyPayload = cleanDeposit > 0
+      ? { ...baseTenancyPayload, deposit_amount: cleanDeposit, deposit_status: 'held' }
+      : baseTenancyPayload
+
+    let { data: tenancy, error: tenancyErr } = await supabase
+      .from('tenancies')
+      .insert(fullTenancyPayload)
+      .select()
+      .single()
+
+    if (tenancyErr && cleanDeposit > 0 && isMissingColumnError(tenancyErr)) {
+      const retry = await supabase
+        .from('tenancies')
+        .insert(baseTenancyPayload)
+        .select()
+        .single()
+      tenancy = retry.data
+      tenancyErr = retry.error
+    }
 
     if (tenancyErr) throw tenancyErr
 
@@ -146,9 +176,164 @@ export const tenantService = {
   async releaseBed(bedSpaceId) {
     const { error } = await supabase
       .from('bed_spaces')
-      .update({ status: 'vacant' })
+      .update({
+        status: 'vacant',
+        reserved_by_name: null,
+        reserved_by_phone: null,
+        reservation_notes: null,
+        reserved_at: null,
+        reserved_until: null
+      })
       .eq('id', bedSpaceId)
+    if (error && isMissingColumnError(error)) {
+      const retry = await supabase
+        .from('bed_spaces')
+        .update({ status: 'vacant' })
+        .eq('id', bedSpaceId)
+      if (retry.error) throw retry.error
+      return true
+    }
     if (error) throw error
     return true
+  },
+
+  /**
+   * Renew an existing tenancy with a new end date and optional updated monthly rent.
+   */
+  async renewTenancy(tenancyId, { newEndDate, newRentAmount = null } = {}) {
+    if (!tenancyId) throw new Error('A tenancy ID is required to renew a lease.')
+    if (!newEndDate || !/^\d{4}-\d{2}-\d{2}$/.test(String(newEndDate))) {
+      throw new Error('Select a valid renewal end date (YYYY-MM-DD).')
+    }
+    const baseUpdate = {
+      end_date: newEndDate,
+      status: 'active'
+    }
+    if (newRentAmount !== null && newRentAmount !== undefined && newRentAmount !== '') {
+      const parsed = Number(newRentAmount)
+      if (!Number.isFinite(parsed) || parsed <= 0) {
+        throw new Error('Monthly rent must be greater than ZMW 0.')
+      }
+      baseUpdate.rent_amount = Number(parsed.toFixed(2))
+    }
+
+    const fullUpdate = { ...baseUpdate, renewed_at: new Date().toISOString() }
+    let { data, error } = await supabase
+      .from('tenancies')
+      .update(fullUpdate)
+      .eq('id', tenancyId)
+      .select()
+      .single()
+
+    if (error && isMissingColumnError(error)) {
+      const retry = await supabase
+        .from('tenancies')
+        .update(baseUpdate)
+        .eq('id', tenancyId)
+        .select()
+        .single()
+      data = retry.data
+      error = retry.error
+    }
+    if (error) throw error
+    return data
+  },
+
+  /**
+   * End an active tenancy in Supabase and immediately release its bed-space back to vacant.
+   */
+  async endTenancy(tenancyId, bedSpaceId, { endDate = new Date().toISOString().slice(0, 10) } = {}) {
+    if (!tenancyId) throw new Error('A tenancy ID is required to end a lease.')
+    const baseUpdate = {
+      status: 'ended',
+      end_date: endDate
+    }
+    const fullUpdate = { ...baseUpdate, ended_at: new Date().toISOString() }
+
+    let { data, error } = await supabase
+      .from('tenancies')
+      .update(fullUpdate)
+      .eq('id', tenancyId)
+      .select()
+      .single()
+
+    if (error && isMissingColumnError(error)) {
+      const retry = await supabase
+        .from('tenancies')
+        .update(baseUpdate)
+        .eq('id', tenancyId)
+        .select()
+        .single()
+      data = retry.data
+      error = retry.error
+    }
+    if (error) throw error
+
+    if (bedSpaceId) {
+      await this.releaseBed(bedSpaceId)
+    }
+
+    return data
+  },
+
+  /**
+   * Record or update a held security deposit for a tenancy in Supabase.
+   */
+  async recordDeposit(tenancyId, { depositAmount }) {
+    if (!tenancyId) throw new Error('A tenancy ID is required to record a deposit.')
+    const { depositAmount: cleanAmount } = validateDepositRecord({ depositAmount })
+
+    const { data, error } = await supabase
+      .from('tenancies')
+      .update({
+        deposit_amount: cleanAmount,
+        deposit_status: 'held',
+        deposit_deduction: 0,
+        deposit_deduction_notes: null,
+        deposit_refunded_at: null,
+        deposit_refund_method: null,
+        deposit_refund_reference: null
+      })
+      .eq('id', tenancyId)
+      .select()
+      .single()
+
+    if (error) {
+      if (isMissingColumnError(error)) {
+        throw new Error('Security deposit columns are not yet enabled in Supabase. Run migration 20261209_leases_and_deposits.sql first.')
+      }
+      throw error
+    }
+    return data
+  },
+
+  /**
+   * Process a security deposit refund (with optional damage/key deduction) in Supabase.
+   */
+  async processDepositRefund(tenancyId, payload) {
+    if (!tenancyId) throw new Error('A tenancy ID is required to process a deposit refund.')
+    const validated = validateDepositRefund(payload)
+
+    const { data, error } = await supabase
+      .from('tenancies')
+      .update({
+        deposit_status: validated.nextStatus,
+        deposit_deduction: validated.deductionAmount,
+        deposit_deduction_notes: validated.deductionNotes,
+        deposit_refunded_at: new Date().toISOString(),
+        deposit_refund_method: validated.refundMethod,
+        deposit_refund_reference: validated.refundReference
+      })
+      .eq('id', tenancyId)
+      .select()
+      .single()
+
+    if (error) {
+      if (isMissingColumnError(error)) {
+        throw new Error('Security deposit columns are not yet enabled in Supabase. Run migration 20261209_leases_and_deposits.sql first.')
+      }
+      throw error
+    }
+    return { tenancy: data, ...validated }
   }
 }

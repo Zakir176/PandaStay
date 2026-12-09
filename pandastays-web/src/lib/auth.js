@@ -220,6 +220,68 @@ export const initAuth = () => {
   return authInitPromise
 }
 
+// Translate raw Supabase/network errors into clear, human-readable messages
+// (never leaks raw "{}" or opaque JSON payloads to the UI).
+export function formatAuthError(error, fallback = 'Something went wrong. Please try again.') {
+  const status = error?.status
+  const code = String(error?.code || '').toLowerCase()
+  const rawMsg = typeof error === 'string'
+    ? error.trim()
+    : typeof error?.message === 'string'
+      ? error.message.trim()
+      : ''
+
+  const normalized = rawMsg.toLowerCase()
+  const isOpaque = !rawMsg || rawMsg === '{}' || rawMsg === '[]' || rawMsg === '[object Object]'
+
+  if (
+    status === 429 ||
+    code === 'over_email_send_rate_limit' ||
+    normalized.includes('rate limit') ||
+    normalized.includes('too many')
+  ) {
+    return 'Too many attempts. Please wait a few minutes and try again.'
+  }
+
+  if (
+    normalized.includes('sending confirmation') ||
+    normalized.includes('sending magic link') ||
+    normalized.includes('sending recovery') ||
+    normalized.includes('smtp')
+  ) {
+    return 'We could not send your verification email right now. Please try again shortly or contact PandaStays support.'
+  }
+
+  if (normalized.includes('invalid login credentials')) {
+    return 'Incorrect email or password. Please check your details and try again.'
+  }
+
+  if (normalized.includes('email not confirmed')) {
+    return 'Please confirm your email address using the link sent to your inbox before signing in.'
+  }
+
+  if (normalized.includes('user already registered') || normalized.includes('already been registered')) {
+    return 'An account with this email already exists. Switch to Sign In to continue.'
+  }
+
+  if (normalized.includes('password should be at least')) {
+    return 'Please choose a password that is at least 6 characters long.'
+  }
+
+  if (normalized.includes('failed to fetch') || normalized.includes('network')) {
+    return 'Could not connect to the server. Please check your internet connection and try again.'
+  }
+
+  if (isOpaque) {
+    if (status >= 500 || code === 'unexpected_failure') {
+      return 'The authentication service hit a temporary error (such as email delivery). Please try again shortly.'
+    }
+    return fallback
+  }
+
+  return rawMsg
+}
+
 export const useAuth = () => {
   const isAuthenticated = computed(() => Boolean(currentUser.value))
 
@@ -234,7 +296,7 @@ export const useAuth = () => {
       })
 
       if (error || !data?.user) {
-        authError.value = error?.message || 'Invalid login credentials'
+        authError.value = formatAuthError(error, 'Incorrect email or password. Please try again.')
         return { success: false, error: authError.value }
       }
 
@@ -242,7 +304,7 @@ export const useAuth = () => {
       await loadProfile(data.user)
       return { success: true, user: data.user }
     } catch (err) {
-      authError.value = err.message || 'Invalid login credentials'
+      authError.value = formatAuthError(err, 'Unable to sign in right now. Please try again.')
       return { success: false, error: authError.value }
     } finally {
       isLoading.value = false
@@ -267,21 +329,12 @@ export const useAuth = () => {
       })
 
       if (error) {
-        const isRateLimit = error.status === 429 ||
-          error.code === 'over_email_send_rate_limit' ||
-          error.message?.toLowerCase().includes('rate limit') ||
-          error.message?.toLowerCase().includes('too many')
-
-        if (isRateLimit) {
-          authError.value = 'Too many attempts, please try again in a few minutes.'
-        } else {
-          authError.value = error.message || 'Failed to create account'
-        }
+        authError.value = formatAuthError(error, 'Unable to create your account right now. Please try again.')
         return { success: false, error: authError.value }
       }
 
       if (!data?.user) {
-        authError.value = 'Failed to create user account'
+        authError.value = 'Unable to create your account right now. Please try again.'
         return { success: false, error: authError.value }
       }
 
@@ -289,7 +342,7 @@ export const useAuth = () => {
       await loadProfile(data.user)
       return { success: true, user: data.user }
     } catch (err) {
-      authError.value = err.message || 'Failed to create account'
+      authError.value = formatAuthError(err, 'Unable to create your account right now. Please try again.')
       return { success: false, error: authError.value }
     } finally {
       isLoading.value = false
@@ -310,7 +363,7 @@ export const useAuth = () => {
       if (error) throw error
       return { success: true, message: 'Magic link dispatched to your inbox!' }
     } catch (err) {
-      authError.value = err.message || 'Failed to send magic link'
+      authError.value = formatAuthError(err, 'Could not send magic link right now. Please try again.')
       return { success: false, error: authError.value }
     } finally {
       isLoading.value = false

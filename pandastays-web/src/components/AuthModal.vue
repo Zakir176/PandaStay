@@ -47,8 +47,14 @@ const successMessage = ref('')
 
 const handleClose = () => {
   successMessage.value = ''
+  authError.value = null
   emit('close')
 }
+
+watch([authMode, activeRole], () => {
+  authError.value = null
+  successMessage.value = ''
+})
 
 const handleSubmit = async () => {
   successMessage.value = ''

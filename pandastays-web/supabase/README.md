@@ -10,6 +10,7 @@
 4. `migrations/20261202_billing_monthly.sql`
 5. `migrations/20261203_reservations_and_reminders.sql`
 6. `migrations/20261204_superadmin_subscriptions.sql`
+7. `migrations/20261209_leases_and_deposits.sql`
 
 New changes go in a new, later-dated migration file. Never edit an applied one.
 
