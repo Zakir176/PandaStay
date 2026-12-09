@@ -73,7 +73,7 @@ CREATE TABLE landlords (
     account_status VARCHAR(30) NOT NULL DEFAULT 'active' CHECK (account_status IN ('active', 'on_hold', 'suspended', 'pending_approval')),
     hold_reason TEXT,
     held_at TIMESTAMP WITH TIME ZONE,
-    subscription_plan VARCHAR(50) NOT NULL DEFAULT 'pilot_free' CHECK (subscription_plan IN ('pilot_free', 'starter', 'growth', 'enterprise')),
+    subscription_plan VARCHAR(50) NOT NULL DEFAULT 'pilot_free' CHECK (subscription_plan IN ('pilot_free', 'bronze', 'silver', 'gold', 'platinum', 'starter', 'growth', 'enterprise')),
     monthly_subscription_fee NUMERIC(12, 2) NOT NULL DEFAULT 0.00 CHECK (monthly_subscription_fee >= 0),
     subscription_paid_until DATE,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW() NOT NULL
