@@ -2,6 +2,12 @@
 import { ref, computed, onMounted } from 'vue'
 import { adminService } from '../services/adminService'
 import { BentoSkeleton } from '../components'
+import {
+  ADMIN_PLAN_PRESETS,
+  LEGACY_PLAN_LABELS,
+  formatSubscriptionPlanLabel,
+  getDefaultFeeForPlan
+} from '../lib/pricingPlans'
 
 const isLoading = ref(true)
 const errorMessage = ref('')
@@ -115,6 +121,13 @@ const openEditModal = (landlord) => {
     monthly_subscription_fee: Number(landlord.monthly_subscription_fee || 0),
     subscription_paid_until: landlord.subscription_paid_until || '',
     lenco_subaccount_id: landlord.lenco_subaccount_id || ''
+  }
+}
+
+const handlePlanPresetChange = () => {
+  const defaultFee = getDefaultFeeForPlan(editForm.value.subscription_plan)
+  if (defaultFee !== null) {
+    editForm.value.monthly_subscription_fee = defaultFee
   }
 }
 
@@ -284,15 +297,15 @@ const presetReasons = [
             </td>
 
             <td class="py-3.5 px-3 font-data-mono">
-              <span class="badge-pill bg-surface-dim text-on-surface capitalize text-[10px] font-bold">
-                {{ (l.subscription_plan || 'pilot_free').replace('_', ' ') }}
+              <span class="badge-pill bg-surface-dim text-on-surface text-[10px] font-bold">
+                {{ formatSubscriptionPlanLabel(l.subscription_plan) }}
               </span>
               <p class="font-bold text-primary mt-1">
                 ZMW {{ Number(l.monthly_subscription_fee || 0).toLocaleString() }}/mo
               </p>
               <p class="text-[10px] text-on-surface-variant mt-0.5">
                 <template v-if="l.subscription_paid_until">Paid until {{ l.subscription_paid_until }}</template>
-                <template v-else-if="l.subscription_plan === 'pilot_free'">Pilot period</template>
+                <template v-else-if="l.subscription_plan === 'pilot_free'">First month free</template>
                 <template v-else>Not paid yet</template>
               </p>
             </td>
@@ -537,11 +550,20 @@ const presetReasons = [
           <div class="grid grid-cols-2 gap-3">
             <div class="space-y-1">
               <label class="font-bold uppercase text-on-surface-variant block">Subscription Plan</label>
-              <select v-model="editForm.subscription_plan" class="w-full px-3 py-2 rounded-xl bg-surface-dim border border-border-card text-sm">
-                <option value="pilot_free">Pilot Free</option>
-                <option value="starter">Starter</option>
-                <option value="growth">Growth</option>
-                <option value="enterprise">Enterprise</option>
+              <select
+                v-model="editForm.subscription_plan"
+                @change="handlePlanPresetChange"
+                class="w-full px-3 py-2 rounded-xl bg-surface-dim border border-border-card text-sm"
+              >
+                <option v-for="preset in ADMIN_PLAN_PRESETS" :key="preset.id" :value="preset.id">
+                  {{ preset.label }}
+                </option>
+                <option
+                  v-if="LEGACY_PLAN_LABELS[editForm.subscription_plan]"
+                  :value="editForm.subscription_plan"
+                >
+                  {{ LEGACY_PLAN_LABELS[editForm.subscription_plan] }}
+                </option>
               </select>
             </div>
             <div class="space-y-1">
