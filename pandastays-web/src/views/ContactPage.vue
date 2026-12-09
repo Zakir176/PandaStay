@@ -1,6 +1,9 @@
 <script setup>
 import BrandLogo from '../components/BrandLogo.vue'
-const supportEmail = 'support@pandastays.zm'
+import { CONTACT_INFO, buildWhatsAppUrl } from '../lib/pricingPlans'
+
+const supportEmail = CONTACT_INFO.supportEmail
+const whatsappHref = buildWhatsAppUrl()
 </script>
 
 <template>
@@ -31,8 +34,43 @@ const supportEmail = 'support@pandastays.zm'
         </span>
         <h1 class="text-3xl font-bold tracking-tight text-on-surface">Contact PandaStays</h1>
         <p class="text-sm text-on-surface-variant max-w-2xl">
-          Serving student boarding houses around the University of Zambia (Lusaka) and the Copperbelt University (Kitwe). Reach out for landlord onboarding, payment support, or partner inquiries.
+          Serving student boarding houses around the University of Zambia (Lusaka) and the Copperbelt University (Kitwe). Reach out for landlord onboarding, pricing walkthroughs, or payment support.
         </p>
+      </div>
+
+      <!-- Direct Founder Contact Hero Card -->
+      <div class="card-bento-hero bg-topo-dark p-6 md:p-7 text-white flex flex-col sm:flex-row sm:items-center justify-between gap-5">
+        <div class="space-y-1.5">
+          <span class="badge-pill bg-primary-accent/20 text-primary-accent border border-primary-accent/35 text-[10px] font-bold uppercase tracking-wider">
+            Direct Onboarding &amp; Sales
+          </span>
+          <h2 class="text-xl font-bold font-headline text-white">{{ CONTACT_INFO.name }}</h2>
+          <p class="text-xs text-white/75">
+            {{ CONTACT_INFO.role }} &bull; Start with your <strong class="text-white">first month free</strong> (billing starts in Month 2).
+          </p>
+          <p class="font-data-mono text-base font-bold text-primary-accent pt-1">
+            {{ CONTACT_INFO.phoneDisplay }}
+          </p>
+        </div>
+        <div class="flex flex-wrap items-center gap-2.5 shrink-0">
+          <a
+            :href="whatsappHref"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="btn-pill-primary text-xs py-2.5 px-5 bg-surface hover:bg-surface-dim"
+            style="color: var(--color-hero-dark); background-color: var(--color-surface);"
+          >
+            <span class="material-symbols-outlined text-[16px]">chat</span>
+            <span>WhatsApp Zakir</span>
+          </a>
+          <a
+            :href="CONTACT_INFO.telHref"
+            class="btn-pill-outline text-xs py-2.5 px-4 text-white border-white/25 hover:bg-white/10"
+          >
+            <span class="material-symbols-outlined text-[16px]">call</span>
+            <span>Call Directly</span>
+          </a>
+        </div>
       </div>
 
       <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -55,7 +93,7 @@ const supportEmail = 'support@pandastays.zm'
           </div>
           <h2 class="font-bold text-sm text-on-surface">Service Regions</h2>
           <p class="text-xs text-on-surface-variant leading-relaxed">
-            Lusaka (UNZA / Northmead / Great East Road corridor) and Kitwe (CBU / Riverside corridor), Zambia.
+            {{ CONTACT_INFO.regions }}
           </p>
           <span class="inline-block text-xs font-semibold text-on-surface">Republic of Zambia</span>
         </div>
@@ -76,7 +114,7 @@ const supportEmail = 'support@pandastays.zm'
         <div>
           <h3 class="font-bold text-sm text-on-surface">Student Resident Inquiry?</h3>
           <p class="text-xs text-on-surface-variant mt-1">
-            For room allocations, lease renewals, or security deposits, contact your boarding house landlord directly. For digital receipt or Mobile Money reference checks, email us with your receipt number.
+            For room allocations, lease renewals, or security deposits, contact your boarding house landlord directly. For digital receipt or Mobile Money reference checks, email or WhatsApp us with your receipt number.
           </p>
         </div>
         <a :href="`mailto:${supportEmail}?subject=PandaStays%20Support%20Inquiry`" class="btn-pill-primary text-xs shrink-0 justify-center">
