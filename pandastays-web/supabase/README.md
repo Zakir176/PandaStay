@@ -11,6 +11,7 @@
 5. `migrations/20261203_reservations_and_reminders.sql`
 6. `migrations/20261204_superadmin_subscriptions.sql`
 7. `migrations/20261209_leases_and_deposits.sql`
+8. `migrations/20261210_pricing_tiers.sql`
 
 New changes go in a new, later-dated migration file. Never edit an applied one.
 

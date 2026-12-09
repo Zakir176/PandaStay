@@ -76,17 +76,24 @@ narration, and a ducked procedural tech launch soundtrack.
      any custom `--bgm ./track.mp3`.
    - Automatically extends scene durations in `manifest.json` if narration is
      longer than the recorded clip so speech never clips or overlaps.
-3. **Stage 3 — Remotion Motion Composition (`remotion-template/`):**
-   Composites the captured MP4 clips inside a crisp, rock-solid browser window
-   (zero ongoing wobble after spring entrance) over an animated brand radial
-   mesh + subtle dot-grid backdrop, syncing voiceover `<Audio>` tracks, dynamic
-   background music ducking (`0.48` on title cards / transitions, `0.24` during
-   narration), subtle synthesized UI click tap SFX (`click.mp3`), kinetic intro
-   & outro CTA cards with feature pills, **Screen-Studio cubic-bezier focal
-   dolly-in / hold / dolly-out camera zoom** (strictly edge-clamped so borders
-   never clip), floating feature callouts, editorial captions, and a live bottom
-   chapter progress bar. Supports both `1920x1080` (`LaunchDemo`) and
-   `1080x1920` (`LaunchDemoVertical`) formats.
+3. **Stage 3 — Remotion Cinema Motion Composition (`remotion-template/`):**
+   - **Act 0 Cold-Open Hook (`coldOpenLines`):** High-energy kinetic pain-point
+     flashes with animated accent strikethrough synced to the filtered tension
+     intro & rising air sweep of the 3-act soundtrack.
+   - **Act 1 Beat-Drop Brand Reveal:** Sub-bass boom + shimmer (`impact.mp3`),
+     real brand SVG mark (`logoSvgPath`) in a glowing glass icon, and
+     staggered word-by-word kinetic typography.
+   - **Acts 2..N Full-App Interactive Walkthrough:** Overlapping cross-dissolve
+     transitions (`10 frames`) with stereo air-whoosh SFX (`whoosh.mp3`),
+     rock-solid Arc/macOS glass browser frame with top-edge light sheen,
+     **Screen-Studio cubic-bezier main-content camera zoom** (strictly clamped
+     so sidebars never steal focus and borders never clip), synced tactile click
+     SFX (`click.mp3`), floating corner feature highlight pills (`calloutPill`),
+     editorial captions, and global bottom progress bar.
+   - **Grand Finale Outro:** Brand logo lockup, kinetic CTA headline, Bento
+     highlight pills, animated CTA URL pill (`ctaUrl`), and impact boom.
+   - Supports both `1920x1080` (`LaunchDemo`) and `1080x1920`
+     (`LaunchDemoVertical`) formats.
 4. **Stage 4 — Final Render:**
    Exports a crisp `1920x1080` (or `1080x1920` vertical) `H.264` + `AAC` MP4
    via Remotion CLI.

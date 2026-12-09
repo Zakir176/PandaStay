@@ -5,6 +5,13 @@ import AuthModal from '../components/AuthModal.vue'
 import BrandLogo from '../components/BrandLogo.vue'
 import { applyTheme } from '../lib/theme'
 import { useAuth } from '../lib/auth'
+import {
+  PRICING_PLANS,
+  LAUNCH_OFFER,
+  CONTACT_INFO,
+  buildPlanWhatsAppUrl,
+  buildWhatsAppUrl
+} from '../lib/pricingPlans'
 
 const router = useRouter()
 const route = useRoute()
@@ -253,6 +260,7 @@ const getBedPreviewClass = (status) => {
         <div class="hidden md:flex items-center gap-8 text-sm font-medium text-on-surface-variant">
           <a href="#features" class="hover:text-primary transition-colors">Features</a>
           <a href="#how-it-works" class="hover:text-primary transition-colors">How It Works</a>
+          <a href="#pricing" class="hover:text-primary transition-colors">Pricing</a>
           <a href="#why-pandastays" class="hover:text-primary transition-colors">Why PandaStays</a>
         </div>
 
@@ -522,6 +530,226 @@ const getBedPreviewClass = (status) => {
       </div>
     </section>
 
+    <!-- ─── PRICING SECTION (BENTO TIERS) ─── -->
+    <section id="pricing" class="py-24 px-6 md:px-12 bg-surface border-t border-border-card">
+      <div class="max-w-7xl mx-auto space-y-12">
+        <!-- Section Header -->
+        <div class="max-w-3xl mx-auto text-center space-y-3">
+          <span class="badge-pill bg-primary-container text-primary text-xs uppercase tracking-widest">
+            Transparent ZMW Pricing
+          </span>
+          <h2 class="text-3xl sm:text-4xl font-bold text-on-surface font-headline tracking-tight">
+            Simple Monthly Plans Priced by Bed Capacity
+          </h2>
+          <p class="text-on-surface-variant text-base sm:text-lg leading-relaxed">
+            Predictable monthly software plans for Zambian boarding houses — sized to your bed capacity.
+          </p>
+        </div>
+
+        <!-- First Month Free Promo Ribbon -->
+        <div class="card-bento-hero bg-topo-dark p-6 md:p-7 text-white flex flex-col md:flex-row md:items-center justify-between gap-5">
+          <div class="space-y-1.5 max-w-2xl">
+            <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-primary-accent/20 border border-primary-accent/40 text-primary-accent text-[11px] font-bold uppercase tracking-wider">
+              <span class="w-2 h-2 rounded-full bg-primary-accent animate-pulse"></span>
+              <span>{{ LAUNCH_OFFER.badge }}</span>
+            </div>
+            <h3 class="text-xl sm:text-2xl font-bold font-headline tracking-tight text-white">
+              {{ LAUNCH_OFFER.headline }}
+            </h3>
+            <p class="text-xs sm:text-sm text-white/75 leading-relaxed">
+              {{ LAUNCH_OFFER.subtext }}
+            </p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2.5 shrink-0">
+            <button
+              @click="openAuth('landlord')"
+              class="btn-pill-primary text-xs py-2.5 px-5 bg-surface text-on-surface hover:bg-surface-dim cursor-pointer"
+              style="color: var(--color-hero-dark); background-color: var(--color-surface);"
+            >
+              <span class="material-symbols-outlined text-[16px]">rocket_launch</span>
+              <span>Claim Free First Month</span>
+            </button>
+            <a
+              :href="buildWhatsAppUrl()"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="btn-pill-outline text-xs py-2.5 px-4 text-white border-white/25 hover:bg-white/10"
+            >
+              <span class="material-symbols-outlined text-[16px]">chat</span>
+              <span>WhatsApp {{ CONTACT_INFO.name.split(' ')[0] }}</span>
+            </a>
+          </div>
+        </div>
+
+        <!-- 4 Pricing Tier Cards -->
+        <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-5 items-stretch">
+          <div
+            v-for="plan in PRICING_PLANS"
+            :key="plan.id"
+            class="rounded-3xl p-6 flex flex-col justify-between transition-all duration-200 border relative overflow-hidden"
+            :class="
+              plan.popular
+                ? 'bg-hero-dark text-white border-primary-accent/40 shadow-xl bg-topo-dark'
+                : 'bg-background text-on-surface border-border-card hover:border-primary/40 shadow-xs'
+            "
+          >
+            <div class="space-y-5">
+              <!-- Tier Header -->
+              <div class="flex items-start justify-between gap-2">
+                <div>
+                  <span
+                    class="text-[11px] font-bold uppercase tracking-wider font-data-mono"
+                    :class="plan.popular ? 'text-primary-accent' : 'text-primary'"
+                  >
+                    {{ plan.bedsLabel }}
+                  </span>
+                  <h3
+                    class="text-2xl font-bold font-headline tracking-tight mt-0.5"
+                    :class="plan.popular ? 'text-white' : 'text-on-surface'"
+                  >
+                    {{ plan.name }}
+                  </h3>
+                </div>
+                <span
+                  class="badge-pill text-[10px] font-bold shrink-0"
+                  :class="
+                    plan.popular
+                      ? 'bg-primary-accent text-hero-dark'
+                      : 'bg-primary-container text-primary'
+                  "
+                >
+                  {{ plan.badge }}
+                </span>
+              </div>
+
+              <!-- Price -->
+              <div
+                class="pb-4 border-b"
+                :class="plan.popular ? 'border-white/15' : 'border-border-card'"
+              >
+                <div class="flex items-baseline gap-1">
+                  <span
+                    class="text-4xl font-bold font-data-mono tracking-tight"
+                    :class="plan.popular ? 'text-white' : 'text-on-surface'"
+                  >
+                    {{ plan.priceFormatted }}
+                  </span>
+                  <span
+                    class="text-xs font-semibold"
+                    :class="plan.popular ? 'text-white/65' : 'text-on-surface-muted'"
+                  >
+                    {{ plan.period }}
+                  </span>
+                </div>
+                <p
+                  class="text-[11px] font-semibold mt-1.5 flex items-center gap-1"
+                  :class="plan.popular ? 'text-primary-accent' : 'text-primary'"
+                >
+                  <span class="material-symbols-outlined text-[14px]">celebration</span>
+                  <span>Month 1 Free &bull; Billed from Month 2</span>
+                </p>
+                <p
+                  class="text-xs mt-2 leading-relaxed"
+                  :class="plan.popular ? 'text-white/75' : 'text-on-surface-variant'"
+                >
+                  {{ plan.summary }}
+                </p>
+              </div>
+
+              <!-- Feature List -->
+              <ul class="space-y-2.5 text-xs">
+                <li
+                  v-for="feat in plan.features"
+                  :key="feat"
+                  class="flex items-start gap-2.5 leading-relaxed"
+                >
+                  <span
+                    class="material-symbols-outlined text-[16px] shrink-0 mt-0.5"
+                    :class="plan.popular ? 'text-primary-accent' : 'text-primary'"
+                  >
+                    check_circle
+                  </span>
+                  <span :class="plan.popular ? 'text-white/90' : 'text-on-surface-variant'">
+                    {{ feat }}
+                  </span>
+                </li>
+              </ul>
+            </div>
+
+            <!-- Card Footer Actions -->
+            <div class="pt-6 mt-6 space-y-2">
+              <button
+                @click="openAuth('landlord')"
+                class="w-full justify-center text-xs py-2.5 cursor-pointer"
+                :class="
+                  plan.popular
+                    ? 'btn-pill-primary bg-surface hover:bg-surface-dim'
+                    : 'btn-pill-primary'
+                "
+                :style="
+                  plan.popular
+                    ? 'color: var(--color-hero-dark); background-color: var(--color-surface);'
+                    : ''
+                "
+              >
+                <span>Start Free First Month</span>
+                <span class="material-symbols-outlined text-[15px]">arrow_forward</span>
+              </button>
+              <a
+                :href="buildPlanWhatsAppUrl(plan)"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="w-full inline-flex items-center justify-center gap-1.5 py-2 text-[11px] font-semibold rounded-full transition-colors"
+                :class="
+                  plan.popular
+                    ? 'text-white/80 hover:text-white hover:bg-white/10'
+                    : 'text-on-surface-variant hover:text-primary hover:bg-primary-container/50'
+                "
+              >
+                <span class="material-symbols-outlined text-[14px]">chat</span>
+                <span>Ask about {{ plan.name }} on WhatsApp</span>
+              </a>
+            </div>
+          </div>
+        </div>
+
+        <!-- Transparent Billing & Direct Contact Strip -->
+        <div class="card-bento p-5 bg-background border border-border-card flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div class="flex items-start gap-3">
+            <div class="w-9 h-9 rounded-xl bg-primary-container text-primary flex items-center justify-center shrink-0">
+              <span class="material-symbols-outlined text-[18px]">verified</span>
+            </div>
+            <div class="text-xs leading-relaxed text-on-surface-variant">
+              <p class="font-bold text-on-surface">
+                Built for Zambian Mobile Money — MTN MoMo, Airtel Money &amp; Zamtel supported.
+              </p>
+              <p class="mt-0.5">
+                Standard Mobile Money network fees apply at checkout. Need a quick walkthrough or help choosing a plan? Reach <strong class="text-on-surface">{{ CONTACT_INFO.name }}</strong> directly on <span class="font-data-mono font-semibold text-primary">{{ CONTACT_INFO.phoneDisplay }}</span>.
+              </p>
+            </div>
+          </div>
+          <div class="flex items-center gap-2 shrink-0">
+            <a
+              :href="CONTACT_INFO.telHref"
+              class="btn-pill-outline text-xs py-2 px-3.5"
+            >
+              <span class="material-symbols-outlined text-[15px]">call</span>
+              <span>Call Now</span>
+            </a>
+            <a
+              :href="buildWhatsAppUrl()"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="btn-pill-primary text-xs py-2 px-4"
+            >
+              <span class="material-symbols-outlined text-[15px]">chat</span>
+              <span>WhatsApp Onboarding</span>
+            </a>
+          </div>
+        </div>
+      </div>
+    </section>
+
     <!-- ─── HONEST POSITIONING SECTION (REPLACES FAKE STATS & FAKE TESTIMONIALS) ─── -->
     <section id="why-pandastays" class="py-24 px-6 md:px-12 bg-surface border-t border-border-card">
       <div class="max-w-7xl mx-auto space-y-12">
@@ -675,6 +903,7 @@ const getBedPreviewClass = (status) => {
         <div class="flex flex-wrap items-center gap-6 text-xs text-on-surface-variant font-medium">
           <a href="#features" class="hover:text-primary transition-colors">Features</a>
           <a href="#how-it-works" class="hover:text-primary transition-colors">How It Works</a>
+          <a href="#pricing" class="hover:text-primary transition-colors">Pricing</a>
           <a href="#why-pandastays" class="hover:text-primary transition-colors">Why PandaStays</a>
           <button @click="handlePortalClick('tenant')" class="hover:text-primary transition-colors cursor-pointer">Resident Portal</button>
           <button @click="handlePortalClick('landlord')" class="hover:text-primary transition-colors cursor-pointer">Landlord Portal</button>
