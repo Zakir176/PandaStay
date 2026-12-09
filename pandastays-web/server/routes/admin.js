@@ -6,7 +6,7 @@ import { requireSuperAdmin } from '../middleware/auth.js'
 const router = express.Router()
 
 const VALID_ACCOUNT_STATUSES = ['active', 'on_hold', 'suspended', 'pending_approval']
-const VALID_PLANS = ['pilot_free', 'starter', 'growth', 'enterprise']
+const VALID_PLANS = ['pilot_free', 'bronze', 'silver', 'gold', 'platinum', 'starter', 'growth', 'enterprise']
 const VALID_SUB_METHODS = ['momo_mtn', 'momo_airtel', 'momo_zamtel', 'bank_transfer', 'cash', 'card']
 
 // Protect every route in /api/admin with database-verified Superadmin authentication
