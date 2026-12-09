@@ -3,6 +3,7 @@ import { ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAuth } from '../lib/auth'
 import BrandLogo from '../components/BrandLogo.vue'
+import { CONTACT_INFO, formatSubscriptionPlanLabel, buildWhatsAppUrl } from '../lib/pricingPlans'
 
 const router = useRouter()
 const { userProfile, accountStatus, signOut, refreshProfile } = useAuth()
@@ -64,8 +65,8 @@ const handleSignOut = async () => {
         <div class="grid grid-cols-2 gap-3 text-xs">
           <div class="p-3.5 rounded-xl bg-surface-dim border border-border-card">
             <p class="text-[10px] font-bold uppercase tracking-wider text-on-surface-muted">Plan</p>
-            <p class="font-bold text-on-surface capitalize mt-1">
-              {{ (userProfile?.subscription_plan || 'pilot_free').replace('_', ' ') }}
+            <p class="font-bold text-on-surface mt-1">
+              {{ formatSubscriptionPlanLabel(userProfile?.subscription_plan) }}
             </p>
           </div>
           <div class="p-3.5 rounded-xl bg-surface-dim border border-border-card">
@@ -88,13 +89,15 @@ const handleSignOut = async () => {
         </p>
 
         <div class="flex flex-col sm:flex-row items-center gap-2.5 pt-2">
-          <router-link
-            to="/contact"
+          <a
+            :href="buildWhatsAppUrl(`Hi ${CONTACT_INFO.name.split(' ')[0]}, my PandaStays landlord account (${userProfile?.email || ''}) is on hold and I would like to reactivate it.`)"
+            target="_blank"
+            rel="noopener noreferrer"
             class="btn-pill-primary w-full sm:flex-1 justify-center text-xs py-2.5"
           >
-            <span class="material-symbols-outlined text-[16px]">support_agent</span>
-            <span>Contact PandaStays to Reactivate</span>
-          </router-link>
+            <span class="material-symbols-outlined text-[16px]">chat</span>
+            <span>WhatsApp {{ CONTACT_INFO.name.split(' ')[0] }} ({{ CONTACT_INFO.phoneDisplay }})</span>
+          </a>
 
           <button
             @click="checkAccountStatus"
