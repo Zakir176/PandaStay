@@ -632,6 +632,7 @@ async function main() {
       badge: scene.badge || `Feature 0${i + 1}`,
       headline: scene.headline || '',
       caption: scene.caption || scene.narration || '',
+      calloutPill: scene.calloutPill || '',
       browserUrl:
         scene.browserUrl ||
         cfg.browserUrl ||
@@ -647,7 +648,10 @@ async function main() {
     title: cfg.title || 'Product Demo',
     tagline: cfg.tagline || '',
     cta: cfg.cta || 'Try it now',
+    ctaUrl: cfg.ctaUrl || cfg.browserUrl || '',
     ctaHighlights: cfg.ctaHighlights || [],
+    coldOpenLines: cfg.coldOpenLines || [],
+    logoSvgPath: cfg.logoSvgPath || '',
     accentColor,
     bgGradient: cfg.bgGradient || ['#07180F', '#123824'],
     clips: recordedClips,
