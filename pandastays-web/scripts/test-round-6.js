@@ -153,6 +153,13 @@ if (bootReady) {
       body: JSON.stringify({ event: 'collection.successful' })
     })
     assert(webhookRes.status === 503, '/api/webhooks/lenco returns 503 when PAYMENTS_ENABLED=false', `got ${webhookRes.status}`)
+
+    const apiHealthRes = await fetch(`http://127.0.0.1:${testPort}/api/health`)
+    const apiHealthJson = await apiHealthRes.json()
+    assert(apiHealthRes.status === 200 && apiHealthJson.status === 'healthy', '/api/health returns healthy')
+
+    const reconcileRes = await fetch(`http://127.0.0.1:${testPort}/api/internal/reconcile`)
+    assert(reconcileRes.status === 503, '/api/internal/reconcile fails closed (503) when CRON_SECRET is unset', `got ${reconcileRes.status}`)
   } finally {
     bootProc.kill()
   }
