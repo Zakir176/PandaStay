@@ -32,7 +32,16 @@ console.log('🧪 Round 5 regression suite\n')
 console.log('--- R5-1: vercel.json ---')
 const vercel = JSON.parse(read('vercel.json'))
 const apiRule = vercel.rewrites.find(r => r.source.startsWith('/api'))
-assert(!!apiRule && !apiRule.destination.startsWith('/'), 'API rewrite points to an external backend, not itself')
+const pointsToExternal = !!apiRule && /^https?:\/\//.test(apiRule.destination)
+const pointsToFunction =
+  !!apiRule &&
+  apiRule.destination === '/api/index.js' &&
+  fs.existsSync(path.join(root, 'api/index.js'))
+assert(pointsToExternal || pointsToFunction, 'API rewrite points to an external backend or verified api/index.js serverless function')
+if (pointsToFunction) {
+  const apiEntry = read('api/index.js')
+  assert(apiEntry.includes('bodyParser: false'), 'api/index.js disables Vercel bodyParser to preserve req.rawBody for Lenco HMAC')
+}
 assert(vercel.rewrites[vercel.rewrites.length - 1].destination === '/index.html', 'SPA catch-all is last')
 assert(/^# NODE_ENV=production/m.test(read('.env.example')), '.env.example has NODE_ENV commented out')
 
