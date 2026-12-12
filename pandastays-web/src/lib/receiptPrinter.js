@@ -41,7 +41,7 @@ export function escapeHtml(str) {
  * @returns {Promise<string>} Standalone HTML string
  */
 export async function generateReceiptHtml(record = {}, options = {}) {
-  const origin = typeof window !== 'undefined' ? window.location.origin : 'https://pandastays.zm'
+  const origin = typeof window !== 'undefined' ? window.location.origin : 'https://pandastays.net'
   const recordId = record.receipt_number || record.reference || record.id || `REC-${Date.now().toString().slice(-6)}`
   const recordType = options.type || record.type || 'RECEIPT' // RECEIPT, INVOICE, LEASE
   const propertyName = options.propertyName || record.property_name || 'Boarding House'
