@@ -16,7 +16,6 @@ pandastays-web/
 │   └── index.js         # Fail-closed entry point & PAYMENTS_ENABLED review mode
 ├── src/
 │   ├── components/      # BedGrid, BedIcon, BentoSkeleton, BrandLogo, CreatePropertyModal, Modals
-│   ├── constants/       # Domain enumerations
 │   ├── layouts/         # AppLayout (Landlord), TenantLayout (Resident), AdminLayout (Superadmin)
 │   ├── lib/             # auth.js, store.js, billingEngine.js, adminUtils.js, paymentsStatus.js, receiptPrinter.js, theme.js
 │   ├── router/          # Vue Router & pure unit-tested guard.js (role + account hold isolation)
