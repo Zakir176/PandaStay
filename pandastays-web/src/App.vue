@@ -1,6 +1,26 @@
 <script setup>
 import { ref, onMounted, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
+import { Analytics } from '@vercel/analytics/vue'
+import { SpeedInsights } from '@vercel/speed-insights/vue'
+
+// Redact auth recovery codes and receipt verification tokens before sending pageview telemetry
+const sanitizeAnalyticsEvent = (event) => {
+  if (!event?.url) return event
+  try {
+    const parsed = new URL(event.url)
+    parsed.hash = ''
+    ;['code', 'token', 'access_token', 'refresh_token', 'type'].forEach((k) => {
+      parsed.searchParams.delete(k)
+    })
+    if (parsed.pathname.startsWith('/verify/')) {
+      parsed.pathname = '/verify/[token]'
+    }
+    return { ...event, url: parsed.toString() }
+  } catch {
+    return event
+  }
+}
 
 const router = useRouter()
 const isNavigating = ref(false)
@@ -50,5 +70,7 @@ onUnmounted(() => {
     </transition>
 
     <router-view />
+    <Analytics :before-send="sanitizeAnalyticsEvent" />
+    <SpeedInsights />
   </div>
 </template>
