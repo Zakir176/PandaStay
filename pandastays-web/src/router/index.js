@@ -14,6 +14,7 @@ const TermsOfService = () => import('../views/TermsOfService.vue')
 const ContactPage = () => import('../views/ContactPage.vue')
 const AccountPending = () => import('../views/AccountPending.vue')
 const AccountHeld = () => import('../views/AccountHeld.vue')
+const ResetPassword = () => import('../views/ResetPassword.vue')
 
 const AdminDashboard = () => import('../views/AdminDashboard.vue')
 const AdminLandlords = () => import('../views/AdminLandlords.vue')
@@ -80,6 +81,13 @@ const routes = [
     path: '/account-held',
     name: 'AccountHeld',
     component: AccountHeld
+  },
+
+  // ─── Public Password Reset Completion Screen ───
+  {
+    path: '/reset-password',
+    name: 'ResetPassword',
+    component: ResetPassword
   },
 
   // ─── Superadmin Command Center (Founder-Only Platform Authority) ───
