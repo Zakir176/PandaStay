@@ -19,11 +19,13 @@ const props = defineProps({
 
 const emit = defineEmits(['close', 'tenantAssigned', 'bedReserved', 'bedReleased'])
 
-const { onboardTenant, recordPayment, reserveBedSpace, releaseBedSpace } = useStore()
+const { state, onboardTenant, recordPayment, reserveBedSpace, releaseBedSpace } = useStore()
 
 // Tabs: 'move_in' | 'reserve' | 'reserved_details'
 // 'move_in' is first by default
 const activeTab = ref('move_in')
+const onboardedInvite = ref(null)
+const copiedInvite = ref(false)
 
 const reserveForm = ref({
   name: '',
@@ -76,11 +78,51 @@ watch([() => props.isOpen, () => props.bed], ([open, bed]) => {
       }
     }
     submitError.value = ''
+    onboardedInvite.value = null
+    copiedInvite.value = false
   }
 })
 
 const handleClose = () => {
+  onboardedInvite.value = null
+  copiedInvite.value = false
   emit('close')
+}
+
+const normalizePhoneForWhatsApp = (rawPhone) => {
+  const digits = String(rawPhone || '').replace(/\D/g, '')
+  if (!digits) return ''
+  if (digits.startsWith('260')) return digits
+  if (digits.startsWith('0')) return `260${digits.slice(1)}`
+  return `260${digits}`
+}
+
+const buildStudentInviteMessage = (info) => {
+  const portalUrl = typeof window !== 'undefined' ? window.location.origin : 'https://pandastays.net'
+  return [
+    `Hi ${info.name}, welcome to ${info.propertyName}!`,
+    `You have been assigned to ${info.bedLabel}.`,
+    ``,
+    `Activate your PandaStays Resident Portal here: ${portalUrl}`,
+    `1. Tap "Sign In" -> "Create Account" -> "Student Tenant"`,
+    `2. Sign up using this exact email: ${info.email}`,
+    `3. Confirm your email to view your room, pay rent via MoMo, and download receipts.`
+  ].join('\n')
+}
+
+const buildStudentWhatsAppUrl = (info) => {
+  const msisdn = normalizePhoneForWhatsApp(info?.phone)
+  if (!msisdn) return null
+  return `https://wa.me/${msisdn}?text=${encodeURIComponent(buildStudentInviteMessage(info))}`
+}
+
+const copyInviteMessage = async () => {
+  if (!onboardedInvite.value) return
+  try {
+    await navigator.clipboard.writeText(buildStudentInviteMessage(onboardedInvite.value))
+    copiedInvite.value = true
+    setTimeout(() => { copiedInvite.value = false }, 2500)
+  } catch {}
 }
 
 // 1. Handle Immediate Move-In (Onboard + Initial Payment)
@@ -121,7 +163,14 @@ const assignTenant = async () => {
       tenantName: newTenantForm.value.name
     })
 
-    handleClose()
+    // Show post-onboarding invite step so landlord can send the student their exact portal link & email
+    onboardedInvite.value = {
+      name: newTenantForm.value.name.trim(),
+      email: newTenantForm.value.email.trim().toLowerCase(),
+      phone: newTenantForm.value.phone.trim(),
+      bedLabel: props.bed.label,
+      propertyName: state.currentProperty?.name || 'your boarding house'
+    }
   } catch (err) {
     console.error('Failed to assign tenant:', err)
     submitError.value = err?.message || 'Could not save the tenant. Nothing was created.'
@@ -222,6 +271,65 @@ const proceedToMoveIn = () => {
         </button>
       </div>
 
+      <!-- POST-ONBOARDING SUCCESS: 1-CLICK WHATSAPP RESIDENT PORTAL INVITE -->
+      <div v-if="onboardedInvite" class="space-y-4">
+        <div class="p-4 rounded-2xl bg-primary-container/50 border border-primary/20 space-y-2.5">
+          <div class="flex items-center gap-2.5">
+            <div class="w-9 h-9 rounded-xl bg-primary text-white flex items-center justify-center shrink-0">
+              <span class="material-symbols-outlined text-[20px]">check_circle</span>
+            </div>
+            <div class="min-w-0">
+              <p class="text-xs font-bold uppercase tracking-wider text-primary">Student Onboarded</p>
+              <h4 class="text-sm font-bold text-on-surface truncate">
+                {{ onboardedInvite.name }} &bull; {{ onboardedInvite.bedLabel }}
+              </h4>
+            </div>
+          </div>
+
+          <p class="text-xs text-on-surface-variant leading-relaxed">
+            Send them a quick invite so they can activate their Resident Portal using the exact email below:
+          </p>
+
+          <div class="p-2.5 rounded-xl bg-surface border border-border-card flex items-center justify-between gap-2 text-xs">
+            <span class="text-on-surface-muted font-semibold uppercase text-[10px]">Registered Email</span>
+            <span class="font-data-mono font-bold text-primary truncate">{{ onboardedInvite.email }}</span>
+          </div>
+        </div>
+
+        <div class="flex flex-col sm:flex-row gap-2">
+          <a
+            v-if="buildStudentWhatsAppUrl(onboardedInvite)"
+            :href="buildStudentWhatsAppUrl(onboardedInvite)"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="btn-pill-primary flex-1 justify-center text-xs py-2.5"
+          >
+            <span class="material-symbols-outlined text-[16px]">chat</span>
+            <span>Send Portal Invite via WhatsApp</span>
+          </a>
+
+          <button
+            type="button"
+            @click="copyInviteMessage"
+            class="btn-pill-outline justify-center text-xs py-2.5 cursor-pointer"
+          >
+            <span class="material-symbols-outlined text-[15px]">{{ copiedInvite ? 'check' : 'content_copy' }}</span>
+            <span>{{ copiedInvite ? 'Copied!' : 'Copy Invite' }}</span>
+          </button>
+        </div>
+
+        <div class="pt-2 border-t border-outline-variant/60 flex justify-end">
+          <button
+            type="button"
+            @click="handleClose"
+            class="btn-pill-outline text-xs py-1.5 px-4 cursor-pointer"
+          >
+            Done
+          </button>
+        </div>
+      </div>
+
+      <template v-else>
       <!-- Mode Selector Tabs (Full Move-In is FIRST) -->
       <div v-if="bed?.status !== 'reserved' || activeTab !== 'reserved_details'" class="flex p-1 bg-surface-dim rounded-xl border border-border-card gap-1">
         <!-- 1st: Full Move-In (Paid) -->
@@ -526,6 +634,7 @@ const proceedToMoveIn = () => {
           </button>
         </div>
       </div>
+      </template>
 
     </div>
   </div>
