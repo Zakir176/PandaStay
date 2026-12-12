@@ -633,6 +633,7 @@ async function main() {
       headline: scene.headline || '',
       caption: scene.caption || scene.narration || '',
       calloutPill: scene.calloutPill || '',
+      chapterBreak: scene.chapterBreak || null,
       browserUrl:
         scene.browserUrl ||
         cfg.browserUrl ||
@@ -650,7 +651,10 @@ async function main() {
     cta: cfg.cta || 'Try it now',
     ctaUrl: cfg.ctaUrl || cfg.browserUrl || '',
     ctaHighlights: cfg.ctaHighlights || [],
+    coldOpenKicker: cfg.coldOpenKicker || '',
     coldOpenLines: cfg.coldOpenLines || [],
+    introBadge: cfg.introBadge || '',
+    outroBadge: cfg.outroBadge || '',
     logoSvgPath: cfg.logoSvgPath || '',
     accentColor,
     bgGradient: cfg.bgGradient || ['#07180F', '#123824'],
