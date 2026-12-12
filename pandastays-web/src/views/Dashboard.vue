@@ -121,7 +121,7 @@ const activeRosterTenants = computed(() => {
     <transition enter-active-class="transition duration-200 ease-out" enter-from-class="opacity-0 -translate-y-2" enter-to-class="opacity-100 translate-y-0" leave-active-class="transition duration-150 ease-in" leave-from-class="opacity-100 translate-y-0" leave-to-class="opacity-0 -translate-y-2">
       <div 
         v-if="reminderNotification" 
-        class="fixed top-20 right-6 z-50 flex items-center gap-3 px-4 py-3 bg-primary text-white rounded-full shadow-lg text-xs font-semibold border border-white/20"
+        class="fixed top-20 left-4 right-4 sm:left-auto sm:right-6 z-50 flex items-center gap-3 px-4 py-3 bg-primary text-white rounded-2xl sm:rounded-full shadow-lg text-xs font-semibold border border-white/20"
       >
         <span class="material-symbols-outlined text-[18px]">chat</span>
         <span>{{ reminderNotification }}</span>
@@ -172,7 +172,7 @@ const activeRosterTenants = computed(() => {
     <!-- ==================================================================== -->
     <!-- TIER 1: 4-COLUMN BENTO KPI ROW (WITH INVERTED HERO CARD)              -->
     <!-- ==================================================================== -->
-    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+    <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
       <!-- 1. Hero Inverted Card: Total Rent Collected -->
       <div class="card-bento-hero p-5 flex flex-col justify-between group animate-bento-in">
         <div>
@@ -205,8 +205,8 @@ const activeRosterTenants = computed(() => {
               <span class="material-symbols-outlined text-[18px]">north_east</span>
             </router-link>
           </div>
-          <div class="flex items-baseline gap-2.5 mt-3">
-            <span class="text-3xl font-bold font-data-mono text-on-surface">
+          <div class="flex flex-wrap items-baseline gap-2 mt-3">
+            <span class="text-2xl sm:text-3xl font-bold font-data-mono text-on-surface">
               <AnimatedNumber :value="occupancyStats.percentage" suffix="%" :duration="1200" />
             </span>
             <span class="badge-pill bg-primary-container text-primary text-xs font-semibold">
@@ -231,8 +231,8 @@ const activeRosterTenants = computed(() => {
               <span class="material-symbols-outlined text-[18px]">north_east</span>
             </router-link>
           </div>
-          <div class="flex items-baseline gap-2.5 mt-3">
-            <span class="text-3xl font-bold font-data-mono text-error">
+          <div class="flex flex-wrap items-baseline gap-2 mt-3">
+            <span class="text-2xl sm:text-3xl font-bold font-data-mono text-error">
               <AnimatedNumber :value="occupancyStats.overdueRent" prefix="K" :duration="1300" />
             </span>
             <span class="badge-pill bg-error-container text-error text-xs font-semibold">
@@ -261,8 +261,8 @@ const activeRosterTenants = computed(() => {
               <span class="material-symbols-outlined text-[18px]">north_east</span>
             </router-link>
           </div>
-          <div class="flex items-baseline gap-2.5 mt-3">
-            <span class="text-3xl font-bold font-data-mono text-on-surface">
+          <div class="flex flex-wrap items-baseline gap-2 mt-3">
+            <span class="text-2xl sm:text-3xl font-bold font-data-mono text-on-surface">
               <AnimatedNumber :value="state.reports.filter(r => r.status !== 'resolved').length" :duration="900" />
             </span>
             <span class="badge-pill bg-tertiary-container text-tertiary text-xs font-semibold">
@@ -282,9 +282,9 @@ const activeRosterTenants = computed(() => {
     <!-- ==================================================================== -->
     <!-- TIER 2: ASYMMETRIC 2 : 1 : 1 BENTO GRID                              -->
     <!-- ==================================================================== -->
-    <div class="grid grid-cols-1 lg:grid-cols-4 gap-4">
+    <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
       <!-- Col 1 (Span 2): Centerpiece Architectural Bed-Grid Floorplan -->
-      <div class="card-bento overflow-visible! p-5 lg:col-span-2 flex flex-col justify-between animate-bento-in animate-delay-4">
+      <div class="card-bento overflow-visible! p-4 sm:p-5 md:col-span-2 flex flex-col justify-between animate-bento-in animate-delay-4">
         <BedGrid 
           :rooms="roomsWithBeds" 
           title="Architectural Bed-Space Floorplan" 
@@ -420,16 +420,16 @@ const activeRosterTenants = computed(() => {
     <!-- ==================================================================== -->
     <!-- TIER 3: ASYMMETRIC 2 : 1 : 1 BENTO GRID                              -->
     <!-- ==================================================================== -->
-    <div class="grid grid-cols-1 lg:grid-cols-4 gap-4">
+    <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
       <!-- Col 1 (Span 2): Tenants & Bed Occupants Table (Modeled on Fernly Team Card) -->
-      <div class="card-bento p-5 lg:col-span-2 flex flex-col justify-between animate-bento-in animate-delay-5">
+      <div class="card-bento p-4 sm:p-5 md:col-span-2 flex flex-col justify-between animate-bento-in animate-delay-5">
         <div>
-          <div class="flex items-center justify-between pb-3 border-b border-border-card">
+          <div class="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-border-card">
             <div>
               <h3 class="font-bold text-base text-on-surface">Active Tenant Roster</h3>
               <p class="text-xs text-on-surface-variant">Allocated bed spaces and verification status</p>
             </div>
-            <router-link to="/app/rooms" class="btn-pill-outline text-xs py-1.5 px-3">
+            <router-link to="/app/rooms" class="btn-pill-outline text-xs py-1.5 px-3 shrink-0">
               <span class="material-symbols-outlined text-[15px]">person_add</span>
               <span>Onboard Tenant</span>
             </router-link>
@@ -439,7 +439,7 @@ const activeRosterTenants = computed(() => {
             <div 
               v-for="tenant in activeRosterTenants" 
               :key="tenant.id"
-              class="py-2.5 flex items-center justify-between gap-3 hover:bg-surface-dim/40 px-2 rounded-xl transition-colors"
+              class="py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-3 hover:bg-surface-dim/40 px-2 rounded-xl transition-colors"
             >
               <div class="flex items-center gap-3 min-w-0">
                 <div class="w-8 h-8 rounded-full bg-primary-container text-primary font-bold text-xs flex items-center justify-center shrink-0 shadow-xs">
@@ -451,7 +451,7 @@ const activeRosterTenants = computed(() => {
                 </div>
               </div>
 
-              <div class="flex items-center gap-2 shrink-0">
+              <div class="flex flex-wrap items-center gap-1.5 sm:gap-2 shrink-0 pl-11 sm:pl-0">
                 <span class="badge-pill bg-surface-dim text-on-surface-variant border border-border-card text-xs">
                   {{ tenant.bed_label || 'Assigned' }}
                 </span>
