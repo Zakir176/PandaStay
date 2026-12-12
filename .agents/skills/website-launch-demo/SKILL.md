@@ -83,12 +83,15 @@ narration, and a ducked procedural tech launch soundtrack.
    - **Act 1 Beat-Drop Brand Reveal:** Sub-bass boom + shimmer (`impact.mp3`),
      real brand SVG mark (`logoSvgPath`) in a glowing glass icon, and
      staggered word-by-word kinetic typography.
-   - **Acts 2..N Full-App Interactive Walkthrough:** Overlapping cross-dissolve
-     transitions (`10 frames`) with stereo air-whoosh SFX (`whoosh.mp3`),
-     rock-solid Arc/macOS glass browser frame with top-edge light sheen,
-     **Screen-Studio cubic-bezier main-content camera zoom** (strictly clamped
-     so sidebars never steal focus and borders never clip), synced tactile click
-     SFX (`click.mp3`), floating corner feature highlight pills (`calloutPill`),
+   - **Acts 2..N Full-App Interactive Walkthrough:** Optional **kinetic chapter
+     interstitial slates** (`chapterBreak: { kicker, title, subtitle, narration }`)
+     for multi-role or multi-act showcases (e.g., *Part 1: For Landlords* /
+     *Part 2: For Residents*), overlapping cross-dissolve transitions
+     (`10 frames`) with stereo air-whoosh SFX (`whoosh.mp3`), rock-solid
+     Arc/macOS glass browser frame with top-edge light sheen, **Screen-Studio
+     cubic-bezier main-content camera zoom** (strictly clamped so sidebars
+     never steal focus and borders never clip), synced tactile click SFX
+     (`click.mp3`), floating corner feature highlight pills (`calloutPill`),
      editorial captions, and global bottom progress bar.
    - **Grand Finale Outro:** Brand logo lockup, kinetic CTA headline, Bento
      highlight pills, animated CTA URL pill (`ctaUrl`), and impact boom.
