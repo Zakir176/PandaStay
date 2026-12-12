@@ -7,6 +7,7 @@ import { useAuth, initAuth } from '../lib/auth'
 import { useStore } from '../lib/store'
 import { usePaymentGatewayStatus } from '../lib/paymentsStatus'
 import { currentAccent, applyTheme, ACCENT_THEMES } from '../lib/theme'
+import { searchWorkspace, buildLiveNotifications } from '../lib/workspaceSearchAndAlerts'
 
 const router = useRouter()
 const { userProfile, currentRole, signOut } = useAuth()
@@ -19,9 +20,30 @@ const isPaymentModalOpen = ref(false)
 const isAuthModalOpen = ref(false)
 const isProfileDropdownOpen = ref(false)
 const isThemeDropdownOpen = ref(false)
+const isNotificationsOpen = ref(false)
 const isPropertyMenuOpen = ref(false)
 const isAddPropertyModalOpen = ref(false)
 const searchQuery = ref('')
+const isSearchFocused = ref(false)
+const searchInputRef = ref(null)
+
+const searchResults = computed(() => searchWorkspace(searchQuery.value, state))
+const liveNotifications = computed(() => buildLiveNotifications(state))
+
+const selectSearchResult = (item) => {
+  searchQuery.value = ''
+  isSearchFocused.value = false
+  if (item?.to) {
+    router.push(item.to)
+  }
+}
+
+const openNotificationTarget = (alert) => {
+  isNotificationsOpen.value = false
+  if (alert?.to) {
+    router.push(alert.to)
+  }
+}
 
 const needsFirstProperty = computed(() => {
   return state.hasSynced && currentRole.value === 'landlord' && state.properties.length === 0
@@ -50,6 +72,23 @@ const handleKeydown = (e) => {
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'b') {
     e.preventDefault()
     toggleSidebarCollapse()
+  } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+    e.preventDefault()
+    isNotificationsOpen.value = false
+    isThemeDropdownOpen.value = false
+    isProfileDropdownOpen.value = false
+    isSearchFocused.value = true
+    searchInputRef.value?.focus()
+    searchInputRef.value?.select()
+  } else if (e.key === 'Escape') {
+    if (isSearchFocused.value) {
+      isSearchFocused.value = false
+      searchInputRef.value?.blur()
+    }
+    isNotificationsOpen.value = false
+    isThemeDropdownOpen.value = false
+    isProfileDropdownOpen.value = false
+    isPropertyMenuOpen.value = false
   }
 }
 
@@ -393,20 +432,81 @@ const operationsNav = [
             </span>
           </button>
 
-          <!-- Central Capsule Search Input -->
+          <!-- Central Capsule Search Input (⌘K / Ctrl+K) -->
           <div class="relative w-full min-w-0">
             <span class="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-[18px] text-on-surface-muted pointer-events-none">
               search
             </span>
             <input 
+              ref="searchInputRef"
               v-model="searchQuery"
+              @focus="isSearchFocused = true; isNotificationsOpen = false"
+              @keydown.enter.prevent="searchResults.groups[0]?.items[0] && selectSearchResult(searchResults.groups[0].items[0])"
               type="text"
-              placeholder="Search..."
-              class="w-full pl-9 pr-3 sm:pr-10 py-1.5 bg-surface-dim border border-border-card rounded-full text-xs sm:text-sm text-on-surface placeholder:text-on-surface-muted focus:outline-none focus:border-primary focus:bg-surface transition-colors"
+              placeholder="Search tenants, rooms, receipts..."
+              aria-label="Global workspace search"
+              class="w-full pl-9 pr-8 sm:pr-12 py-1.5 bg-surface-dim border border-border-card rounded-full text-xs sm:text-sm text-on-surface placeholder:text-on-surface-muted focus:outline-none focus:border-primary focus:bg-surface transition-colors"
             />
-            <span class="hidden sm:inline-block absolute right-2.5 top-1/2 -translate-y-1/2 text-xs font-mono font-semibold px-1.5 py-0.5 rounded bg-surface border border-border-card text-on-surface-muted pointer-events-none">
+            <button
+              v-if="searchQuery"
+              @click="searchQuery = ''; searchInputRef?.focus()"
+              type="button"
+              class="absolute right-2.5 top-1/2 -translate-y-1/2 text-on-surface-muted hover:text-on-surface p-0.5 cursor-pointer"
+              title="Clear search"
+            >
+              <span class="material-symbols-outlined text-[15px]">close</span>
+            </button>
+            <span
+              v-else
+              class="hidden sm:inline-block absolute right-2.5 top-1/2 -translate-y-1/2 text-xs font-mono font-semibold px-1.5 py-0.5 rounded bg-surface border border-border-card text-on-surface-muted pointer-events-none"
+            >
               ⌘K
             </span>
+
+            <!-- Backdrop to close search dropdown on click outside -->
+            <div
+              v-if="isSearchFocused && searchQuery.trim().length > 0"
+              @click="isSearchFocused = false"
+              class="fixed inset-0 z-40 bg-transparent"
+            ></div>
+
+            <!-- Instant Search Results Dropdown -->
+            <div
+              v-if="isSearchFocused && searchQuery.trim().length > 0"
+              class="absolute left-0 right-0 sm:w-[420px] top-full mt-2 bg-surface rounded-2xl shadow-2xl border border-border-card p-2 z-50 max-h-[65vh] overflow-y-auto"
+            >
+              <div v-if="searchResults.total === 0" class="px-3 py-6 text-center text-xs text-on-surface-variant">
+                <span class="material-symbols-outlined text-[24px] text-on-surface-muted block mb-1">search_off</span>
+                No matches for <span class="font-semibold text-on-surface">"{{ searchQuery }}"</span>
+              </div>
+
+              <div v-else class="space-y-2">
+                <div v-for="group in searchResults.groups" :key="group.key">
+                  <p class="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-on-surface-muted">
+                    {{ group.label }}
+                  </p>
+                  <button
+                    v-for="item in group.items"
+                    :key="item.id"
+                    @click="selectSearchResult(item)"
+                    class="w-full flex items-center justify-between gap-2.5 px-2.5 py-2 rounded-xl hover:bg-surface-dim transition-colors text-left cursor-pointer"
+                  >
+                    <div class="flex items-center gap-2.5 min-w-0">
+                      <span class="w-7 h-7 rounded-lg bg-primary-container/70 text-primary flex items-center justify-center shrink-0">
+                        <span class="material-symbols-outlined text-[16px]">{{ item.icon }}</span>
+                      </span>
+                      <div class="min-w-0">
+                        <p class="text-xs font-semibold text-on-surface truncate">{{ item.title }}</p>
+                        <p class="text-[11px] text-on-surface-variant truncate">{{ item.subtitle }}</p>
+                      </div>
+                    </div>
+                    <span class="badge-pill bg-surface-dim text-on-surface-variant text-[10px] uppercase font-bold shrink-0">
+                      {{ item.badge }}
+                    </span>
+                  </button>
+                </div>
+              </div>
+            </div>
           </div>
         </div>
 
@@ -490,11 +590,76 @@ const operationsNav = [
             </div>
           </div>
 
-          <!-- Notification Bell -->
-          <button class="relative w-8 h-8 sm:w-9 sm:h-9 rounded-full border border-border-card bg-surface hover:bg-surface-dim text-on-surface-variant flex items-center justify-center transition-colors shrink-0">
-            <span class="material-symbols-outlined text-[17px] sm:text-[18px]">notifications</span>
-            <span class="absolute top-1 right-1 w-2 h-2 rounded-full bg-error ring-2 ring-surface"></span>
-          </button>
+          <!-- Live Notifications Bell -->
+          <div class="relative">
+            <button
+              @click="isNotificationsOpen = !isNotificationsOpen; isThemeDropdownOpen = false; isProfileDropdownOpen = false"
+              class="relative w-8 h-8 sm:w-9 sm:h-9 rounded-full border border-border-card bg-surface hover:bg-surface-dim text-on-surface-variant flex items-center justify-center transition-colors shrink-0 cursor-pointer"
+              :class="{ 'ring-2 ring-primary/30 border-primary text-primary': isNotificationsOpen }"
+              title="Notifications"
+              aria-label="Workspace notifications"
+            >
+              <span class="material-symbols-outlined text-[17px] sm:text-[18px]">notifications</span>
+              <span
+                v-if="liveNotifications.length > 0"
+                class="absolute -top-1 -right-1 min-w-4 h-4 px-1 rounded-full bg-error text-white text-[10px] font-bold flex items-center justify-center ring-2 ring-surface"
+              >
+                {{ liveNotifications.length > 9 ? '9+' : liveNotifications.length }}
+              </span>
+            </button>
+
+            <div
+              v-if="isNotificationsOpen"
+              @click="isNotificationsOpen = false"
+              class="fixed inset-0 z-40 bg-transparent"
+            ></div>
+
+            <div
+              v-if="isNotificationsOpen"
+              class="absolute top-full right-0 mt-2.5 w-80 max-w-[calc(100vw-2rem)] bg-surface rounded-2xl shadow-2xl border border-border-card p-3 z-50 space-y-2 text-xs"
+            >
+              <div class="flex items-center justify-between pb-2 border-b border-border-card">
+                <span class="font-bold text-sm text-on-surface">Live Alerts</span>
+                <span
+                  class="badge-pill text-[11px] font-bold"
+                  :class="liveNotifications.length > 0 ? 'bg-error-container text-error' : 'bg-primary-container text-primary'"
+                >
+                  {{ liveNotifications.length > 0 ? `${liveNotifications.length} Action${liveNotifications.length === 1 ? '' : 's'}` : 'All Clear' }}
+                </span>
+              </div>
+
+              <div v-if="liveNotifications.length === 0" class="py-6 text-center text-on-surface-variant space-y-1">
+                <span class="material-symbols-outlined text-[26px] text-primary">verified</span>
+                <p class="font-semibold text-on-surface">All caught up</p>
+                <p class="text-[11px]">No overdue balances, unverified receipts, or open repairs.</p>
+              </div>
+
+              <div v-else class="space-y-1.5 max-h-72 overflow-y-auto">
+                <button
+                  v-for="alert in liveNotifications"
+                  :key="alert.id"
+                  @click="openNotificationTarget(alert)"
+                  class="w-full flex items-start gap-2.5 p-2 rounded-xl hover:bg-surface-dim transition-colors text-left cursor-pointer"
+                >
+                  <span
+                    class="w-7 h-7 rounded-lg flex items-center justify-center shrink-0 mt-0.5"
+                    :class="{
+                      'bg-error-container text-error': alert.severity === 'high',
+                      'bg-tertiary-container text-tertiary': alert.severity === 'medium',
+                      'bg-primary-container text-primary': alert.severity === 'info'
+                    }"
+                  >
+                    <span class="material-symbols-outlined text-[16px]">{{ alert.icon }}</span>
+                  </span>
+                  <div class="min-w-0 flex-1">
+                    <p class="font-semibold text-on-surface leading-snug">{{ alert.title }}</p>
+                    <p class="text-[11px] text-on-surface-variant mt-0.5 truncate">{{ alert.subtitle }}</p>
+                  </div>
+                  <span class="material-symbols-outlined text-[15px] text-on-surface-muted mt-1">chevron_right</span>
+                </button>
+              </div>
+            </div>
+          </div>
 
           <!-- Landlord Profile Avatar Capsule -->
           <div class="relative">
