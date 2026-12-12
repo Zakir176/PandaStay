@@ -85,7 +85,7 @@ assert(/currentRole\.value = null[\s\S]*pendingHint/.test(authSrc), 'auth.js fal
 
 // ── R5-4 migration ──
 console.log('\n--- R5-4: link_tenant_profile ---')
-const mig = read('supabase/migrations/20261022_security_round_5.sql')
+const mig = read('supabase/migrations/20261212_production_baseline.sql')
 const reset = read('supabase/schema.reset.sql')
 for (const [name, sql] of [['migration', mig], ['schema.reset.sql', reset]]) {
   const fn = sql.slice(sql.indexOf('link_tenant_profile()'))
@@ -118,8 +118,7 @@ assert(reset.slice(0, 600).includes('DESTRUCTIVE'), 'schema.reset.sql starts wit
 const readme = read('supabase/README.md')
 const procedure = readme.split('## `schema.reset.sql`')[0]
 assert(!procedure.includes('schema.reset.sql'), 'live procedure never mentions schema.reset.sql')
-const order = ['20261020_security_round_3', '20261021_security_round_4', '20261022_security_round_5'].map(s => procedure.indexOf(s))
-assert(order.every(i => i >= 0) && order[0] < order[1] && order[1] < order[2], 'README lists migrations in filename order')
+assert(procedure.includes('20261212_production_baseline.sql'), 'README documents consolidated baseline migration')
 
 console.log(`\nSummary: ${passed} Passed, ${failed} Failed`)
 process.exit(failed > 0 ? 1 : 0)
