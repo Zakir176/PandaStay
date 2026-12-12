@@ -34,7 +34,7 @@ const whatsappHref = buildWhatsAppUrl()
         </span>
         <h1 class="text-3xl font-bold tracking-tight text-on-surface">Contact PandaStays</h1>
         <p class="text-sm text-on-surface-variant max-w-2xl">
-          Serving student boarding houses around the University of Zambia (Lusaka) and the Copperbelt University (Kitwe). Reach out for landlord onboarding, pricing walkthroughs, or payment support.
+          Built for boarding houses and student hostels across all of Zambia — regardless of city or institution. Reach out for landlord onboarding, pricing walkthroughs, or payment support.
         </p>
       </div>
 

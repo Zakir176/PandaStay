@@ -69,7 +69,7 @@ const submitNewReport = async () => {
     v-if="isOpen" 
     class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-inverse-surface/40 backdrop-blur-xs"
   >
-    <div class="card-bento w-full max-w-md p-6 bg-surface-container-lowest shadow-xl space-y-4 border border-outline-variant/60">
+    <div class="card-bento w-full max-w-md max-h-[90vh] overflow-y-auto p-5 sm:p-6 bg-surface-container-lowest shadow-xl space-y-4 border border-outline-variant/60">
       <div class="flex items-center justify-between border-b border-outline-variant/60 pb-3">
         <div>
           <h3 class="font-bold text-lg text-on-surface">Log Maintenance Report</h3>

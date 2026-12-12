@@ -17,6 +17,7 @@ const router = useRouter()
 const route = useRoute()
 const { isAuthenticated } = useAuth()
 const isScrolled = ref(false)
+const isMobileNavOpen = ref(false)
 const isAuthModalOpen = ref(false)
 const authInitialRole = ref('landlord')
 const isInitialLoading = ref(true)
@@ -241,23 +242,23 @@ const getBedPreviewClass = (status) => {
 
     <!-- ─── NAVBAR ─── -->
     <nav
-      class="fixed top-0 left-0 right-0 z-50 transition-all duration-300 px-6 md:px-12"
-      :class="isScrolled ? 'bg-background/90 backdrop-blur-md border-b border-border-card py-3 shadow-xs' : 'bg-transparent py-5'"
+      class="fixed top-0 left-0 right-0 z-50 transition-all duration-300 px-4 sm:px-6 lg:px-12"
+      :class="isScrolled || isMobileNavOpen ? 'bg-background/95 backdrop-blur-md border-b border-border-card py-3 shadow-xs' : 'bg-transparent py-4 sm:py-5'"
     >
-      <div class="max-w-7xl mx-auto flex items-center justify-between">
+      <div class="max-w-7xl mx-auto flex items-center justify-between gap-2">
         <!-- Brand -->
-        <router-link to="/" class="flex items-center gap-3 group">
-          <div class="w-9 h-9 rounded-xl bg-primary flex items-center justify-center text-white shadow-xs group-hover:bg-primary-hover transition-colors">
-            <BrandLogo :size="20" />
+        <router-link to="/" class="flex items-center gap-2.5 sm:gap-3 group shrink-0">
+          <div class="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-primary flex items-center justify-center text-white shadow-xs group-hover:bg-primary-hover transition-colors">
+            <BrandLogo :size="19" />
           </div>
           <div class="flex items-center gap-2">
-            <span class="text-on-surface font-bold text-lg tracking-tight font-headline">PandaStays</span>
-            <span class="badge-pill bg-primary-container text-primary text-[10px] hidden sm:inline-flex">Pre-Launch</span>
+            <span class="text-on-surface font-bold text-base sm:text-lg tracking-tight font-headline">PandaStays</span>
+            <span class="badge-pill bg-primary-container text-primary text-[10px] hidden xl:inline-flex">Pre-Launch</span>
           </div>
         </router-link>
 
-        <!-- Center Nav Links -->
-        <div class="hidden md:flex items-center gap-8 text-sm font-medium text-on-surface-variant">
+        <!-- Center Nav Links (Laptop & Desktop) -->
+        <div class="hidden lg:flex items-center gap-6 xl:gap-8 text-sm font-medium text-on-surface-variant whitespace-nowrap">
           <a href="#features" class="hover:text-primary transition-colors">Features</a>
           <a href="#how-it-works" class="hover:text-primary transition-colors">How It Works</a>
           <a href="#pricing" class="hover:text-primary transition-colors">Pricing</a>
@@ -265,31 +266,70 @@ const getBedPreviewClass = (status) => {
         </div>
 
         <!-- Right Portal Actions -->
-        <div class="flex items-center gap-2.5">
+        <div class="flex items-center gap-2 shrink-0">
           <button
             @click="openAuth('landlord')"
-            class="text-xs font-semibold text-on-surface-variant hover:text-on-surface px-2.5 py-1.5 transition-colors cursor-pointer hidden sm:inline-flex"
+            class="text-xs font-semibold text-on-surface-variant hover:text-on-surface px-2 py-1.5 transition-colors cursor-pointer hidden md:inline-flex"
           >
             Sign In
           </button>
           <button
             @click="handlePortalClick('tenant')"
             :disabled="loadingPortal === 'tenant'"
-            class="btn-pill-outline text-xs cursor-pointer disabled:opacity-70"
+            class="btn-pill-outline text-xs py-1.5 px-3 cursor-pointer disabled:opacity-70 hidden sm:inline-flex"
             title="Resident Portal"
           >
             <span v-if="loadingPortal === 'tenant'" class="material-symbols-outlined text-[15px] animate-spin">progress_activity</span>
             <span v-else class="material-symbols-outlined text-[15px]">school</span>
-            <span>Resident Portal</span>
+            <span>Resident</span>
           </button>
           <button
             @click="handlePortalClick('landlord')"
             :disabled="loadingPortal === 'landlord'"
-            class="btn-pill-primary text-xs cursor-pointer disabled:opacity-70"
+            class="btn-pill-primary text-xs py-1.5 px-3 sm:px-3.5 cursor-pointer disabled:opacity-70"
             title="Landlord Operations Portal"
           >
             <span v-if="loadingPortal === 'landlord'" class="material-symbols-outlined text-[15px] animate-spin">progress_activity</span>
             <span v-else class="material-symbols-outlined text-[15px]">real_estate_agent</span>
+            <span class="sm:hidden">Sign In</span>
+            <span class="hidden sm:inline">Landlord Portal</span>
+          </button>
+
+          <!-- Mobile / Tablet Hamburger Toggle -->
+          <button
+            @click="isMobileNavOpen = !isMobileNavOpen"
+            class="lg:hidden w-9 h-9 rounded-full border border-border-card bg-surface text-on-surface-variant hover:text-on-surface flex items-center justify-center cursor-pointer"
+            aria-label="Toggle navigation menu"
+          >
+            <span class="material-symbols-outlined text-[20px]">{{ isMobileNavOpen ? 'close' : 'menu' }}</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Mobile / Small-Laptop Dropdown Navigation Drawer -->
+      <div
+        v-if="isMobileNavOpen"
+        class="lg:hidden mt-3 pt-3 pb-2 border-t border-border-card space-y-2"
+      >
+        <div class="grid grid-cols-2 gap-1.5 text-sm font-medium text-on-surface-variant">
+          <a href="#features" @click="isMobileNavOpen = false" class="px-3 py-2 rounded-xl hover:bg-surface-dim hover:text-primary">Features</a>
+          <a href="#how-it-works" @click="isMobileNavOpen = false" class="px-3 py-2 rounded-xl hover:bg-surface-dim hover:text-primary">How It Works</a>
+          <a href="#pricing" @click="isMobileNavOpen = false" class="px-3 py-2 rounded-xl hover:bg-surface-dim hover:text-primary">Pricing</a>
+          <a href="#why-pandastays" @click="isMobileNavOpen = false" class="px-3 py-2 rounded-xl hover:bg-surface-dim hover:text-primary">Why PandaStays</a>
+        </div>
+        <div class="grid grid-cols-2 gap-2 pt-2 border-t border-border-card">
+          <button
+            @click="isMobileNavOpen = false; handlePortalClick('tenant')"
+            class="btn-pill-outline justify-center text-xs py-2 px-3 cursor-pointer"
+          >
+            <span class="material-symbols-outlined text-[15px]">school</span>
+            <span>Resident Portal</span>
+          </button>
+          <button
+            @click="isMobileNavOpen = false; handlePortalClick('landlord')"
+            class="btn-pill-primary justify-center text-xs py-2 px-3 cursor-pointer"
+          >
+            <span class="material-symbols-outlined text-[15px]">real_estate_agent</span>
             <span>Landlord Portal</span>
           </button>
         </div>
@@ -297,12 +337,12 @@ const getBedPreviewClass = (status) => {
     </nav>
 
     <!-- ─── HERO SECTION ─── -->
-    <section class="relative pt-32 pb-20 md:pt-40 md:pb-28 overflow-hidden bg-background">
+    <section class="relative pt-24 pb-14 sm:pt-32 sm:pb-20 lg:pt-36 lg:pb-24 overflow-hidden bg-background">
       <!-- Architectural Subtle Hatch Texture Background -->
       <div class="absolute inset-0 opacity-[0.03] bg-hatch-diagonal pointer-events-none"></div>
 
-      <div class="max-w-7xl mx-auto px-6 md:px-12 relative">
-        <div class="grid grid-cols-1 lg:grid-cols-12 gap-12 items-center">
+      <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-12 relative">
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 xl:gap-12 items-center">
           <!-- Left Column: Copy & CTAs -->
           <div class="lg:col-span-7 space-y-6 animate-bento-in">
             <!-- Honest Pre-launch Badge -->
@@ -370,13 +410,13 @@ const getBedPreviewClass = (status) => {
               </div>
 
               <!-- Mini Bento Metric Row -->
-              <div class="grid grid-cols-3 gap-2.5">
+              <div class="grid grid-cols-3 gap-2">
                 <!-- Occupancy Mini Card -->
-                <div class="p-3 rounded-xl bg-surface-container border border-border-card">
-                  <span class="text-[9px] font-bold uppercase tracking-wider text-on-surface-muted block">Occupancy</span>
-                  <div class="flex items-baseline gap-1 mt-1">
-                    <span class="font-data-mono font-bold text-base text-on-surface">18</span>
-                    <span class="text-[11px] text-on-surface-muted">/20</span>
+                <div class="p-2.5 sm:p-3 rounded-xl bg-surface-container border border-border-card min-w-0">
+                  <span class="text-[9px] font-bold uppercase tracking-wider text-on-surface-muted block truncate">Occupancy</span>
+                  <div class="flex items-baseline gap-0.5 mt-1">
+                    <span class="font-data-mono font-bold text-sm sm:text-base text-on-surface">18</span>
+                    <span class="text-[10px] sm:text-[11px] text-on-surface-muted">/20</span>
                   </div>
                   <div class="w-full bg-border-card h-1.5 rounded-full mt-2 overflow-hidden">
                     <div class="bg-primary-accent h-full rounded-full" style="width: 90%;"></div>
@@ -384,21 +424,21 @@ const getBedPreviewClass = (status) => {
                 </div>
 
                 <!-- Collected Mini Card -->
-                <div class="p-3 rounded-xl bg-primary-container/40 border border-primary/15">
-                  <span class="text-[9px] font-bold uppercase tracking-wider text-primary block">Collected</span>
+                <div class="p-2.5 sm:p-3 rounded-xl bg-primary-container/40 border border-primary/15 min-w-0">
+                  <span class="text-[9px] font-bold uppercase tracking-wider text-primary block truncate">Collected</span>
                   <div class="mt-1">
-                    <span class="font-data-mono font-bold text-base text-primary">K14,400</span>
+                    <span class="font-data-mono font-bold text-sm sm:text-base text-primary">K14,400</span>
                   </div>
-                  <span class="text-[10px] text-primary-accent font-semibold block mt-1">100% MoMo</span>
+                  <span class="text-[10px] text-primary-accent font-semibold block mt-1 truncate">100% MoMo</span>
                 </div>
 
                 <!-- Overdue Mini Card -->
-                <div class="p-3 rounded-xl bg-error-container/30 border border-error/15">
-                  <span class="text-[9px] font-bold uppercase tracking-wider text-error block">Overdue</span>
+                <div class="p-2.5 sm:p-3 rounded-xl bg-error-container/30 border border-error/15 min-w-0">
+                  <span class="text-[9px] font-bold uppercase tracking-wider text-error block truncate">Overdue</span>
                   <div class="mt-1">
-                    <span class="font-data-mono font-bold text-base text-error">K3,200</span>
+                    <span class="font-data-mono font-bold text-sm sm:text-base text-error">K3,200</span>
                   </div>
-                  <span class="text-[10px] text-on-surface-variant font-medium block mt-1">2 Pending</span>
+                  <span class="text-[10px] text-on-surface-variant font-medium block mt-1 truncate">2 Pending</span>
                 </div>
               </div>
 
@@ -406,10 +446,10 @@ const getBedPreviewClass = (status) => {
               <div class="space-y-2 pt-1">
                 <div class="flex items-center justify-between text-[11px] text-on-surface-variant">
                   <span class="font-semibold text-on-surface">Bed-Space Inventory Preview</span>
-                  <span class="font-data-mono text-[10px]">4 / 10 Rooms shown</span>
+                  <span class="font-data-mono text-[10px]">4 / 10 Rooms</span>
                 </div>
 
-                <div class="grid grid-cols-2 gap-2">
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   <div
                     v-for="room in demoRooms"
                     :key="room.num"
@@ -451,7 +491,7 @@ const getBedPreviewClass = (status) => {
     </section>
 
     <!-- ─── FEATURES SECTION (BENTO GRID) ─── -->
-    <section id="features" class="py-24 px-6 md:px-12 bg-surface border-y border-border-card">
+    <section id="features" class="py-16 sm:py-20 lg:py-24 px-4 sm:px-6 lg:px-12 bg-surface border-y border-border-card">
       <div class="max-w-7xl mx-auto">
         <div class="max-w-2xl mx-auto text-center mb-16">
           <span class="badge-pill bg-primary-container text-primary text-xs uppercase tracking-widest mb-3">Core Capabilities</span>
@@ -492,7 +532,7 @@ const getBedPreviewClass = (status) => {
     </section>
 
     <!-- ─── HOW IT WORKS (FOUR STEPS) ─── -->
-    <section id="how-it-works" class="py-24 px-6 md:px-12 bg-background">
+    <section id="how-it-works" class="py-16 sm:py-20 lg:py-24 px-4 sm:px-6 lg:px-12 bg-background">
       <div class="max-w-7xl mx-auto">
         <div class="max-w-2xl mx-auto text-center mb-16">
           <span class="badge-pill bg-primary-container text-primary text-xs uppercase tracking-widest mb-3">Simple Workflow</span>
@@ -531,7 +571,7 @@ const getBedPreviewClass = (status) => {
     </section>
 
     <!-- ─── PRICING SECTION (BENTO TIERS) ─── -->
-    <section id="pricing" class="py-24 px-6 md:px-12 bg-surface border-t border-border-card">
+    <section id="pricing" class="py-16 sm:py-20 lg:py-24 px-4 sm:px-6 lg:px-12 bg-surface border-t border-border-card">
       <div class="max-w-7xl mx-auto space-y-12">
         <!-- Section Header -->
         <div class="max-w-3xl mx-auto text-center space-y-3">
@@ -751,7 +791,7 @@ const getBedPreviewClass = (status) => {
     </section>
 
     <!-- ─── HONEST POSITIONING SECTION (REPLACES FAKE STATS & FAKE TESTIMONIALS) ─── -->
-    <section id="why-pandastays" class="py-24 px-6 md:px-12 bg-surface border-t border-border-card">
+    <section id="why-pandastays" class="py-16 sm:py-20 lg:py-24 px-4 sm:px-6 lg:px-12 bg-surface border-t border-border-card">
       <div class="max-w-7xl mx-auto space-y-12">
         <div class="max-w-2xl mx-auto text-center">
           <span class="badge-pill bg-tertiary-container text-tertiary text-xs uppercase tracking-widest mb-3">Pre-Launch &bull; Origin Note</span>
@@ -789,7 +829,7 @@ const getBedPreviewClass = (status) => {
               </div>
               <h3 class="text-lg font-bold text-on-surface font-headline">Built From Real Conversations</h3>
               <p class="text-sm text-on-surface-variant leading-relaxed">
-                PandaStays was born out of discussions with landlords managing hostels near UNZA, CBU, and Apex. We saw how much time was lost chasing late rent, handling deposit deductions at move-out, and coordinating maintenance repairs.
+                PandaStays was born out of discussions with landlords managing boarding houses and student hostels across Zambia. We saw how much time was lost chasing late rent, handling deposit deductions at move-out, and coordinating maintenance repairs.
               </p>
             </div>
             <div class="mt-6 pt-4 border-t border-border-card">
@@ -813,17 +853,17 @@ const getBedPreviewClass = (status) => {
 
             <div class="mt-6 pt-4 border-t border-border-card space-y-3">
               <div v-if="!earlyAccessSubmitted" class="space-y-2">
-                <div class="flex gap-2">
+                <div class="flex flex-col sm:flex-row gap-2">
                   <input
                     v-model="earlyAccessEmail"
                     type="text"
                     placeholder="Enter email or phone..."
-                    class="flex-1 px-3 py-2 text-xs rounded-full border border-border-card bg-surface text-on-surface focus:outline-none focus:border-primary"
+                    class="flex-1 min-w-0 px-3 py-2 text-xs rounded-full border border-border-card bg-surface text-on-surface focus:outline-none focus:border-primary"
                     @keyup.enter="handleEarlyAccessSubmit"
                   />
                   <button
                     @click="handleEarlyAccessSubmit"
-                    class="btn-pill-primary text-xs shrink-0 cursor-pointer"
+                    class="btn-pill-primary justify-center text-xs shrink-0 cursor-pointer"
                   >
                     Request Access
                   </button>

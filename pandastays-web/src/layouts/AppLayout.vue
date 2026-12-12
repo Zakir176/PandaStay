@@ -320,6 +320,14 @@ const operationsNav = [
 
       <!-- Docked Bottom Widget: Topographic Lenco MoMo Gateway -->
       <div class="mt-auto pt-3 border-t border-border-card space-y-2">
+        <!-- Quick Record Payment Button inside mobile drawer -->
+        <button
+          @click="closeMobileMenu(); openPaymentModal()"
+          class="md:hidden btn-pill-primary w-full justify-center text-xs py-2"
+        >
+          <span class="material-symbols-outlined text-[16px]">add_card</span>
+          <span>Record Payment</span>
+        </button>
         <!-- Expanded bottom widget -->
         <div v-if="!isSidebarCollapsed" class="card-bento-hero bg-topo-dark p-3 text-white">
           <div class="flex items-center justify-between">
@@ -362,7 +370,7 @@ const operationsNav = [
 
     <!-- Main Content Wrapper -->
     <div 
-      class="flex flex-col min-h-screen w-full transition-all duration-300 ease-in-out"
+      class="flex flex-col min-h-screen flex-1 min-w-0 overflow-x-clip w-full transition-all duration-300 ease-in-out"
       :class="isSidebarCollapsed ? 'md:ml-18 md:w-[calc(100%-72px)]' : 'md:ml-sidebar-width md:w-[calc(100%-250px)]'"
     >
       <!-- TopNavBar Header (Clean White Bento Header) -->
@@ -557,7 +565,7 @@ const operationsNav = [
       </header>
 
       <!-- Main Router Outlet -->
-      <main class="flex-1 p-4 md:p-6 max-w-container-max mx-auto w-full">
+      <main class="flex-1 p-3 sm:p-4 lg:p-6 max-w-container-max mx-auto w-full min-w-0">
         <router-view />
       </main>
     </div>

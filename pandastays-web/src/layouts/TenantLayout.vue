@@ -25,13 +25,10 @@ const currentTenant = computed(() => {
     const match = state.tenants.find(t => t.id === userProfile.value.id || t.email === userProfile.value.email || t.name === userProfile.value.name)
     if (match) return match
   }
-  return state.tenants[0] || {
-    id: 'demo-tenant',
-    name: 'John Phiri',
-    email: 'john.phiri@unza.zm',
-    phone: '+260 97 1122334',
-    bed_label: 'Bed 101-A (Window)',
-    room_number: '101'
+  return state.tenants[0] || userProfile.value || {
+    name: 'Resident',
+    email: '',
+    room_number: '—'
   }
 })
 
@@ -73,38 +70,38 @@ const isActive = (path) => route.path === path
 
     <!-- Dedicated Resident Portal Header -->
     <header class="sticky top-0 z-40 bg-surface/90 backdrop-blur-md border-b border-border-card shadow-xs">
-      <div class="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
+      <div class="max-w-6xl mx-auto px-3 sm:px-6 h-16 flex items-center justify-between gap-2 sm:gap-4">
         
         <!-- Left: Brand Logo & Identity -->
-        <router-link to="/tenant/portal" class="flex items-center gap-3 shrink-0">
-          <div class="w-9 h-9 rounded-xl bg-primary text-white flex items-center justify-center font-bold text-xs shadow-xs">
+        <router-link to="/tenant/portal" class="flex items-center gap-2.5 shrink-0 min-w-0">
+          <div class="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-primary text-white flex items-center justify-center font-bold text-xs shadow-xs shrink-0">
             PS
           </div>
-          <div>
+          <div class="min-w-0">
             <div class="flex items-center gap-2">
-              <span class="font-bold text-base text-on-surface tracking-tight">PandaStays</span>
-              <span class="badge-pill bg-primary/10 text-primary border border-primary/20 text-xs font-bold uppercase tracking-wider">
-                Resident Portal
+              <span class="font-bold text-sm sm:text-base text-on-surface tracking-tight truncate">PandaStays</span>
+              <span class="badge-pill bg-primary/10 text-primary border border-primary/20 text-[10px] font-bold uppercase tracking-wider hidden sm:inline-flex">
+                Resident
               </span>
             </div>
-            <p class="text-xs text-on-surface-variant leading-none hidden sm:block mt-0.5">
-              {{ state.currentProperty?.name || 'Student Housing' }} &bull; Resident Portal
+            <p class="text-[11px] text-on-surface-variant leading-none truncate max-w-[140px] sm:max-w-[200px] mt-0.5">
+              {{ state.currentProperty?.name || 'Resident Portal' }}
             </p>
           </div>
         </router-link>
 
-        <!-- Center: Primary Nav Tabs (Desktop) -->
-        <nav class="hidden md:flex items-center gap-1 bg-surface-dim/70 p-1 rounded-full border border-border-card text-sm">
+        <!-- Center: Primary Nav Tabs (Large Laptop & Desktop) -->
+        <nav class="hidden lg:flex items-center gap-1 bg-surface-dim/70 p-1 rounded-full border border-border-card text-xs xl:text-sm">
           <router-link
             v-for="item in navItems"
             :key="item.path"
             :to="item.path"
-            class="px-3.5 py-1.5 rounded-full font-semibold transition-all flex items-center gap-1.5"
+            class="px-3 xl:px-3.5 py-1.5 rounded-full font-semibold transition-all flex items-center gap-1.5 whitespace-nowrap"
             :class="isActive(item.path) 
               ? 'bg-primary text-white shadow-xs' 
               : 'text-on-surface-variant hover:text-on-surface hover:bg-surface-dim'"
           >
-            <span class="material-symbols-outlined text-[17px]">{{ item.icon }}</span>
+            <span class="material-symbols-outlined text-[16px]">{{ item.icon }}</span>
             <span>{{ item.name }}</span>
           </router-link>
         </nav>
@@ -198,10 +195,10 @@ const isActive = (path) => route.path === path
             </div>
           </div>
 
-          <!-- Mobile Menu Trigger -->
+          <!-- Mobile / Tablet Menu Trigger -->
           <button
             @click="isMobileMenuOpen = !isMobileMenuOpen"
-            class="md:hidden w-8 h-8 rounded-lg flex items-center justify-center border border-border-card text-on-surface-variant"
+            class="lg:hidden w-8 h-8 rounded-lg flex items-center justify-center border border-border-card text-on-surface-variant"
           >
             <span class="material-symbols-outlined text-[20px]">
               {{ isMobileMenuOpen ? 'close' : 'menu' }}
@@ -211,10 +208,10 @@ const isActive = (path) => route.path === path
 
       </div>
 
-      <!-- Mobile Navigation Drawer -->
+      <!-- Mobile / Tablet Navigation Drawer -->
       <div 
         v-if="isMobileMenuOpen"
-        class="md:hidden border-t border-border-card bg-surface px-4 py-3 space-y-1 text-sm"
+        class="lg:hidden border-t border-border-card bg-surface px-4 py-3 space-y-1 text-sm"
       >
         <router-link
           v-for="item in navItems"
@@ -242,7 +239,7 @@ const isActive = (path) => route.path === path
     </header>
 
     <!-- Main Content Outlet for Tenant Views -->
-    <main class="flex-1 max-w-6xl mx-auto w-full p-4 sm:p-6">
+    <main class="flex-1 max-w-6xl mx-auto w-full min-w-0 overflow-x-clip p-3 sm:p-5 lg:p-6">
       <router-view />
     </main>
 

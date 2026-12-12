@@ -786,7 +786,7 @@ async function buildHtml() {
       </footer>
 
       <div class="legal-line">
-        <span>&copy; 2026 PandaStays &bull; Serving Lusaka (UNZA corridor) &amp; Kitwe (CBU corridor), Zambia</span>
+        <span>&copy; 2026 PandaStays &bull; Built for Boarding Houses &amp; Hostels Across Zambia</span>
         <span>All plans include Month 1 Free &bull; Prices quoted in ZMW</span>
       </div>
     </div>
