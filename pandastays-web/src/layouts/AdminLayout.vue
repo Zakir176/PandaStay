@@ -100,7 +100,7 @@ const handleSignOut = async () => {
     </aside>
 
     <!-- Main Workspace -->
-    <div class="flex flex-col min-h-screen w-full md:ml-sidebar-width md:w-[calc(100%-250px)]">
+    <div class="flex flex-col min-h-screen flex-1 min-w-0 overflow-x-clip w-full md:ml-sidebar-width md:w-[calc(100%-250px)]">
       <!-- Top Bar -->
       <header class="sticky top-0 z-30 h-16 bg-surface border-b border-border-card px-4 md:px-6 flex items-center justify-between gap-3">
         <div class="flex items-center gap-3">
