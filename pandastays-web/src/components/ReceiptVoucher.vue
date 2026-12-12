@@ -58,7 +58,7 @@ const verificationCode = computed(() => {
 })
 
 const verifyUrl = computed(() => {
-  const origin = typeof window !== 'undefined' ? window.location.origin : 'https://pandastays.zm'
+  const origin = typeof window !== 'undefined' ? window.location.origin : 'https://pandastays.net'
   const token = verificationToken.value
   if (token) {
     return `${origin}/verify/${token}`
@@ -274,7 +274,7 @@ const handleDownloadPdf = async () => {
 
         <!-- Official Footer -->
         <div class="pt-1 text-center text-xs text-on-surface-muted leading-relaxed">
-          <p>Official payment voucher issued by <a href="https://pandastays.zm" target="_blank" class="text-primary font-medium hover:underline">PandaStays Housing Management</a>.</p>
+          <p>Official payment voucher issued by <a href="https://pandastays.net" target="_blank" class="text-primary font-medium hover:underline">PandaStays Housing Management</a>.</p>
           <p>&copy; 2026 PandaStays Technologies Ltd.</p>
         </div>
 
