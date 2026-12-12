@@ -65,8 +65,18 @@ export const syncWithSupabase = async () => {
       return
     }
 
-    // 1. Fetch Landlord & Properties
-    const { data: properties } = await supabase.from('properties').select('*').order('created_at', { ascending: true })
+    // 1. Fetch Landlord & Properties (strictly scoped to signed-in user)
+    let { data: ownLandlord } = await supabase
+      .from('landlords')
+      .select('*')
+      .eq('id', user.id)
+      .maybeSingle()
+
+    const propertiesQuery = ownLandlord
+      ? supabase.from('properties').select('*').eq('landlord_id', user.id).order('created_at', { ascending: true })
+      : supabase.from('properties').select('*').order('created_at', { ascending: true })
+
+    const { data: properties } = await propertiesQuery
     state.properties = properties || []
 
     if (state.properties.length > 0) {
@@ -81,23 +91,28 @@ export const syncWithSupabase = async () => {
       } catch {}
       state.isLiveDbConnected = true
 
-      const { data: landlords } = await supabase.from('landlords').select('*').eq('id', selectedProperty.landlord_id)
-      if (landlords && landlords.length > 0) {
-        state.currentLandlord = landlords[0]
+      if (ownLandlord && ownLandlord.id === selectedProperty.landlord_id) {
+        state.currentLandlord = ownLandlord
+      } else {
+        const { data: landlords } = await supabase.from('landlords').select('*').eq('id', selectedProperty.landlord_id)
+        if (landlords && landlords.length > 0) {
+          state.currentLandlord = landlords[0]
+        }
       }
     } else {
       state.currentProperty = null
       state.activePropertyId = null
-      if (user) {
-        let { data: landlord } = await supabase.from('landlords').select('*').eq('id', user.id).maybeSingle()
-        if (!landlord && user.email) {
-          const { data: matchedLandlord } = await supabase.from('landlords').select('*').ilike('email', user.email).maybeSingle()
-          if (matchedLandlord) landlord = matchedLandlord
+      try {
+        if (typeof localStorage !== 'undefined') {
+          localStorage.removeItem('pandastays_active_property_id')
         }
-        if (landlord) {
-          state.currentLandlord = landlord
-          state.isLiveDbConnected = true
-        }
+      } catch {}
+      if (ownLandlord) {
+        state.currentLandlord = ownLandlord
+        state.isLiveDbConnected = true
+        state.reminderLogs = []
+        // Brand-new landlord with zero properties: stop cleanly so onboarding modal opens on an empty workspace
+        return
       }
     }
 
