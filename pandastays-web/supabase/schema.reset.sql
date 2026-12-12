@@ -87,15 +87,19 @@ BEGIN
     INSERT INTO public.landlords (id, name, email, phone)
     VALUES (
       NEW.id,
-      COALESCE(NEW.raw_user_meta_data->>'name', split_part(NEW.email, '@', 1)),
+      COALESCE(NULLIF(TRIM(NEW.raw_user_meta_data->>'name'), ''), split_part(NEW.email, '@', 1)),
       NEW.email,
-      COALESCE(NEW.raw_user_meta_data->>'phone', '')
+      COALESCE(TRIM(NEW.raw_user_meta_data->>'phone'), '')
     )
     ON CONFLICT (id) DO UPDATE SET
       name = EXCLUDED.name,
-      email = EXCLUDED.email;
+      email = EXCLUDED.email,
+      phone = CASE WHEN EXCLUDED.phone <> '' THEN EXCLUDED.phone ELSE public.landlords.phone END;
   END IF;
   RETURN NEW;
+EXCEPTION
+  WHEN unique_violation THEN
+    RETURN NEW;
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
 
