@@ -403,6 +403,57 @@ export const useAuth = () => {
     }
   }
 
+  // 3b. Request Password Reset Email
+  const requestPasswordReset = async (email) => {
+    isLoading.value = true
+    authError.value = null
+    try {
+      const cleanEmail = String(email || '').trim()
+      if (!cleanEmail) {
+        authError.value = 'Please enter your email address first.'
+        return { success: false, error: authError.value }
+      }
+      const redirectTo =
+        typeof window !== 'undefined' ? `${window.location.origin}/reset-password` : undefined
+      const { error } = await supabase.auth.resetPasswordForEmail(cleanEmail, { redirectTo })
+      if (error) throw error
+      return {
+        success: true,
+        message: `Password reset link sent to ${cleanEmail}. Check your inbox to set a new password.`
+      }
+    } catch (err) {
+      authError.value = formatAuthError(err, 'Could not send a password reset email right now. Please try again.')
+      return { success: false, error: authError.value }
+    } finally {
+      isLoading.value = false
+    }
+  }
+
+  // 3c. Complete Password Reset (Update Password for active recovery session)
+  const updatePassword = async (newPassword) => {
+    isLoading.value = true
+    authError.value = null
+    try {
+      const pwd = String(newPassword || '')
+      if (pwd.length < 6) {
+        authError.value = 'Please choose a password that is at least 6 characters long.'
+        return { success: false, error: authError.value }
+      }
+      const { data, error } = await supabase.auth.updateUser({ password: pwd })
+      if (error) throw error
+      if (data?.user) {
+        currentUser.value = data.user
+        await loadProfile(data.user)
+      }
+      return { success: true, user: data?.user || null }
+    } catch (err) {
+      authError.value = formatAuthError(err, 'Could not update your password. Your reset link may have expired — request a new one.')
+      return { success: false, error: authError.value }
+    } finally {
+      isLoading.value = false
+    }
+  }
+
   // 4. Sign Out
   const signOut = async () => {
     // Clear in-memory auth state immediately for instant UI response
@@ -437,6 +488,8 @@ export const useAuth = () => {
     signInWithPassword,
     signUp,
     signInWithMagicLink,
+    requestPasswordReset,
+    updatePassword,
     signOut,
     refreshProfile
   }
