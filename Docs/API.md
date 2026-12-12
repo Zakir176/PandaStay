@@ -1,8 +1,9 @@
 # PandaStays API & Webhook Specification
 
-**API Version:** 2.0.0  
-**Base Server URL:** `http://localhost:3001` (Development) / `https://<backend-host>` (Production)  
-**Runtime:** Node.js `>=22.0.0` + Express 5  
+**API Version:** 2.1.0  
+**Production Base URL:** `https://pandastays.net` *(Vercel Full-Stack Serverless `/api/index.js`)*  
+**Local Base URL:** `http://localhost:3001` *(Standalone `npm run server`, proxied via Vite `/api`)*  
+**Runtime:** Node.js `22.x` + Express 5  
 **Protocol:** HTTPS / TLS 1.3  
 **Content-Type:** `application/json`
 
@@ -10,7 +11,7 @@
 
 ## 1. Authentication, Hold Enforcement & Rate Limiting
 
-All privileged payment, webhook, and platform administration endpoints live on the Express API Gateway (`pandastays-web/server/`).
+All privileged payment, webhook, reconciliation, and platform administration endpoints live in the Express 5 app (`pandastays-web/server/app.js`), exposed on Vercel through `pandastays-web/api/index.js` (`bodyParser: false` so `req.rawBody` stays intact for HMAC verification) and locally through `pandastays-web/server/index.js`.
 
 ### 1.1 Bearer Token Middleware (`server/middleware/auth.js`)
 Authenticated requests must supply a valid Supabase Auth JWT:
@@ -26,28 +27,29 @@ Authorization: Bearer <supabase_jwt_access_token>
 | `requireSuperAdmin` | Calls `requireUser` and verifies caller exists in `public.platform_admins` (never trusted from editable `user_metadata`). | `403 Forbidden` |
 
 ### 1.2 Startup Fail-Closed Guard & `PAYMENTS_ENABLED` Mode
-- Outside `NODE_ENV=development`, the server **refuses to start** (`exit 1`) if `SUPABASE_SERVICE_ROLE_KEY` is missing.
-- When `PAYMENTS_ENABLED` is `true` (default), `LENCO_SECRET_KEY` is also required at startup.
-- Setting `PAYMENTS_ENABLED=false` enables **Review / Pre-Activation Mode** (for gateway compliance review before live API keys are issued): the server boots cleanly, manual ledger recording remains active, while `/api/payments/momo`, `/api/webhooks/lenco`, and background reconciliation safely return `503` / pause.
+- Outside `NODE_ENV=development`, the standalone server refuses to boot (`exit 1`) and the Vercel serverless handler returns `503` if `SUPABASE_SERVICE_ROLE_KEY` is missing.
+- When `PAYMENTS_ENABLED` is `true` (default), `LENCO_SECRET_KEY` is also required.
+- Setting `PAYMENTS_ENABLED=false` enables **Pre-Activation / Review Mode**: the API runs cleanly, `/api/admin/*`, `/api/receipts/verify/*`, and manual ledger recording remain active, while `/api/payments/momo`, `/api/webhooks/lenco`, and reconciliation safely return `503` / skip remote Lenco queries.
 
-### 1.3 Rate Limiting & Security Headers
-- **Security Headers:** `helmet()` + explicit `ALLOWED_ORIGINS` CORS whitelist + `trust proxy = 1`.
+### 1.3 CORS, Rate Limiting & Security Headers
+- **Security Headers & CORS:** `helmet()`, `trust proxy = 1`, automatic same-origin / `VERCEL_URL` / `VERCEL_PROJECT_PRODUCTION_URL` allowance, plus explicit `ALLOWED_ORIGINS` whitelist. Third-party cross-origin browser requests are rejected.
 - **Global `/api` Limiter:** 100 requests / 15 minutes per IP.
 - **MoMo Checkout (`/api/payments/momo`):** 5 requests / minute per IP (plus a 5-minute duplicate-pending STK push guard per tenancy).
 - **Public Receipt Verification (`/api/receipts/verify`):** 30 requests / minute per IP.
 
 ---
 
-## 2. Health & Capability Endpoints
+## 2. Health, Capability & Cron Endpoints
 
-### 2.1 `GET /health`
-Public health probe for hosting platforms (Railway, Render, uptime monitors).
+### 2.1 `GET /health` & `GET /api/health`
+Public health probe for uptime monitors and deployment verification.
 
 ```json
 {
   "status": "healthy",
-  "paymentsEnabled": true,
-  "timestamp": "2026-12-03T18:00:00.000Z",
+  "paymentsEnabled": false,
+  "runtime": "vercel-serverless",
+  "timestamp": "2026-12-12T10:00:00.000Z",
   "service": "PandaStays API Gateway"
 }
 ```
@@ -64,12 +66,19 @@ Public capability endpoint used by the Vue frontend (`src/lib/paymentsStatus.js`
 }
 ```
 
+### 2.3 `GET /api/internal/reconcile` & `POST /api/internal/reconcile`
+Secret-guarded reconciliation trigger for serverless cron jobs (Vercel Cron or `cron-job.org`) once live Lenco payments are enabled.
+
+- **Auth:** `Authorization: Bearer <CRON_SECRET>` (compared via `crypto.timingSafeEqual`).
+- **Fail-Closed:** Returns `503` if `CRON_SECRET` is unset; returns `401` on invalid/missing token.
+- **Behavior:** Executes `reconcilePayments()` (`server/services/reconciliation.js`) to reconcile pending payments older than 10 minutes and bounded recent successes against Lenco's authoritative status API.
+
 ---
 
 ## 3. Payment Endpoints (`/api/payments`)
 
 ### 3.1 `POST /api/payments/momo`
-Initiates a Mobile Money STK/USSD Push via Lenco API v2 (`POST /collections/mobile-money`) with `country: "zm"` and `bearer: process.env.LENCO_FEE_BEARER || "customer"` (tenant pays collection fee; exact rent amount is credited to the ledger).
+Initiates a Mobile Money STK/USSD Push via Lenco API v2 (`POST /collections/mobile-money`) with `country: "zm"` and `bearer: process.env.LENCO_FEE_BEARER || "customer"`.
 
 - **Auth:** `requireUser` (caller must be the active tenant of `tenancy_id` OR the owning landlord)
 - **Rate Limit:** 5 requests / minute per IP
@@ -117,7 +126,7 @@ Allows an **active (non-held)** landlord to record a verified manual payment (Ca
 ## 4. Lenco Webhook Ingestion (`/api/webhooks`)
 
 ### 4.1 `POST /api/webhooks/lenco`
-Receives asynchronous collection notifications from Lenco.
+Production webhook URL: `https://pandastays.net/api/webhooks/lenco`
 
 - **When `PAYMENTS_ENABLED=false`:** Returns `503`.
 - **Signature Verification (`server/services/lenco.js`):**
@@ -130,14 +139,13 @@ Receives asynchronous collection notifications from Lenco.
   3. On `collection.successful`: compare webhook amount against `payment.amount`, then re-verify directly against Lenco `GET /collections/status/:reference`.
   4. On **any amount mismatch**: flag payment as `needs_review` and dispatch an operator alert via `ALERT_WEBHOOK_URL` (`server/services/alerts.js`).
   5. On verified match: mark payment `status = 'success'`.
-- **Background Reconciliation (`server/services/reconciliation.js`):** Polls pending payments older than 10 minutes (and bounded recent successes) every 30 minutes against Lenco's authoritative status API; skips when `PAYMENTS_ENABLED=false` or `LENCO_MOCK=true`.
 
 ---
 
 ## 5. Public Digital Receipt Verification (`/api/receipts`)
 
 ### 5.1 `GET /api/receipts/verify/:token`
-Zero-auth cryptographic verification endpoint backing scannable QR codes (`/verify/:token`).
+Zero-auth cryptographic verification endpoint backing scannable QR codes (`https://pandastays.net/verify/:token`).
 
 - **Auth:** Public (Rate limited: 30 req/min per IP)
 - **Privacy Guarantee:** Masks tenant full names strictly to initials (e.g., `Kasongo Mwansa Banda` -> `K. M. B.`) and never returns phone numbers, emails, or NRC numbers.
@@ -149,11 +157,11 @@ Zero-auth cryptographic verification endpoint backing scannable QR codes (`/veri
     "receipt_number": "REC-2026-000042",
     "status": "success",
     "amount": 2500,
-    "paid_at": "2026-12-03T10:15:00.000Z",
+    "paid_at": "2026-12-12T10:15:00.000Z",
     "method": "momo_mtn",
     "payer": "N. Z.",
     "bed": "Bed 101-A (Window)",
-    "property": "Riverside Student Lodge"
+    "property": "Greenview Boarding House"
   }
 }
 ```
@@ -170,7 +178,7 @@ Every endpoint under `/api/admin/*` is protected by `requireSuperAdmin` (verifie
 | `GET /api/admin/overview` | Returns founder revenue (`collectedThisMonth`, `expectedMrr`, `totalCollectedAllTime`), user breakdown (`landlords`, `tenants`), tracked inventory (`properties`, `rooms`, `bed_spaces`, occupancy %), platform student GMV, gateway mode, `needs_review` count, and landlords needing action. |
 | `GET /api/admin/landlords` | Enriched directory of all landlords with per-landlord property/bed/tenant counts, GMV, subscription plan, monthly fee, paid-until date, `lenco_subaccount_id`, and `account_status`. |
 | `PATCH /api/admin/landlords/:id/status` | Sets `account_status` (`active`, `on_hold`, `suspended`, `pending_approval`) and `hold_reason`. Immediately enforces `/account-held` & API hold blocking. |
-| `PATCH /api/admin/landlords/:id/subscription` | Updates `subscription_plan` (`pilot_free`, `starter`, `growth`, `enterprise`), `monthly_subscription_fee`, `subscription_paid_until`, and verified `lenco_subaccount_id`. |
+| `PATCH /api/admin/landlords/:id/subscription` | Updates `subscription_plan` (`pilot_free`, `bronze`, `silver`, `gold`, `platinum`, plus legacy `starter`, `growth`, `enterprise`), `monthly_subscription_fee`, `subscription_paid_until`, and verified `lenco_subaccount_id`. |
 | `GET /api/admin/subscriptions/payments` | Lists all landlord-to-PandaStays subscription payment receipts. |
 | `POST /api/admin/subscriptions/payments` | Records a landlord monthly subscription payment (`momo_mtn`, `momo_airtel`, `momo_zamtel`, `bank_transfer`, `cash`, `card`). With `auto_unlock: true` (default), immediately sets `account_status = 'active'` and extends `subscription_paid_until` to the end of the billed month. |
 | `GET /api/admin/reviews` | Cross-platform `needs_review` payment radar across all boarding houses. |
