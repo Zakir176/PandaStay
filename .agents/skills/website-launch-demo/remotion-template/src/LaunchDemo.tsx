@@ -25,12 +25,22 @@ export interface ClickEvent {
   label?: string;
 }
 
+export interface ChapterBreak {
+  kicker: string;
+  title: string;
+  subtitle?: string;
+  narration?: string;
+  audioSrc?: string;
+  audioDurationSec?: number;
+}
+
 export interface RecordedClip {
   id: string;
   badge: string;
   headline: string;
   caption?: string;
   calloutPill?: string;
+  chapterBreak?: ChapterBreak | null;
   browserUrl?: string;
   src: string;
   durationSec: number;
@@ -51,7 +61,10 @@ export interface LaunchDemoProps {
   cta: string;
   ctaUrl?: string;
   ctaHighlights?: string[];
+  coldOpenKicker?: string;
   coldOpenLines?: string[];
+  introBadge?: string;
+  outroBadge?: string;
   logoSvgPath?: string;
   accentColor: string;
   bgGradient: [string, string];
@@ -81,9 +94,26 @@ export function computeTimelineFrames(props: LaunchDemoProps, fps = 30) {
 
   const clips = props.clips || [];
   let cursor = coldOpenFrames + introFrames - (clips.length > 0 ? 6 : 0);
+  const chapterSchedule: Array<{ chapter: ChapterBreak; start: number; dur: number; key: string }> = [];
   const clipSchedule = clips.map((clip, idx) => {
+    if (clip.chapterBreak && clip.chapterBreak.title) {
+      const chDur = Math.max(
+        64,
+        Math.round(((clip.chapterBreak.audioDurationSec || 0) + 0.65) * fps)
+      );
+      const chStart = idx === 0 ? cursor : cursor - 6;
+      chapterSchedule.push({
+        chapter: clip.chapterBreak,
+        start: chStart,
+        dur: chDur,
+        key: `chapter-${clip.id}-${idx}`,
+      });
+      cursor = chStart + chDur - 6;
+    }
+
     const dur = Math.max(60, Math.round((clip.durationSec || 4) * fps));
-    const start = idx === 0 ? cursor : cursor - SCENE_OVERLAP_FRAMES;
+    const hasPrecedingChapter = Boolean(clip.chapterBreak && clip.chapterBreak.title);
+    const start = idx === 0 || hasPrecedingChapter ? cursor : cursor - SCENE_OVERLAP_FRAMES;
     cursor = start + dur;
     return { clip, start, dur };
   });
@@ -95,6 +125,7 @@ export function computeTimelineFrames(props: LaunchDemoProps, fps = 30) {
     coldOpenFrames,
     introStart: coldOpenFrames,
     introFrames,
+    chapterSchedule,
     clipSchedule,
     outroStart,
     outroFrames,
@@ -174,9 +205,10 @@ function computeCameraTransform(
  * Act 0: High-energy kinetic problem hook ("Paper notebooks." -> "Lost MoMo screenshots." -> ...)
  */
 const ColdOpenHook: React.FC<{
+  kicker?: string;
   lines: string[];
   accentColor: string;
-}> = ({ lines, accentColor }) => {
+}> = ({ kicker, lines, accentColor }) => {
   const frame = useCurrentFrame();
   const { width, height } = useVideoConfig();
   const isVertical = height > width;
@@ -229,7 +261,7 @@ const ColdOpenHook: React.FC<{
           fontFamily: 'Inter, system-ui, -apple-system, sans-serif',
         }}
       >
-        STILL RUNNING HOSTELS ON...
+        {kicker || 'STILL MANAGING THIS WITH...'}
       </div>
 
       <div
@@ -271,11 +303,175 @@ const ColdOpenHook: React.FC<{
   );
 };
 
+const ChapterInterstitialCard: React.FC<{
+  chapter: ChapterBreak;
+  accentColor: string;
+  totalFrames: number;
+}> = ({ chapter, accentColor, totalFrames }) => {
+  const frame = useCurrentFrame();
+  const { fps, width, height } = useVideoConfig();
+  const isVertical = height > width;
+
+  const badgeSpring = spring({
+    frame,
+    fps,
+    config: { damping: 15, stiffness: 145 },
+  });
+  const lineWipe = interpolate(frame, [4, 22], [0, 1], {
+    extrapolateLeft: 'clamp',
+    extrapolateRight: 'clamp',
+    easing: Easing.bezier(0.22, 1, 0.36, 1),
+  });
+  const subSpring = spring({
+    frame: Math.max(0, frame - 10),
+    fps,
+    config: { damping: 16, stiffness: 120 },
+  });
+  const fadeOut = interpolate(
+    frame,
+    [Math.max(1, totalFrames - 10), totalFrames],
+    [1, 0],
+    { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' }
+  );
+
+  const words = chapter.title.split(/\s+/).filter(Boolean);
+
+  return (
+    <AbsoluteFill
+      style={{
+        justifyContent: 'center',
+        alignItems: 'center',
+        padding: isVertical ? 56 : 96,
+        textAlign: 'center',
+        opacity: fadeOut,
+      }}
+    >
+      {/* Ambient Radial Halo */}
+      <div
+        style={{
+          position: 'absolute',
+          width: isVertical ? 540 : 720,
+          height: isVertical ? 540 : 720,
+          borderRadius: '50%',
+          background: `radial-gradient(circle, ${accentColor}30 0%, transparent 66%)`,
+          transform: `scale(${0.85 + badgeSpring * 0.18})`,
+          pointerEvents: 'none',
+        }}
+      />
+
+      {/* Chapter Kicker Pill */}
+      <div
+        style={{
+          display: 'inline-flex',
+          alignItems: 'center',
+          gap: 10,
+          padding: '10px 26px',
+          borderRadius: 999,
+          background: `${accentColor}26`,
+          border: `1.5px solid ${accentColor}aa`,
+          color: '#ffffff',
+          fontSize: isVertical ? 20 : 18,
+          fontWeight: 800,
+          letterSpacing: 2.2,
+          textTransform: 'uppercase',
+          marginBottom: 26,
+          opacity: badgeSpring,
+          transform: `scale(${interpolate(badgeSpring, [0, 1], [0.9, 1])})`,
+          boxShadow: `0 0 26px ${accentColor}44`,
+          fontFamily: 'Inter, system-ui, -apple-system, sans-serif',
+        }}
+      >
+        <span
+          style={{
+            width: 9,
+            height: 9,
+            borderRadius: '50%',
+            background: accentColor,
+            boxShadow: `0 0 12px ${accentColor}`,
+          }}
+        />
+        <span>{chapter.kicker}</span>
+      </div>
+
+      {/* Staggered Word-by-Word Chapter Headline */}
+      <h2
+        style={{
+          display: 'flex',
+          flexWrap: 'wrap',
+          justifyContent: 'center',
+          columnGap: isVertical ? 16 : 22,
+          rowGap: 6,
+          fontSize: isVertical ? 66 : 82,
+          fontWeight: 800,
+          color: '#ffffff',
+          margin: 0,
+          letterSpacing: -2.4,
+          lineHeight: 1.08,
+          maxWidth: isVertical ? 920 : 1280,
+          textShadow: '0 18px 46px rgba(0,0,0,0.45)',
+          fontFamily: 'Inter, system-ui, -apple-system, sans-serif',
+        }}
+      >
+        {words.map((word, idx) => {
+          const wSpring = spring({
+            frame: Math.max(0, frame - idx * 3),
+            fps,
+            config: { damping: 16, stiffness: 140 },
+          });
+          return (
+            <span
+              key={`${word}-${idx}`}
+              style={{
+                display: 'inline-block',
+                transform: `translateY(${interpolate(wSpring, [0, 1], [28, 0])}px)`,
+                opacity: wSpring,
+              }}
+            >
+              {word}
+            </span>
+          );
+        })}
+      </h2>
+
+      {/* Sleek Expanding Accent Divider */}
+      <div
+        style={{
+          width: `${lineWipe * (isVertical ? 220 : 280)}px`,
+          height: 4,
+          borderRadius: 999,
+          marginTop: 26,
+          background: `linear-gradient(90deg, transparent, ${accentColor}, #6ee7b7, transparent)`,
+          boxShadow: `0 0 18px ${accentColor}`,
+        }}
+      />
+
+      {chapter.subtitle && (
+        <p
+          style={{
+            fontSize: isVertical ? 30 : 32,
+            fontWeight: 500,
+            color: 'rgba(255,255,255,0.82)',
+            marginTop: 22,
+            maxWidth: isVertical ? 860 : 1020,
+            lineHeight: 1.38,
+            transform: `translateY(${interpolate(subSpring, [0, 1], [18, 0])}px)`,
+            opacity: subSpring,
+            fontFamily: 'Inter, system-ui, -apple-system, sans-serif',
+          }}
+        >
+          {chapter.subtitle}
+        </p>
+      )}
+    </AbsoluteFill>
+  );
+};
+
 const KineticTitleCard: React.FC<{
   title: string;
   subtitle: string;
   accentColor: string;
   logoSvgPath?: string;
+  badgeText?: string;
   isOutro?: boolean;
   ctaUrl?: string;
   highlights?: string[];
@@ -285,6 +481,7 @@ const KineticTitleCard: React.FC<{
   subtitle,
   accentColor,
   logoSvgPath,
+  badgeText,
   isOutro = false,
   ctaUrl,
   highlights = [],
@@ -400,7 +597,7 @@ const KineticTitleCard: React.FC<{
             boxShadow: `0 0 12px ${accentColor}`,
           }}
         />
-        <span>{isOutro ? 'PIONEER COHORT OPEN' : 'INTRODUCING'}</span>
+        <span>{badgeText || (isOutro ? 'AVAILABLE NOW' : 'INTRODUCING')}</span>
       </div>
 
       {/* Word-by-Word Staggered Kinetic Headline */}
@@ -860,7 +1057,10 @@ export const LaunchDemo: React.FC<LaunchDemoProps> = (props) => {
     cta,
     ctaUrl,
     ctaHighlights = [],
+    coldOpenKicker,
     coldOpenLines = [],
+    introBadge,
+    outroBadge,
     logoSvgPath,
     accentColor,
     bgGradient,
@@ -885,6 +1085,11 @@ export const LaunchDemo: React.FC<LaunchDemoProps> = (props) => {
       timeline.introStart + 6,
       timeline.introStart + 6 + Math.round(introAudio.durationSec * fps),
     ]);
+  }
+  for (const { chapter, start } of timeline.chapterSchedule) {
+    if (chapter.audioSrc && chapter.audioDurationSec) {
+      voiceSpans.push([start + 6, start + 6 + Math.round(chapter.audioDurationSec * fps)]);
+    }
   }
   for (const { clip, start } of timeline.clipSchedule) {
     if (clip.audioSrc && clip.audioDurationSec) {
@@ -934,7 +1139,7 @@ export const LaunchDemo: React.FC<LaunchDemoProps> = (props) => {
       {/* Act 0: Cold-Open Problem Hook */}
       {timeline.coldOpenFrames > 0 && (
         <Sequence from={0} durationInFrames={timeline.coldOpenFrames}>
-          <ColdOpenHook lines={coldOpenLines} accentColor={accentColor} />
+          <ColdOpenHook kicker={coldOpenKicker} lines={coldOpenLines} accentColor={accentColor} />
         </Sequence>
       )}
 
@@ -945,6 +1150,7 @@ export const LaunchDemo: React.FC<LaunchDemoProps> = (props) => {
           subtitle={tagline}
           accentColor={accentColor}
           logoSvgPath={logoSvgPath}
+          badgeText={introBadge}
           totalFrames={timeline.introFrames}
         />
         {impactSfxSrc && (
@@ -958,6 +1164,27 @@ export const LaunchDemo: React.FC<LaunchDemoProps> = (props) => {
           </Sequence>
         )}
       </Sequence>
+
+      {/* Chapter Interstitial Slates (e.g., Part 1: Landlords / Part 2: Student Residents) */}
+      {timeline.chapterSchedule.map(({ chapter, start, dur, key }) => (
+        <Sequence key={key} from={start} durationInFrames={dur}>
+          <ChapterInterstitialCard
+            chapter={chapter}
+            accentColor={accentColor}
+            totalFrames={dur}
+          />
+          {impactSfxSrc && (
+            <Sequence from={0} durationInFrames={32}>
+              <Audio src={staticFile(impactSfxSrc)} volume={0.38} />
+            </Sequence>
+          )}
+          {chapter.audioSrc && (
+            <Sequence from={6}>
+              <Audio src={staticFile(chapter.audioSrc)} volume={1.0} />
+            </Sequence>
+          )}
+        </Sequence>
+      ))}
 
       {/* Act 2..N: Captured Full-App Interactive Scenes */}
       {timeline.clipSchedule.map(({ clip, start, dur }, idx) => (
@@ -981,6 +1208,7 @@ export const LaunchDemo: React.FC<LaunchDemoProps> = (props) => {
           subtitle={title}
           accentColor={accentColor}
           logoSvgPath={logoSvgPath}
+          badgeText={outroBadge}
           ctaUrl={ctaUrl}
           isOutro
           highlights={ctaHighlights}

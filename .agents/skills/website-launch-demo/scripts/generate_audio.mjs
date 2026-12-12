@@ -613,11 +613,33 @@ async function main() {
     console.log(`[Audio] intro.mp3 (${dur}s via ${engineUsed})`);
   }
 
-  // 2. Per-scene narration
+  // 2. Per-scene narration (+ optional chapter interstitial narration)
   const scenes = cfg.scenes || [];
+  let totalChapterSec = 0;
   for (let i = 0; i < manifest.clips.length; i++) {
     const clip = manifest.clips[i];
     const sceneCfg = scenes[i] || {};
+
+    if (clip.chapterBreak || sceneCfg.chapterBreak) {
+      const cb = { ...(sceneCfg.chapterBreak || {}), ...(clip.chapterBreak || {}) };
+      if (cb.narration && cb.narration.trim()) {
+        const chFile = path.join(outDir, `chapter-${i}.mp3`);
+        if (opts.reuseAudio && fs.existsSync(chFile) && fs.statSync(chFile).size > 1024) {
+          engineUsed = 'cached';
+        } else {
+          engineUsed = await synthesizeSpeech(cb.narration, chFile, opts);
+        }
+        const chDur = getDurationSec(chFile);
+        cb.audioSrc = `audio/chapter-${i}.mp3`;
+        cb.audioDurationSec = chDur;
+        totalChapterSec += Math.max(2.1, chDur + 0.55);
+        console.log(`[Audio] chapter-${i}.mp3 (${chDur}s via ${engineUsed})`);
+      } else {
+        totalChapterSec += 2.2;
+      }
+      clip.chapterBreak = cb;
+    }
+
     const text = sceneCfg.narration || clip.headline || '';
     if (text.trim()) {
       const voFile = path.join(outDir, `scene-${i}.mp3`);
@@ -667,10 +689,11 @@ async function main() {
   } else if (opts.studioBgm) {
     const totalNeeded = Math.ceil(
       coldOpenSec +
+        totalChapterSec +
         (manifest.introAudio?.durationSec || 3) +
         (manifest.outroAudio?.durationSec || 3) +
         manifest.clips.reduce((s, c) => s + (c.durationSec || 5), 0) +
-        12
+        14
     );
     generateStudioBgm(bgmDest, Math.max(45, totalNeeded), coldOpenSec);
     manifest.bgmSrc = 'audio/bgm.mp3';

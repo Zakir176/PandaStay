@@ -6,6 +6,7 @@ import ReceiptVoucherModal from '../components/ReceiptVoucherModal.vue'
 import AnimatedNumber from '../components/AnimatedNumber.vue'
 import BentoSkeleton from '../components/BentoSkeleton.vue'
 import { paymentStatusLabel } from '../utils/formatters'
+import { downloadLedgerCsv, printLedgerPdf } from '../lib/ledgerExporter'
 
 const { state, generateMonthlyBills, triggerWhatsAppReminder } = useStore()
 
@@ -74,6 +75,36 @@ const sendChargeReminder = async (charge) => {
 const viewReceipt = (payment) => {
   selectedReceipt.value = payment
 }
+
+const showToast = (msg, durationMs = 3800) => {
+  billingToast.value = msg
+  setTimeout(() => {
+    if (billingToast.value === msg) billingToast.value = ''
+  }, durationMs)
+}
+
+const handleExportCsv = () => {
+  const filename = downloadLedgerCsv(filteredPayments.value, {
+    propertyName: state.currentProperty?.name || 'PandaStays Property',
+    filterLabel: methodFilter.value === 'All' ? 'All Channels' : methodFilter.value
+  })
+  showToast(`Exported ${filteredPayments.value.length} ledger entries to ${filename}`)
+}
+
+const handleExportPdf = () => {
+  const opened = printLedgerPdf(filteredPayments.value, {
+    propertyName: state.currentProperty?.name || 'PandaStays Property',
+    propertyAddress: state.currentProperty?.address || '',
+    filterLabel: methodFilter.value === 'All' ? 'All Channels' : methodFilter.value,
+    totalCollected: occupancyStats.value.totalRentCollected,
+    outstandingBalance: occupancyStats.value.overdueRent
+  })
+  if (opened) {
+    showToast('Opened print-ready PDF financial statement.')
+  } else {
+    showToast('Please allow pop-ups in your browser to print or save the PDF statement.')
+  }
+}
 </script>
 
 <template>
@@ -111,6 +142,26 @@ const viewReceipt = (payment) => {
       </div>
 
       <div class="flex flex-wrap items-center gap-2.5">
+        <button
+          @click="handleExportCsv"
+          :disabled="filteredPayments.length === 0"
+          class="btn-pill-outline text-xs sm:text-sm disabled:opacity-50 cursor-pointer"
+          title="Download filtered ledger as CSV for Excel"
+        >
+          <span class="material-symbols-outlined text-[17px]">download</span>
+          <span>Export CSV</span>
+        </button>
+
+        <button
+          @click="handleExportPdf"
+          :disabled="filteredPayments.length === 0"
+          class="btn-pill-outline text-xs sm:text-sm disabled:opacity-50 cursor-pointer"
+          title="Open branded print / Save-as-PDF financial statement"
+        >
+          <span class="material-symbols-outlined text-[17px]">picture_as_pdf</span>
+          <span>Export PDF</span>
+        </button>
+
         <button
           @click="handleGenerateMonthlyBills"
           :disabled="isGeneratingBills"
