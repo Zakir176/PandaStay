@@ -13,6 +13,8 @@ dist-ssr
 # Environment variables
 .env
 .env.*
+.env_*
+.env_vercel_production_trial
 !.env.example
 
 # Editor directories and files
