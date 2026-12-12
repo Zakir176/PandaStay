@@ -11,6 +11,8 @@ build/
 .env
 .env.local
 .env.*.local
+.env_*
+.env_vercel_production_trial
 
 # Logs
 logs/
