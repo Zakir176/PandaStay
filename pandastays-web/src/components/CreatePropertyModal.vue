@@ -86,7 +86,7 @@ const handleSubmit = async () => {
       class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-hero-dark/60 backdrop-blur-xs"
       @click.self="handleClose"
     >
-      <div class="w-full max-w-lg bg-surface rounded-3xl border border-border-card shadow-2xl overflow-hidden">
+      <div class="w-full max-w-lg max-h-[90vh] overflow-y-auto bg-surface rounded-3xl border border-border-card shadow-2xl">
         <!-- Header -->
         <div class="card-bento-hero bg-topo-dark p-6 text-white rounded-none border-0">
           <div class="flex items-start justify-between gap-3">
@@ -136,7 +136,7 @@ const handleSubmit = async () => {
               v-model="name"
               type="text"
               required
-              placeholder="e.g. Riverside Student Lodge"
+              placeholder="e.g. Greenview Boarding House"
               class="w-full px-3.5 py-2.5 rounded-xl bg-surface-dim border border-border-card text-sm text-on-surface placeholder:text-on-surface-muted focus:outline-none focus:border-primary focus:bg-surface transition-colors"
             />
           </div>
@@ -150,7 +150,7 @@ const handleSubmit = async () => {
                 v-model="address"
                 type="text"
                 required
-                placeholder="e.g. Plot 14, Jambo Drive, Riverside"
+                placeholder="e.g. Plot 14, Independence Avenue, Lusaka"
                 class="w-full px-3.5 py-2.5 rounded-xl bg-surface-dim border border-border-card text-sm text-on-surface placeholder:text-on-surface-muted focus:outline-none focus:border-primary focus:bg-surface transition-colors"
               />
             </div>
