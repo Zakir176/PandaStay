@@ -12,7 +12,7 @@ export const CONTACT_INFO = {
   whatsappBaseUrl: 'https://wa.me/260961822797',
   supportEmail: 'support@pandastays.net',
   websiteUrl: 'https://pandastays.net',
-  regions: 'Lusaka (UNZA / Northmead / Great East Rd) & Kitwe (CBU / Riverside), Zambia'
+  regions: 'Serving all boarding houses and student hostels nationwide across Zambia'
 }
 
 export const LAUNCH_OFFER = {
