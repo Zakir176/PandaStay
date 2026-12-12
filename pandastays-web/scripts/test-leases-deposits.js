@@ -140,7 +140,7 @@ const leasesSrc = read('src/views/Leases.vue')
 const depositsSrc = read('src/views/Deposits.vue')
 const storeSrc = read('src/lib/store.js')
 const routerSrc = read('src/router/index.js')
-const migrationSrc = read('supabase/migrations/20261209_leases_and_deposits.sql')
+const migrationSrc = read('supabase/migrations/20261212_production_baseline.sql')
 
 assert(!leasesSrc.includes('all 6 active tenants'), 'Leases.vue removed hardcoded 6 active tenants toast')
 assert(!leasesSrc.includes('Jan 05, 2026') && !leasesSrc.includes('June 30, 2026'), 'Leases.vue removed hardcoded 2026 semester dates')

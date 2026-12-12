@@ -145,9 +145,9 @@ async function runSecurityTests() {
   // ----------------------------------------------------------------------------
   // TEST 6: Migration script syntax & checks
   // ----------------------------------------------------------------------------
-  console.log('\n[TEST 6] Validating migration script 20261021_security_round_4.sql...')
+  console.log('\n[TEST 6] Validating migration script 20261212_production_baseline.sql...')
   const fs = await import('fs')
-  const migrationSql = fs.readFileSync('./supabase/migrations/20261021_security_round_4.sql', 'utf8')
+  const migrationSql = fs.readFileSync('./supabase/migrations/20261212_production_baseline.sql', 'utf8')
 
   const hasNeedsReview = migrationSql.includes('needs_review')
   const hasDropUnique = migrationSql.includes('DROP CONSTRAINT IF EXISTS tenants_auth_user_id_key')
@@ -158,7 +158,7 @@ async function runSecurityTests() {
   const hasTenantInsertPolicy = migrationSql.includes('EXISTS (SELECT 1 FROM public.landlords WHERE id = auth.uid())')
 
   if (hasNeedsReview && hasDropUnique && hasRevokeLandlords && hasGrantLandlords && hasRevokeTenants && hasGrantTenants && hasTenantInsertPolicy) {
-    console.log('  >>> PASS: Migration 20261021_security_round_4.sql contains all required R4 DDL and DCL statements')
+    console.log('  >>> PASS: Migration 20261212_production_baseline.sql contains all required R4 DDL and DCL statements')
     passCount++
   } else {
     console.error('  >>> FAIL: Migration missing statements:', {

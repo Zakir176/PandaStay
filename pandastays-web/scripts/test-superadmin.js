@@ -89,7 +89,7 @@ assert(adminRoute.includes('writeAuditLog('), 'Admin mutations write to immutabl
 
 // 4. SQL Migration Least-Privilege Security Checks
 console.log('\n--- SA-4: Superadmin SQL migration security ---')
-const migSql = read('supabase/migrations/20261204_superadmin_subscriptions.sql')
+const migSql = read('supabase/migrations/20261212_production_baseline.sql')
 assert(migSql.includes('CREATE TABLE IF NOT EXISTS public.platform_admins'), 'Migration creates public.platform_admins')
 assert(migSql.includes('REVOKE ALL ON public.platform_admins FROM anon, authenticated;'), 'platform_admins has zero client write grants')
 assert(migSql.includes('REVOKE ALL ON public.admin_audit_log FROM anon, authenticated;'), 'admin_audit_log locked strictly to backend service_role')
