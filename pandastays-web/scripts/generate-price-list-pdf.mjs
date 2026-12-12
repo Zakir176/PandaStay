@@ -772,6 +772,10 @@ async function buildHtml() {
               <div class="contact-item-label">Support Email</div>
               <a class="contact-item-value mono" href="mailto:${escapeHtml(CONTACT_INFO.supportEmail)}">${escapeHtml(CONTACT_INFO.supportEmail)}</a>
             </div>
+            <div>
+              <div class="contact-item-label">Website</div>
+              <a class="contact-item-value mono" href="${escapeHtml(CONTACT_INFO.websiteUrl)}">pandastays.net</a>
+            </div>
           </div>
         </div>
 
