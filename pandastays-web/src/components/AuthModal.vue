@@ -102,6 +102,12 @@ const handleSubmit = async () => {
     })
 
     if (res.success) {
+      if (res.requiresEmailConfirmation) {
+        successMessage.value = `Account created! Check ${form.value.email.trim()} and click the confirmation link to activate your account, then switch to Sign In.`
+        form.value.password = ''
+        return
+      }
+
       const targetRole = currentRole.value || res.user?.user_metadata?.role || activeRole.value
       successMessage.value = 'Account created successfully! Proceeding to portal...'
       setTimeout(() => {
