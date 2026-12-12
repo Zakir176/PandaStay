@@ -316,13 +316,16 @@ export const useAuth = () => {
     isLoading.value = true
     authError.value = null
     try {
+      const cleanEmail = email.trim()
+      const redirectOrigin = typeof window !== 'undefined' ? window.location.origin : undefined
       const { data, error } = await supabase.auth.signUp({
-        email: email.trim(),
+        email: cleanEmail,
         password,
         options: {
+          emailRedirectTo: redirectOrigin,
           data: {
-            name,
-            phone,
+            name: String(name || '').trim(),
+            phone: String(phone || '').trim(),
             role
           }
         }
@@ -338,9 +341,39 @@ export const useAuth = () => {
         return { success: false, error: authError.value }
       }
 
+      // Supabase returns an empty identities array when email confirmation is on and the email already exists
+      if (Array.isArray(data.user.identities) && data.user.identities.length === 0) {
+        authError.value = 'An account with this email already exists. Switch to Sign In to continue.'
+        return { success: false, error: authError.value }
+      }
+
+      // If email confirmation is required, Supabase returns user with session=null.
+      // Do NOT mark the user authenticated or redirect until they confirm their email.
+      if (!data.session) {
+        currentUser.value = null
+        currentRole.value = null
+        userProfile.value = null
+        return {
+          success: true,
+          user: data.user,
+          requiresEmailConfirmation: true
+        }
+      }
+
       currentUser.value = data.user
       await loadProfile(data.user)
-      return { success: true, user: data.user }
+
+      // Brief retry in case the Postgres on_auth_user_created trigger just committed
+      if (!currentRole.value) {
+        await new Promise((r) => setTimeout(r, 350))
+        await loadProfile(data.user)
+      }
+
+      return {
+        success: true,
+        user: data.user,
+        requiresEmailConfirmation: false
+      }
     } catch (err) {
       authError.value = formatAuthError(err, 'Unable to create your account right now. Please try again.')
       return { success: false, error: authError.value }
