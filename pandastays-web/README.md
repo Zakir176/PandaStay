@@ -24,10 +24,10 @@ pandastays-web/
 │   ├── utils/           # ZMW formatting, NRC/phone helpers
 │   └── views/           # Landing, Legal (/privacy, /terms, /contact), Landlord (/app), Resident (/tenant), Superadmin (/admin), /account-held, /verify/:id
 ├── supabase/
-│   ├── migrations/      # Sequential production SQL migrations (apply in filename order)
-│   ├── schema.reset.sql # DESTRUCTIVE local/throwaway reset only (never run on live DB)
-│   └── seed.sql         # Local demo data only
-└── scripts/             # 142 automated security, billing, superadmin, go-live & E2E tests
+│   ├── migrations/      # Consolidated production SQL baseline + future sequential migrations
+│   ├── email-templates/ # Branded Supabase Auth HTML email templates
+│   └── schema.reset.sql # DESTRUCTIVE local/throwaway reset only (never run on live DB)
+└── scripts/             # 180 automated security, billing, superadmin, go-live & E2E tests
 ```
 
 ---
