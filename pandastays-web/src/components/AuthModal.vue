@@ -135,9 +135,9 @@ const handleSubmit = async () => {
     ></div>
 
     <!-- Modal Dialog -->
-    <div class="fixed inset-0 z-50 flex items-center justify-center p-4">
+    <div class="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4">
       <div 
-        class="card-tight w-full max-w-md bg-surface-container-lowest p-6 shadow-2xl space-y-4 border border-outline relative animate-in fade-in zoom-in-95 duration-150"
+        class="card-tight w-full max-w-md max-h-[92vh] overflow-y-auto bg-surface-container-lowest p-4 sm:p-6 shadow-2xl space-y-4 border border-outline relative animate-in fade-in zoom-in-95 duration-150"
       >
         <!-- Modal Top Bar -->
         <div class="flex items-center justify-between border-b border-outline-variant pb-3">
