@@ -16,11 +16,11 @@ const props = defineProps({
 
 const emit = defineEmits(['close', 'authSuccess'])
 const router = useRouter()
-const { signInWithPassword, signUp, signInWithMagicLink, isLoading, authError, currentRole } = useAuth()
+const { signInWithPassword, signUp, signInWithMagicLink, requestPasswordReset, isLoading, authError, currentRole } = useAuth()
 
 const activeRole = ref(props.initialRole || 'landlord')
 const authMode = ref('signin') // 'signin' or 'signup'
-const authMethod = ref('password') // 'password' or 'magiclink'
+const authMethod = ref('password') // 'password' | 'magiclink' | 'reset'
 
 // Keep activeRole synchronized with incoming prop whenever modal opens
 watch(() => props.initialRole, (newRole) => {
@@ -51,13 +51,21 @@ const handleClose = () => {
   emit('close')
 }
 
-watch([authMode, activeRole], () => {
+watch([authMode, activeRole, authMethod], () => {
   authError.value = null
   successMessage.value = ''
 })
 
 const handleSubmit = async () => {
   successMessage.value = ''
+
+  if (authMethod.value === 'reset') {
+    const res = await requestPasswordReset(form.value.email)
+    if (res.success) {
+      successMessage.value = res.message || 'Check your inbox for your password reset link!'
+    }
+    return
+  }
 
   if (authMethod.value === 'magiclink') {
     const res = await signInWithMagicLink(form.value.email)
@@ -179,15 +187,17 @@ const handleSubmit = async () => {
         <div class="flex items-center justify-between text-xs border-b border-outline-variant/60 pb-2">
           <div class="flex gap-4">
             <button 
-              @click="authMode = 'signin'"
-              class="font-semibold transition-colors pb-1 border-b-2"
-              :class="authMode === 'signin' ? 'text-primary border-primary' : 'text-on-surface-variant border-transparent hover:text-on-surface'"
+              type="button"
+              @click="authMode = 'signin'; if (authMethod === 'reset') authMethod = 'password'"
+              class="font-semibold transition-colors pb-1 border-b-2 cursor-pointer"
+              :class="authMode === 'signin' && authMethod !== 'reset' ? 'text-primary border-primary' : 'text-on-surface-variant border-transparent hover:text-on-surface'"
             >
               Sign In
             </button>
             <button 
-              @click="authMode = 'signup'"
-              class="font-semibold transition-colors pb-1 border-b-2"
+              type="button"
+              @click="authMode = 'signup'; authMethod = 'password'"
+              class="font-semibold transition-colors pb-1 border-b-2 cursor-pointer"
               :class="authMode === 'signup' ? 'text-primary border-primary' : 'text-on-surface-variant border-transparent hover:text-on-surface'"
             >
               Create Account
@@ -197,8 +207,9 @@ const handleSubmit = async () => {
           <!-- Method Toggle: Password vs Magic Link -->
           <div class="flex items-center gap-1 text-[11px] text-on-surface-variant">
             <button 
+              type="button"
               @click="authMethod = authMethod === 'password' ? 'magiclink' : 'password'"
-              class="text-primary hover:underline font-medium"
+              class="text-primary hover:underline font-medium cursor-pointer"
             >
               {{ authMethod === 'password' ? 'Use Magic Link' : 'Use Password' }}
             </button>
@@ -261,7 +272,17 @@ const handleSubmit = async () => {
 
           <!-- Password (if password method) -->
           <div v-if="authMethod === 'password'">
-            <label class="block font-semibold text-on-surface-variant uppercase mb-1">Password</label>
+            <div class="flex items-center justify-between mb-1">
+              <label class="block font-semibold text-on-surface-variant uppercase">Password</label>
+              <button
+                v-if="authMode === 'signin'"
+                type="button"
+                @click="authMethod = 'reset'"
+                class="text-[11px] font-semibold text-primary hover:underline cursor-pointer"
+              >
+                Forgot password?
+              </button>
+            </div>
             <input 
               v-model="form.password"
               type="password" 
@@ -271,21 +292,39 @@ const handleSubmit = async () => {
             />
           </div>
 
-          <!-- Tenant Bed-Space Invite Link Note (if Tenant Sign Up) -->
+          <!-- Password Reset Context Banner -->
+          <div v-if="authMethod === 'reset'" class="p-2.5 rounded-sm bg-surface-container-low border border-outline-variant/60 text-[11px] text-on-surface-variant flex items-center justify-between gap-2">
+            <span>Enter your account email and we&rsquo;ll send a secure link to choose a new password.</span>
+            <button
+              type="button"
+              @click="authMethod = 'password'"
+              class="text-primary font-semibold hover:underline shrink-0 cursor-pointer"
+            >
+              Back
+            </button>
+          </div>
+
+          <!-- Tenant Bed-Space Allocation Note (if Tenant Sign Up) -->
           <div v-if="authMode === 'signup' && activeRole === 'tenant'" class="p-2.5 rounded-sm bg-surface-container-low border border-outline-variant/60 text-[11px] text-on-surface-variant">
-            <span class="font-semibold text-primary">Boarding House Allocation:</span>
-            <span> You will be prompted to enter your Landlord Bed-Space code or select an available room bed upon signup.</span>
+            <span class="font-semibold text-primary">Automatic Room Linking:</span>
+            <span> Sign up using the exact email address your landlord registered on your bed so your resident portal links automatically.</span>
           </div>
 
           <!-- Submit Button -->
           <button 
             type="submit"
             :disabled="isLoading"
-            class="w-full py-2.5 bg-primary text-on-primary font-semibold rounded-sm hover:bg-primary/90 transition-colors shadow-xs disabled:opacity-50 flex items-center justify-center gap-2 mt-4"
+            class="w-full py-2.5 bg-primary text-on-primary font-semibold rounded-sm hover:bg-primary/90 transition-colors shadow-xs disabled:opacity-50 flex items-center justify-center gap-2 mt-4 cursor-pointer"
           >
             <span v-if="isLoading" class="material-symbols-outlined animate-spin text-[16px]">sync</span>
             <span v-if="!isLoading">
-              {{ authMethod === 'magiclink' ? 'Send Magic Sign-in Link' : (authMode === 'signin' ? 'Sign In to ' + (activeRole === 'landlord' ? 'Landlord Portal' : 'Tenant Portal') : 'Create ' + (activeRole === 'landlord' ? 'Landlord' : 'Tenant') + ' Account') }}
+              {{
+                authMethod === 'reset'
+                  ? 'Send Password Reset Link'
+                  : authMethod === 'magiclink'
+                    ? 'Send Magic Sign-in Link'
+                    : (authMode === 'signin' ? 'Sign In to ' + (activeRole === 'landlord' ? 'Landlord Portal' : 'Tenant Portal') : 'Create ' + (activeRole === 'landlord' ? 'Landlord' : 'Tenant') + ' Account')
+              }}
             </span>
           </button>
         </form>
