@@ -10,7 +10,8 @@ export const CONTACT_INFO = {
   phoneE164: '260961822797',
   telHref: 'tel:+260961822797',
   whatsappBaseUrl: 'https://wa.me/260961822797',
-  supportEmail: 'support@pandastays.zm',
+  supportEmail: 'support@pandastays.net',
+  websiteUrl: 'https://pandastays.net',
   regions: 'Lusaka (UNZA / Northmead / Great East Rd) & Kitwe (CBU / Riverside), Zambia'
 }
 
