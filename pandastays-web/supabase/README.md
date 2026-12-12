@@ -12,6 +12,8 @@
 6. `migrations/20261204_superadmin_subscriptions.sql`
 7. `migrations/20261209_leases_and_deposits.sql`
 8. `migrations/20261210_pricing_tiers.sql`
+9. `migrations/20261212_ensure_landlord_signup_trigger.sql`
+10. `migrations/20261212_lockdown_live_rls.sql`
 
 New changes go in a new, later-dated migration file. Never edit an applied one.
 
