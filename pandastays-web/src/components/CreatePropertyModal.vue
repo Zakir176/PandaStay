@@ -1,6 +1,7 @@
 <script setup>
 import { ref, watch } from 'vue'
 import { useStore } from '../lib/store'
+import { PROPERTY_TYPES } from '../lib/propertyTerminology'
 
 const props = defineProps({
   isOpen: {
@@ -19,6 +20,7 @@ const { createProperty } = useStore()
 const name = ref('')
 const address = ref('')
 const city = ref('Lusaka')
+const propertyType = ref('boarding_house')
 const isSubmitting = ref(false)
 const errorMessage = ref('')
 
@@ -58,10 +60,12 @@ const handleSubmit = async () => {
   try {
     const created = await createProperty({
       name: trimmedName,
-      address: fullAddress
+      address: fullAddress,
+      propertyType: propertyType.value
     })
     name.value = ''
     address.value = ''
+    propertyType.value = 'boarding_house'
     emit('created', created)
     emit('close')
   } catch (err) {
@@ -115,8 +119,8 @@ const handleSubmit = async () => {
           <p class="text-xs text-white/75 mt-3 leading-relaxed">
             {{
               required
-                ? 'Set up your boarding house details first so you can add rooms, allocate bed spaces, and track rent.'
-                : 'Each property gets its own rooms, bed-space grid, tenants, financial ledger, and maintenance queue.'
+                ? 'Choose Boarding House (beds per room) or Residential Property (whole flats, houses & cottages) to tailor your workspace.'
+                : 'Each property gets its own units/beds, tenants, financial ledger, and maintenance queue under one login.'
             }}
           </p>
         </div>
@@ -128,15 +132,50 @@ const handleSubmit = async () => {
             <span>{{ errorMessage }}</span>
           </div>
 
+          <!-- Property Mode Picker -->
           <div class="space-y-1.5">
             <label class="block text-xs font-bold uppercase tracking-wider text-on-surface-variant">
-              Property / Boarding House Name <span class="text-error">*</span>
+              Property Type <span class="text-error">*</span>
+            </label>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <button
+                v-for="pt in PROPERTY_TYPES"
+                :key="pt.id"
+                type="button"
+                @click="propertyType = pt.id"
+                class="p-3 rounded-2xl border text-left transition-all cursor-pointer"
+                :class="
+                  propertyType === pt.id
+                    ? 'border-primary bg-primary-container/45 ring-2 ring-primary/20'
+                    : 'border-border-card bg-surface-dim/50 hover:border-primary/40'
+                "
+              >
+                <div class="flex items-center justify-between gap-2">
+                  <span class="flex items-center gap-1.5 text-xs font-bold text-on-surface">
+                    <span class="material-symbols-outlined text-[17px] text-primary">{{ pt.icon }}</span>
+                    <span>{{ pt.label }}</span>
+                  </span>
+                  <span
+                    v-if="propertyType === pt.id"
+                    class="material-symbols-outlined text-[16px] text-primary"
+                  >check_circle</span>
+                </div>
+                <p class="text-[11px] text-on-surface-variant mt-1 leading-snug">
+                  {{ pt.description }}
+                </p>
+              </button>
+            </div>
+          </div>
+
+          <div class="space-y-1.5">
+            <label class="block text-xs font-bold uppercase tracking-wider text-on-surface-variant">
+              {{ propertyType === 'residential' ? 'Property / Complex Name' : 'Boarding House / Property Name' }} <span class="text-error">*</span>
             </label>
             <input
               v-model="name"
               type="text"
               required
-              placeholder="e.g. Greenview Boarding House"
+              :placeholder="propertyType === 'residential' ? 'e.g. Kabulonga Executive Flats' : 'e.g. Greenview Boarding House'"
               class="w-full px-3.5 py-2.5 rounded-xl bg-surface-dim border border-border-card text-sm text-on-surface placeholder:text-on-surface-muted focus:outline-none focus:border-primary focus:bg-surface transition-colors"
             />
           </div>
