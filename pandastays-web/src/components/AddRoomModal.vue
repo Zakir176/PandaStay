@@ -1,6 +1,7 @@
 <script setup>
-import { ref } from 'vue'
+import { ref, computed } from 'vue'
 import { useStore } from '../lib/store'
+import { getPropertyTerms } from '../lib/propertyTerminology'
 
 const props = defineProps({
   isOpen: {
@@ -11,7 +12,8 @@ const props = defineProps({
 
 const emit = defineEmits(['close', 'roomCreated'])
 
-const { addRoomWithBeds } = useStore()
+const { state, addRoomWithBeds } = useStore()
+const terms = computed(() => getPropertyTerms(state.currentProperty))
 
 const newRoomNumber = ref('')
 const newRoomCapacity = ref(2)
@@ -20,8 +22,8 @@ const isSubmitting = ref(false)
 
 const handleClose = () => {
   newRoomNumber.value = ''
-  newRoomCapacity.value = 2
-  newRoomBedRent.value = 2500
+  newRoomCapacity.value = terms.value.isResidential ? 1 : 2
+  newRoomBedRent.value = terms.value.isResidential ? 4500 : 2500
   emit('close')
 }
 
@@ -30,8 +32,8 @@ const createRoom = async () => {
   isSubmitting.value = true
   try {
     const room = await addRoomWithBeds({
-      roomNumber: newRoomNumber.value,
-      capacity: newRoomCapacity.value,
+      roomNumber: newRoomNumber.value.trim(),
+      capacity: terms.value.isResidential ? 1 : newRoomCapacity.value,
       bedRent: newRoomBedRent.value
     })
     emit('roomCreated', room)
@@ -52,8 +54,8 @@ const createRoom = async () => {
     <div class="card-bento w-full max-w-sm max-h-[90vh] overflow-y-auto p-5 sm:p-6 bg-surface-container-lowest shadow-xl space-y-4 border border-outline-variant/60">
       <div class="flex items-center justify-between border-b border-outline-variant/60 pb-3">
         <div>
-          <h3 class="font-bold text-lg text-on-surface">Add New Room</h3>
-          <p class="text-xs text-on-surface-variant">Initialize room and its bed-space slots.</p>
+          <h3 class="font-bold text-lg text-on-surface">{{ terms.addUnitTitle }}</h3>
+          <p class="text-xs text-on-surface-variant">{{ terms.addUnitSubtitle }}</p>
         </div>
         <button @click="handleClose" class="w-8 h-8 rounded-full flex items-center justify-center text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-colors">
           <span class="material-symbols-outlined text-[18px]">close</span>
@@ -62,17 +64,17 @@ const createRoom = async () => {
 
       <div class="space-y-3.5">
         <div>
-          <label class="block text-[11px] font-bold text-on-surface-variant uppercase mb-1">Room Number / Name</label>
+          <label class="block text-[11px] font-bold text-on-surface-variant uppercase mb-1">{{ terms.unitNameLabel }}</label>
           <input 
             v-model="newRoomNumber"
             type="text" 
-            placeholder="e.g. 105 or Annex 1"
+            :placeholder="terms.unitNamePlaceholder"
             class="w-full px-3.5 py-2 text-sm rounded-xl border border-outline-variant bg-surface-container-low text-on-surface focus:border-primary focus:outline-none transition-all"
           />
         </div>
 
-        <div class="grid grid-cols-2 gap-3">
-          <div>
+        <div class="grid gap-3" :class="terms.isResidential ? 'grid-cols-1' : 'grid-cols-2'">
+          <div v-if="!terms.isResidential">
             <label class="block text-[11px] font-bold text-on-surface-variant uppercase mb-1">Capacity (Beds)</label>
             <input 
               v-model="newRoomCapacity"
@@ -83,7 +85,7 @@ const createRoom = async () => {
             />
           </div>
           <div>
-            <label class="block text-[11px] font-bold text-on-surface-variant uppercase mb-1">Rent / Bed (ZMW)</label>
+            <label class="block text-[11px] font-bold text-on-surface-variant uppercase mb-1">{{ terms.rentInputLabel }}</label>
             <input 
               v-model="newRoomBedRent"
               type="number" 
@@ -107,7 +109,7 @@ const createRoom = async () => {
           class="btn-pill-primary text-xs disabled:opacity-50 flex items-center gap-1.5"
         >
           <span v-if="isSubmitting" class="material-symbols-outlined animate-spin text-[16px]">sync</span>
-          <span>{{ isSubmitting ? 'Creating...' : 'Create Room' }}</span>
+          <span>{{ isSubmitting ? 'Creating...' : terms.createUnitCta }}</span>
         </button>
       </div>
     </div>
