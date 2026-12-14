@@ -3,9 +3,11 @@ import { ref, computed } from 'vue'
 import { useStore } from '../lib/store'
 import { useAuth } from '../lib/auth'
 import { BedIcon, BentoSkeleton } from '../components'
+import { getPropertyTerms } from '../lib/propertyTerminology'
 
 const { state, addReport } = useStore()
 const { userProfile, currentRole } = useAuth()
+const terms = computed(() => getPropertyTerms(state.currentProperty))
 
 // Strictly scope to current tenant for data integrity
 const tenant = computed(() => {
@@ -76,9 +78,9 @@ const submitReport = () => {
     <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-1">
       <div>
         <div class="flex items-center gap-2 text-xs text-on-surface-variant font-medium mb-1">
-          <span class="text-primary font-semibold">Active Residency</span>
+          <span class="text-primary font-semibold">{{ terms.tenantActiveTag }}</span>
           <span>&bull;</span>
-          <span>Term 1 Academic Year 2026</span>
+          <span>{{ terms.tenantTermSubline }}</span>
         </div>
         <h1 class="text-2xl font-bold text-on-surface tracking-tight">
           Welcome back, {{ tenant?.name?.split(' ')[0] || 'Resident' }}!
@@ -109,7 +111,7 @@ const submitReport = () => {
           <div class="space-y-1">
             <div class="flex items-center gap-2">
               <span class="badge-pill bg-primary/10 text-primary border border-primary/20 text-xs font-bold">
-                Your Allocated Bed
+                {{ terms.tenantAllocatedBadge }}
               </span>
               <span class="badge-pill bg-surface-dim text-on-surface-variant border border-border-card text-xs">
                 Active Lease
