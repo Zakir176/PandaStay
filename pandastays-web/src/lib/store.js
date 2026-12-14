@@ -1054,6 +1054,20 @@ export const useStore = () => {
     return count
   }
 
+  // Add a utility or extra charge (Water, ZESCO, Garbage, Security, etc.) to a tenancy's FIFO ledger
+  const addUtilityCharge = async ({ tenancyId, chargeType = 'water', amountDue, billingMonth, dueDate, description }) => {
+    const created = await billingService.createCharge({
+      tenancyId,
+      chargeType,
+      amountDue,
+      billingMonth,
+      dueDate,
+      description
+    })
+    await syncWithSupabase()
+    return created
+  }
+
   // Soft-void an existing rent charge
   const voidRentCharge = async (chargeId, reason = 'Adjusted by landlord') => {
     const result = await billingService.voidCharge(chargeId, reason)
@@ -1159,6 +1173,7 @@ export const useStore = () => {
     syncWithSupabase,
     recordPayment,
     generateMonthlyBills,
+    addUtilityCharge,
     voidRentCharge,
     addReport,
     reorderReport,
