@@ -78,7 +78,7 @@ const handleCreateAgent = async () => {
     showToast(`Sales agent registered with code ${cleanCode}`)
     await loadData()
   } catch (err) {
-    errorMessage.value = err?.message || 'Could not register sales agent. Apply migration 20261214_residential_referrals_utilities.sql in Supabase first.'
+    errorMessage.value = err?.message || 'Could not register sales agent. Apply migrations/20261212_production_baseline.sql in Supabase first.'
   } finally {
     isSaving.value = false
   }
