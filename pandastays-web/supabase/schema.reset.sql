@@ -681,3 +681,37 @@ END;
 $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
 
 GRANT EXECUTE ON FUNCTION public.link_tenant_profile() TO authenticated;
+
+-- Universal Property Mode, Sales Agent Referrals & Utility Charge Categories
+ALTER TABLE public.properties
+  ADD COLUMN IF NOT EXISTS property_type TEXT NOT NULL DEFAULT 'boarding_house'
+  CHECK (property_type IN ('boarding_house', 'residential'));
+
+ALTER TABLE public.landlords
+  ADD COLUMN IF NOT EXISTS referred_by_code TEXT;
+
+CREATE TABLE IF NOT EXISTS public.sales_agents (
+  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  name TEXT NOT NULL,
+  code TEXT NOT NULL UNIQUE,
+  phone TEXT,
+  email TEXT,
+  commission_rate NUMERIC(5, 4) NOT NULL DEFAULT 0.1500 CHECK (commission_rate > 0 AND commission_rate <= 0.5000),
+  max_months INT NOT NULL DEFAULT 3 CHECK (max_months >= 1 AND max_months <= 12),
+  status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'paused')),
+  notes TEXT,
+  created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW() NOT NULL
+);
+
+ALTER TABLE public.sales_agents ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE public.sales_agents FROM anon, authenticated;
+GRANT ALL ON TABLE public.sales_agents TO service_role;
+
+ALTER TABLE public.rent_charges
+  ADD COLUMN IF NOT EXISTS charge_type TEXT NOT NULL DEFAULT 'rent'
+  CHECK (charge_type IN ('rent', 'water', 'electricity', 'garbage', 'security', 'maintenance', 'other'));
+
+DROP INDEX IF EXISTS public.idx_rent_charges_active_tenancy_month;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_rent_charges_active_rent_month
+  ON public.rent_charges (tenancy_id, billing_month)
+  WHERE voided_at IS NULL AND charge_type = 'rent';
