@@ -26,6 +26,12 @@ import {
   buildReferralShareUrl,
   computeAgentCommissions
 } from '../src/lib/referralEngine.js'
+import {
+  UTILITY_CHARGE_CATEGORIES,
+  validateUtilityCharge,
+  formatChargeCategoryBadge,
+  summarizeChargesByCategory
+} from '../src/lib/utilityCharges.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const rootDir = path.resolve(__dirname, '..')
@@ -323,6 +329,58 @@ test('AuthModal, admin API, and router wire referral codes and /admin/referrals'
   const routerSrc = fs.readFileSync(path.join(rootDir, 'src/router/index.js'), 'utf8')
   assert.match(routerSrc, /path:\s*'referrals'/)
   assert.match(routerSrc, /AdminReferrals/)
+})
+
+// --- 6. Utility & Extra Charges + Unified 20261214 Migration ---
+test('utilityCharges validates inputs, labels categories, and summarizes rent vs utilities', () => {
+  assert.equal(UTILITY_CHARGE_CATEGORIES.length >= 6, true)
+
+  const invalidZero = validateUtilityCharge({ tenancyId: 'tc1', category: 'water', amount: 0 })
+  assert.equal(invalidZero.valid, false)
+
+  const invalidRent = validateUtilityCharge({ tenancyId: 'tc1', category: 'rent', amount: 150 })
+  assert.equal(invalidRent.valid, false)
+
+  const ok = validateUtilityCharge({
+    tenancyId: 'tc1',
+    category: 'electricity',
+    amount: 325.5,
+    billingMonth: '2026-12',
+    dueDate: '2026-12-10'
+  })
+  assert.equal(ok.valid, true)
+  assert.equal(ok.payload.chargeType, 'electricity')
+  assert.equal(ok.payload.billingMonth, '2026-12-01')
+  assert.equal(ok.payload.amountDue, 325.5)
+  assert.match(ok.payload.description, /ZESCO \/ Electricity/)
+
+  assert.equal(formatChargeCategoryBadge('rent').isUtility, false)
+  assert.equal(formatChargeCategoryBadge('water').label, 'Water')
+  assert.equal(formatChargeCategoryBadge('electricity').label, 'ZESCO')
+
+  const sums = summarizeChargesByCategory([
+    { charge_type: 'rent', amount_due: 2500, balance_due: 0, charge_status: 'paid' },
+    { charge_type: 'water', amount_due: 150, balance_due: 150, charge_status: 'unpaid' },
+    { charge_type: 'garbage', amount_due: 100, balance_due: 50, charge_status: 'partial' },
+    { charge_type: 'electricity', amount_due: 300, balance_due: 0, charge_status: 'voided' }
+  ])
+  assert.equal(sums.rentTotal, 2500)
+  assert.equal(sums.utilitiesTotal, 250)
+  assert.equal(sums.combinedDue, 2750)
+  assert.equal(sums.unpaidUtilitiesTotal, 200)
+})
+
+test('20261214 migration adds property_type, sales_agents (service_role locked), and charge_type cleanly', () => {
+  const migPath = path.join(rootDir, 'supabase/migrations/20261214_residential_referrals_utilities.sql')
+  assert.equal(fs.existsSync(migPath), true)
+  const sql = fs.readFileSync(migPath, 'utf8')
+  assert.match(sql, /ADD COLUMN IF NOT EXISTS property_type/)
+  assert.match(sql, /CREATE TABLE IF NOT EXISTS public\.sales_agents/)
+  assert.match(sql, /REVOKE ALL ON TABLE public\.sales_agents FROM anon, authenticated/)
+  assert.match(sql, /referred_by_code/)
+  assert.match(sql, /ADD COLUMN IF NOT EXISTS charge_type/)
+  assert.match(sql, /WHERE voided_at IS NULL AND charge_type = 'rent'/)
+  assert.match(sql, /security_invoker = true/)
 })
 
 console.log(`\nResult: ${passed} passed, ${failed} failed\n`)
