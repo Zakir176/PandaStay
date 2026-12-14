@@ -85,6 +85,24 @@ export const adminService = {
     return adminRequest('/audit-log')
   },
 
+  getReferrals() {
+    return adminRequest('/referrals')
+  },
+
+  createSalesAgent(payload) {
+    return adminRequest('/referrals/agents', {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    })
+  },
+
+  updateSalesAgent(agentId, payload) {
+    return adminRequest(`/referrals/agents/${encodeURIComponent(agentId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload)
+    })
+  },
+
   buildLandlordWhatsAppNudgeLink,
   exportPaymentsToCsv
 }
