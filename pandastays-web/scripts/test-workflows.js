@@ -12,6 +12,13 @@ import {
   searchWorkspace,
   buildLiveNotifications
 } from '../src/lib/workspaceSearchAndAlerts.js'
+import {
+  normalizePropertyType,
+  isResidentialProperty,
+  formatNewSpaceLabel,
+  formatNewSpaceShortLabel,
+  getPropertyTerms
+} from '../src/lib/propertyTerminology.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const rootDir = path.resolve(__dirname, '..')
@@ -224,6 +231,38 @@ test('AppLayout.vue wires Ctrl/Cmd+K shortcut and dynamic notification count bad
   assert.match(layoutSrc, /buildLiveNotifications/)
   assert.match(layoutSrc, /e\.key\.toLowerCase\(\)\s*===\s*'k'/)
   assert.match(layoutSrc, /liveNotifications\.length > 0/)
+})
+
+// --- 4. Universal Property Mode (Boarding House + Residential Units) ---
+test('propertyTerminology defaults cleanly to boarding_house and switches cleanly for residential', () => {
+  assert.equal(normalizePropertyType(null), 'boarding_house')
+  assert.equal(normalizePropertyType({ property_type: 'residential' }), 'residential')
+  assert.equal(isResidentialProperty({ property_type: 'residential' }), true)
+  assert.equal(isResidentialProperty({ property_type: 'boarding_house' }), false)
+
+  assert.equal(formatNewSpaceLabel('Flat 2', 0, 'residential'), 'Flat 2')
+  assert.equal(formatNewSpaceShortLabel('Flat 2', 0, 'residential'), 'Flat 2')
+  assert.equal(formatNewSpaceLabel('101', 0, 'boarding_house'), 'Bed 101-A (Window)')
+  assert.equal(formatNewSpaceLabel('101', 1, 'boarding_house'), 'Bed 101-B')
+
+  const resTerms = getPropertyTerms({ property_type: 'residential' })
+  assert.equal(resTerms.inventoryNavLabel, 'Units & Flats')
+  assert.equal(resTerms.leasesNavLabel, 'Leases & Renewals')
+  assert.equal(resTerms.tenantNavHome, 'My Unit & Home')
+
+  const bhTerms = getPropertyTerms({ property_type: 'boarding_house' })
+  assert.equal(bhTerms.inventoryNavLabel, 'Rooms & Beds')
+  assert.equal(bhTerms.leasesNavLabel, 'Semester & Leases')
+})
+
+test('CreatePropertyModal and AddRoomModal wire property_type selection and residential mode', () => {
+  const createSrc = fs.readFileSync(path.join(rootDir, 'src/components/CreatePropertyModal.vue'), 'utf8')
+  assert.match(createSrc, /PROPERTY_TYPES/)
+  assert.match(createSrc, /propertyType:\s*propertyType\.value/)
+
+  const addRoomSrc = fs.readFileSync(path.join(rootDir, 'src/components/AddRoomModal.vue'), 'utf8')
+  assert.match(addRoomSrc, /getPropertyTerms/)
+  assert.match(addRoomSrc, /terms\.value\.isResidential \? 1/)
 })
 
 console.log(`\nResult: ${passed} passed, ${failed} failed\n`)
