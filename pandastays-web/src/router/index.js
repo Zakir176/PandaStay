@@ -19,6 +19,7 @@ const ResetPassword = () => import('../views/ResetPassword.vue')
 const AdminDashboard = () => import('../views/AdminDashboard.vue')
 const AdminLandlords = () => import('../views/AdminLandlords.vue')
 const AdminSubscriptions = () => import('../views/AdminSubscriptions.vue')
+const AdminReferrals = () => import('../views/AdminReferrals.vue')
 const AdminAuditAndReviews = () => import('../views/AdminAuditAndReviews.vue')
 
 const Dashboard = () => import('../views/Dashboard.vue')
@@ -112,6 +113,12 @@ const routes = [
         path: 'subscriptions',
         name: 'AdminSubscriptions',
         component: AdminSubscriptions,
+        meta: { role: 'superadmin' }
+      },
+      {
+        path: 'referrals',
+        name: 'AdminReferrals',
+        component: AdminReferrals,
         meta: { role: 'superadmin' }
       },
       {
