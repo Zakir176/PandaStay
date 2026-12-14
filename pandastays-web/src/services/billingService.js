@@ -46,21 +46,39 @@ export const billingService = {
   },
 
   /**
-   * Create a single custom or manual monthly rent charge for a tenancy.
+   * Create a single custom rent, utility, or extra charge for a tenancy.
    */
-  async createCharge({ tenancyId, billingMonth, dueDate, amountDue, description = 'Monthly Rent' }) {
+  async createCharge({
+    tenancyId,
+    billingMonth,
+    dueDate,
+    amountDue,
+    description = 'Monthly Rent',
+    chargeType = 'rent'
+  }) {
     const monthStart = toIsoDate(billingMonth).slice(0, 7) + '-01'
-    const { data, error } = await supabase
+    const row = {
+      tenancy_id: tenancyId,
+      billing_month: monthStart,
+      due_date: toIsoDate(dueDate),
+      amount_due: Number(amountDue),
+      description,
+      charge_type: chargeType
+    }
+
+    let { data, error } = await supabase
       .from('rent_charges')
-      .insert({
-        tenancy_id: tenancyId,
-        billing_month: monthStart,
-        due_date: toIsoDate(dueDate),
-        amount_due: Number(amountDue),
-        description
-      })
+      .insert(row)
       .select()
       .single()
+
+    // Graceful fallback if additive charge_type column has not been applied yet
+    if (error && /charge_type/i.test(String(error.message || ''))) {
+      const { charge_type, ...legacyRow } = row
+      const retry = await supabase.from('rent_charges').insert(legacyRow).select().single()
+      data = retry.data ? { ...retry.data, charge_type: chargeType } : null
+      error = retry.error
+    }
 
     if (error) throw error
     return data

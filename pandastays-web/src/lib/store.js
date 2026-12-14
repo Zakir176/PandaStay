@@ -10,6 +10,11 @@ import {
   buildWhatsAppReminderLink
 } from './billingEngine.js'
 import { normalizeDepositState } from './leaseDepositEngine.js'
+import {
+  isResidentialProperty,
+  formatNewSpaceLabel,
+  formatNewSpaceShortLabel
+} from './propertyTerminology.js'
 
 const getStoredActivePropertyId = () => {
   try {
@@ -491,14 +496,14 @@ export const termProgress = computed(() => {
 // Actions
 export const useStore = () => {
   // Create a new property for the authenticated landlord
-  const createProperty = async ({ name, address }) => {
+  const createProperty = async ({ name, address, propertyType = 'boarding_house' }) => {
     const { data: { user } } = await supabase.auth.getUser()
     const landlordId = state.currentLandlord?.id || user?.id
     if (!landlordId) {
       throw new Error('You must be signed in as a landlord to create a property.')
     }
 
-    const created = await propertyService.createProperty(landlordId, { name, address })
+    const created = await propertyService.createProperty(landlordId, { name, address, propertyType })
     state.properties = [...state.properties, created]
     state.currentProperty = created
     state.activePropertyId = created.id
@@ -547,15 +552,17 @@ export const useStore = () => {
     return state.currentProperty
   }
 
-  // Add Room and generate individual Bed-Spaces
+  // Add Room (boarding house) or Whole Unit / Flat (residential) and generate rentable space(s)
   const addRoomWithBeds = async (roomData) => {
     await ensureProperty()
     const propertyId = state.currentProperty.id
+    const residential = isResidentialProperty(state.currentProperty)
+    const effectiveCapacity = residential ? 1 : Math.max(1, Number(roomData.capacity) || 1)
 
     const { data: dbRoom } = await supabase.from('rooms').insert({
       property_id: propertyId,
       room_number: roomData.roomNumber,
-      capacity: Number(roomData.capacity)
+      capacity: effectiveCapacity
     }).select().single()
 
     const roomId = dbRoom?.id || `room-${Date.now()}`
@@ -563,15 +570,17 @@ export const useStore = () => {
       id: roomId,
       property_id: propertyId,
       room_number: roomData.roomNumber,
-      capacity: Number(roomData.capacity),
+      capacity: effectiveCapacity,
       status: 'Vacant'
     })
 
-    // Generate bed spaces
-    for (let i = 0; i < Number(roomData.capacity); i++) {
-      const letter = String.fromCharCode(65 + i)
-      const label = `Bed ${roomData.roomNumber}-${letter}${i === 0 ? ' (Window)' : ''}`
-      const rentAmount = Number(roomData.bedRent || 2500) + (i === 0 ? 100 : 0)
+    // Generate rentable space(s): 1 whole unit in residential mode, or N labeled beds in boarding house mode
+    for (let i = 0; i < effectiveCapacity; i++) {
+      const label = formatNewSpaceLabel(roomData.roomNumber, i, state.currentProperty)
+      const shortLabel = formatNewSpaceShortLabel(roomData.roomNumber, i, state.currentProperty)
+      const rentAmount = residential
+        ? Number(roomData.bedRent || 0)
+        : Number(roomData.bedRent || 2500) + (i === 0 ? 100 : 0)
 
       const { data: dbBed } = await supabase.from('bed_spaces').insert({
         room_id: roomId,
@@ -584,7 +593,7 @@ export const useStore = () => {
         id: dbBed?.id || `bed-${Date.now()}-${i}`,
         room_id: roomId,
         label: label,
-        shortLabel: `${roomData.roomNumber}${letter}`,
+        shortLabel,
         rent_amount: rentAmount,
         status: 'vacant',
         tenantId: null,
@@ -1045,6 +1054,20 @@ export const useStore = () => {
     return count
   }
 
+  // Add a utility or extra charge (Water, ZESCO, Garbage, Security, etc.) to a tenancy's FIFO ledger
+  const addUtilityCharge = async ({ tenancyId, chargeType = 'water', amountDue, billingMonth, dueDate, description }) => {
+    const created = await billingService.createCharge({
+      tenancyId,
+      chargeType,
+      amountDue,
+      billingMonth,
+      dueDate,
+      description
+    })
+    await syncWithSupabase()
+    return created
+  }
+
   // Soft-void an existing rent charge
   const voidRentCharge = async (chargeId, reason = 'Adjusted by landlord') => {
     const result = await billingService.voidCharge(chargeId, reason)
@@ -1150,6 +1173,7 @@ export const useStore = () => {
     syncWithSupabase,
     recordPayment,
     generateMonthlyBills,
+    addUtilityCharge,
     voidRentCharge,
     addReport,
     reorderReport,

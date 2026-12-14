@@ -12,6 +12,26 @@ import {
   searchWorkspace,
   buildLiveNotifications
 } from '../src/lib/workspaceSearchAndAlerts.js'
+import {
+  normalizePropertyType,
+  isResidentialProperty,
+  formatNewSpaceLabel,
+  formatNewSpaceShortLabel,
+  getPropertyTerms
+} from '../src/lib/propertyTerminology.js'
+import {
+  AGENT_COMMISSION_RATE,
+  AGENT_COMMISSION_MONTH_CAP,
+  normalizeReferralCode,
+  buildReferralShareUrl,
+  computeAgentCommissions
+} from '../src/lib/referralEngine.js'
+import {
+  UTILITY_CHARGE_CATEGORIES,
+  validateUtilityCharge,
+  formatChargeCategoryBadge,
+  summarizeChargesByCategory
+} from '../src/lib/utilityCharges.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const rootDir = path.resolve(__dirname, '..')
@@ -224,6 +244,143 @@ test('AppLayout.vue wires Ctrl/Cmd+K shortcut and dynamic notification count bad
   assert.match(layoutSrc, /buildLiveNotifications/)
   assert.match(layoutSrc, /e\.key\.toLowerCase\(\)\s*===\s*'k'/)
   assert.match(layoutSrc, /liveNotifications\.length > 0/)
+})
+
+// --- 4. Universal Property Mode (Boarding House + Residential Units) ---
+test('propertyTerminology defaults cleanly to boarding_house and switches cleanly for residential', () => {
+  assert.equal(normalizePropertyType(null), 'boarding_house')
+  assert.equal(normalizePropertyType({ property_type: 'residential' }), 'residential')
+  assert.equal(isResidentialProperty({ property_type: 'residential' }), true)
+  assert.equal(isResidentialProperty({ property_type: 'boarding_house' }), false)
+
+  assert.equal(formatNewSpaceLabel('Flat 2', 0, 'residential'), 'Flat 2')
+  assert.equal(formatNewSpaceShortLabel('Flat 2', 0, 'residential'), 'Flat 2')
+  assert.equal(formatNewSpaceLabel('101', 0, 'boarding_house'), 'Bed 101-A (Window)')
+  assert.equal(formatNewSpaceLabel('101', 1, 'boarding_house'), 'Bed 101-B')
+
+  const resTerms = getPropertyTerms({ property_type: 'residential' })
+  assert.equal(resTerms.inventoryNavLabel, 'Units & Flats')
+  assert.equal(resTerms.leasesNavLabel, 'Leases & Renewals')
+  assert.equal(resTerms.tenantNavHome, 'My Unit & Home')
+
+  const bhTerms = getPropertyTerms({ property_type: 'boarding_house' })
+  assert.equal(bhTerms.inventoryNavLabel, 'Rooms & Beds')
+  assert.equal(bhTerms.leasesNavLabel, 'Semester & Leases')
+})
+
+test('CreatePropertyModal and AddRoomModal wire property_type selection and residential mode', () => {
+  const createSrc = fs.readFileSync(path.join(rootDir, 'src/components/CreatePropertyModal.vue'), 'utf8')
+  assert.match(createSrc, /PROPERTY_TYPES/)
+  assert.match(createSrc, /propertyType:\s*propertyType\.value/)
+
+  const addRoomSrc = fs.readFileSync(path.join(rootDir, 'src/components/AddRoomModal.vue'), 'utf8')
+  assert.match(addRoomSrc, /getPropertyTerms/)
+  assert.match(addRoomSrc, /terms\.value\.isResidential \? 1/)
+})
+
+// --- 5. Sales Agent Referral Tracking (15% x 3 Paid Months Cap) ---
+test('referralEngine normalizes codes and enforces 15% x 3 paid month cap (Month 4+ 100% founder)', () => {
+  assert.equal(AGENT_COMMISSION_RATE, 0.15)
+  assert.equal(AGENT_COMMISSION_MONTH_CAP, 3)
+  assert.equal(normalizeReferralCode(' chanda-01! '), 'CHANDA-01')
+  assert.equal(buildReferralShareUrl('chanda01'), 'https://pandastays.net/?ref=CHANDA01')
+
+  const result = computeAgentCommissions({
+    agents: [{ id: 'a1', name: 'Chanda Rep', code: 'CHANDA01', status: 'active' }],
+    landlords: [
+      { id: 'l1', name: 'Silver House', email: 'silver@test.zm', subscription_plan: 'silver', monthly_subscription_fee: 200, referred_by_code: 'CHANDA01' },
+      { id: 'l2', name: 'Bronze House', email: 'bronze@test.zm', subscription_plan: 'bronze', monthly_subscription_fee: 120, referred_by_code: 'AD_HOC' }
+    ],
+    subPayments: [
+      // 4 paid Silver months (K200 each = K800 total): agent earns 15% on first 3 months ONLY (K90), Month 4 is 100% founder (K710 net)
+      { landlord_id: 'l1', billing_month: '2026-10-01', amount: 200, status: 'paid' },
+      { landlord_id: 'l1', billing_month: '2026-11-01', amount: 200, status: 'paid' },
+      { landlord_id: 'l1', billing_month: '2026-12-01', amount: 200, status: 'paid' },
+      { landlord_id: 'l1', billing_month: '2027-01-01', amount: 200, status: 'paid' },
+      // 1 unpaid / pending invoice must be ignored
+      { landlord_id: 'l1', billing_month: '2027-02-01', amount: 200, status: 'pending' },
+      // 1 paid Bronze month (K120): agent earns K18, founder keeps K102
+      { landlord_id: 'l2', billing_month: '2026-12-01', amount: 120, status: 'paid' }
+    ]
+  })
+
+  assert.equal(result.summary.totalAgents, 1)
+  assert.equal(result.summary.totalReferredLandlords, 2)
+  assert.equal(result.summary.totalCommissionOwed, 108) // K90 + K18
+  assert.equal(result.summary.totalFounderNet, 812) // K710 + K102
+
+  const silverRef = result.referrals.find((r) => r.landlord_id === 'l1')
+  assert.equal(silverRef.paid_months_count, 4)
+  assert.equal(silverRef.commission_months_count, 3)
+  assert.equal(silverRef.cap_reached, true)
+  assert.equal(silverRef.commission_earned, 90)
+  assert.equal(silverRef.founder_net, 710)
+})
+
+test('AuthModal, admin API, and router wire referral codes and /admin/referrals', () => {
+  const modalSrc = fs.readFileSync(path.join(rootDir, 'src/components/AuthModal.vue'), 'utf8')
+  assert.match(modalSrc, /referralCode/)
+  assert.match(modalSrc, /pandastays_ref_code/)
+
+  const adminApiSrc = fs.readFileSync(path.join(rootDir, 'server/routes/admin.js'), 'utf8')
+  assert.match(adminApiSrc, /router\.get\('\/referrals'/)
+  assert.match(adminApiSrc, /router\.post\('\/referrals\/agents'/)
+
+  const routerSrc = fs.readFileSync(path.join(rootDir, 'src/router/index.js'), 'utf8')
+  assert.match(routerSrc, /path:\s*'referrals'/)
+  assert.match(routerSrc, /AdminReferrals/)
+})
+
+// --- 6. Utility & Extra Charges + Unified 20261214 Migration ---
+test('utilityCharges validates inputs, labels categories, and summarizes rent vs utilities', () => {
+  assert.equal(UTILITY_CHARGE_CATEGORIES.length >= 6, true)
+
+  const invalidZero = validateUtilityCharge({ tenancyId: 'tc1', category: 'water', amount: 0 })
+  assert.equal(invalidZero.valid, false)
+
+  const invalidRent = validateUtilityCharge({ tenancyId: 'tc1', category: 'rent', amount: 150 })
+  assert.equal(invalidRent.valid, false)
+
+  const ok = validateUtilityCharge({
+    tenancyId: 'tc1',
+    category: 'electricity',
+    amount: 325.5,
+    billingMonth: '2026-12',
+    dueDate: '2026-12-10'
+  })
+  assert.equal(ok.valid, true)
+  assert.equal(ok.payload.chargeType, 'electricity')
+  assert.equal(ok.payload.billingMonth, '2026-12-01')
+  assert.equal(ok.payload.amountDue, 325.5)
+  assert.match(ok.payload.description, /ZESCO \/ Electricity/)
+
+  assert.equal(formatChargeCategoryBadge('rent').isUtility, false)
+  assert.equal(formatChargeCategoryBadge('water').label, 'Water')
+  assert.equal(formatChargeCategoryBadge('electricity').label, 'ZESCO')
+
+  const sums = summarizeChargesByCategory([
+    { charge_type: 'rent', amount_due: 2500, balance_due: 0, charge_status: 'paid' },
+    { charge_type: 'water', amount_due: 150, balance_due: 150, charge_status: 'unpaid' },
+    { charge_type: 'garbage', amount_due: 100, balance_due: 50, charge_status: 'partial' },
+    { charge_type: 'electricity', amount_due: 300, balance_due: 0, charge_status: 'voided' }
+  ])
+  assert.equal(sums.rentTotal, 2500)
+  assert.equal(sums.utilitiesTotal, 250)
+  assert.equal(sums.combinedDue, 2750)
+  assert.equal(sums.unpaidUtilitiesTotal, 200)
+})
+
+test('unified production baseline migration adds property_type, sales_agents (service_role locked), and charge_type cleanly', () => {
+  const migPath = path.join(rootDir, 'supabase/migrations/20261212_production_baseline.sql')
+  assert.equal(fs.existsSync(migPath), true)
+  const sql = fs.readFileSync(migPath, 'utf8')
+  assert.match(sql, /ADD COLUMN IF NOT EXISTS property_type/)
+  assert.match(sql, /CREATE TABLE IF NOT EXISTS public\.sales_agents/)
+  assert.match(sql, /REVOKE ALL ON TABLE public\.sales_agents FROM anon, authenticated/)
+  assert.match(sql, /referred_by_code/)
+  assert.match(sql, /ADD COLUMN IF NOT EXISTS charge_type/)
+  assert.match(sql, /WHERE voided_at IS NULL AND charge_type = 'rent'/)
+  assert.match(sql, /security_invoker = true/)
 })
 
 console.log(`\nResult: ${passed} passed, ${failed} failed\n`)

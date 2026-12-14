@@ -1,6 +1,7 @@
 import { ref, computed } from 'vue'
 import { supabase } from './supabaseClient.js'
 import { syncWithSupabase } from './store.js'
+import { normalizeReferralCode } from './referralEngine.js'
 
 // Global Auth State
 const currentUser = ref(null)
@@ -312,11 +313,12 @@ export const useAuth = () => {
   }
 
   // 2. Sign Up with Email, Password & Role Metadata (Strictly Supabase)
-  const signUp = async ({ email, password, name, phone, role = 'landlord' }) => {
+  const signUp = async ({ email, password, name, phone, role = 'landlord', referralCode = '' }) => {
     isLoading.value = true
     authError.value = null
     try {
       const cleanEmail = email.trim()
+      const cleanRef = role === 'landlord' ? normalizeReferralCode(referralCode) : ''
       const redirectOrigin = typeof window !== 'undefined' ? window.location.origin : undefined
       const { data, error } = await supabase.auth.signUp({
         email: cleanEmail,
@@ -326,7 +328,8 @@ export const useAuth = () => {
           data: {
             name: String(name || '').trim(),
             phone: String(phone || '').trim(),
-            role
+            role,
+            ...(cleanRef ? { referral_code: cleanRef } : {})
           }
         }
       })

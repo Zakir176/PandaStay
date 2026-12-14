@@ -1,6 +1,7 @@
 <script setup>
 import { ref, computed } from 'vue'
 import { useStore } from '../lib/store'
+import { getPropertyTerms } from '../lib/propertyTerminology'
 import { openPrintReceipt } from '../lib/receiptPrinter.js'
 import {
   formatLeaseDate,
@@ -12,6 +13,7 @@ import {
 import BentoSkeleton from '../components/BentoSkeleton.vue'
 
 const { state, renewLeaseTenancy, endLeaseTenancy } = useStore()
+const terms = computed(() => getPropertyTerms(state.currentProperty))
 
 const statusFilter = ref('all') // 'all' | 'active' | 'ended'
 const toastMessage = ref('')
@@ -167,15 +169,21 @@ const confirmEndLease = async () => {
           <span>&bull;</span>
           <span class="text-primary font-semibold">Lease Lifecycle Management</span>
         </div>
-        <h2 class="text-2xl font-bold text-on-surface tracking-tight">Semester &amp; Lease Transitions</h2>
+        <h2 class="text-2xl font-bold text-on-surface tracking-tight">
+          {{ terms.isResidential ? 'Leases & Tenancy Renewals' : 'Semester & Lease Transitions' }}
+        </h2>
         <p class="text-xs text-on-surface-variant mt-0.5">
-          Renew active leases, record move-out dates, and release bed-spaces back to Vacant in real time.
+          {{
+            terms.isResidential
+              ? 'Renew monthly, 6-month, or 12-month leases, record move-out dates, and release units back to Vacant in real time.'
+              : 'Renew active leases, record move-out dates, and release bed-spaces back to Vacant in real time.'
+          }}
         </p>
       </div>
 
       <div class="flex items-center gap-2.5 flex-wrap">
         <span class="badge-pill bg-primary-container text-primary text-xs font-data-mono font-semibold">
-          {{ currentTermLabel }}
+          {{ terms.isResidential ? 'Monthly / Annual Leases' : currentTermLabel }}
         </span>
       </div>
     </div>
@@ -206,7 +214,7 @@ const confirmEndLease = async () => {
           </p>
         </div>
         <p class="text-[11px] text-white/70 mt-3 pt-2 border-t border-white/15">
-          Contracted monthly rent across active bed-spaces
+          Contracted monthly rent across active {{ terms.unitPlural.toLowerCase() }}
         </p>
       </div>
 

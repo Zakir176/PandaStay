@@ -18,6 +18,7 @@ export const CONTACT_INFO = {
 export const LAUNCH_OFFER = {
   badge: 'First Month Free',
   headline: 'Start Free — Billing Only Begins in Month 2',
+  rateLockNote: 'Founding Launch Rates — Lock in your rate for 12 months.',
   subtext:
     'Set up your rooms, onboard students, and collect Mobile Money rent for an entire month at K0. No setup fee and no long-term lock-in — your monthly plan only starts in Month 2.'
 }
@@ -27,8 +28,8 @@ export const PRICING_PLANS = [
     id: 'bronze',
     name: 'Bronze',
     bedsLabel: '1–10 beds',
-    priceZmw: 200,
-    priceFormatted: 'K200',
+    priceZmw: 120,
+    priceFormatted: 'K120',
     period: '/mo',
     badge: 'Starter',
     popular: false,
@@ -44,8 +45,8 @@ export const PRICING_PLANS = [
     id: 'silver',
     name: 'Silver',
     bedsLabel: '11–25 beds',
-    priceZmw: 350,
-    priceFormatted: 'K350',
+    priceZmw: 200,
+    priceFormatted: 'K200',
     period: '/mo',
     badge: 'Most Popular',
     popular: true,
@@ -61,8 +62,8 @@ export const PRICING_PLANS = [
     id: 'gold',
     name: 'Gold',
     bedsLabel: '26–50 beds',
-    priceZmw: 500,
-    priceFormatted: 'K500',
+    priceZmw: 320,
+    priceFormatted: 'K320',
     period: '/mo',
     badge: 'Multi-House',
     popular: false,
@@ -78,8 +79,8 @@ export const PRICING_PLANS = [
     id: 'platinum',
     name: 'Platinum',
     bedsLabel: '51+ beds',
-    priceZmw: 750,
-    priceFormatted: 'K750',
+    priceZmw: 500,
+    priceFormatted: 'K500',
     period: '/mo',
     badge: 'Scale',
     popular: false,
@@ -95,10 +96,10 @@ export const PRICING_PLANS = [
 
 export const ADMIN_PLAN_PRESETS = [
   { id: 'pilot_free', label: 'First Month Free (Pilot — K0)', defaultFee: 0 },
-  { id: 'bronze', label: 'Bronze (1–10 beds — K200/mo)', defaultFee: 200 },
-  { id: 'silver', label: 'Silver (11–25 beds — K350/mo)', defaultFee: 350 },
-  { id: 'gold', label: 'Gold (26–50 beds — K500/mo)', defaultFee: 500 },
-  { id: 'platinum', label: 'Platinum (51+ beds — K750/mo)', defaultFee: 750 }
+  { id: 'bronze', label: 'Bronze (1–10 beds — K120/mo)', defaultFee: 120 },
+  { id: 'silver', label: 'Silver (11–25 beds — K200/mo)', defaultFee: 200 },
+  { id: 'gold', label: 'Gold (26–50 beds — K320/mo)', defaultFee: 320 },
+  { id: 'platinum', label: 'Platinum (51+ beds — K500/mo)', defaultFee: 500 }
 ]
 
 export const LEGACY_PLAN_LABELS = {

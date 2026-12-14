@@ -13,6 +13,7 @@ const navItems = [
   { name: 'Command Overview', path: '/admin', icon: 'monitoring' },
   { name: 'Landlords & Access', path: '/admin/landlords', icon: 'domain' },
   { name: 'My Income & Plans', path: '/admin/subscriptions', icon: 'payments' },
+  { name: 'Sales Agents & Referrals', path: '/admin/referrals', icon: 'campaign' },
   { name: 'Radar & Audit Log', path: '/admin/reviews', icon: 'shield_lock' }
 ]
 

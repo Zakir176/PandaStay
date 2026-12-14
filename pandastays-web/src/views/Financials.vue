@@ -2,16 +2,19 @@
 import { ref, computed } from 'vue'
 import { useStore, occupancyStats } from '../lib/store'
 import RecordPaymentModal from '../components/RecordPaymentModal.vue'
+import AddUtilityChargeModal from '../components/AddUtilityChargeModal.vue'
 import ReceiptVoucherModal from '../components/ReceiptVoucherModal.vue'
 import AnimatedNumber from '../components/AnimatedNumber.vue'
 import BentoSkeleton from '../components/BentoSkeleton.vue'
 import { paymentStatusLabel } from '../utils/formatters'
 import { downloadLedgerCsv, printLedgerPdf } from '../lib/ledgerExporter'
+import { formatChargeCategoryBadge } from '../lib/utilityCharges'
 
 const { state, generateMonthlyBills, triggerWhatsAppReminder } = useStore()
 
 const methodFilter = ref('All')
 const isPaymentModalOpen = ref(false)
+const isUtilityModalOpen = ref(false)
 const selectedReceipt = ref(null)
 const isGeneratingBills = ref(false)
 const billingToast = ref('')
@@ -127,6 +130,13 @@ const handleExportPdf = () => {
       @close="isPaymentModalOpen = false" 
     />
 
+    <!-- Utility / Extra Charge Modal -->
+    <AddUtilityChargeModal
+      :is-open="isUtilityModalOpen"
+      @close="isUtilityModalOpen = false"
+      @created="showToast('Utility charge added to tenant FIFO billing ledger.')"
+    />
+
     <!-- Header -->
     <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-2 animate-bento-in">
       <div>
@@ -160,6 +170,15 @@ const handleExportPdf = () => {
         >
           <span class="material-symbols-outlined text-[17px]">picture_as_pdf</span>
           <span>Export PDF</span>
+        </button>
+
+        <button
+          @click="isUtilityModalOpen = true"
+          class="btn-pill-outline text-xs sm:text-sm cursor-pointer"
+          title="Add Water, ZESCO, Garbage, or Security charge to a tenant's bill"
+        >
+          <span class="material-symbols-outlined text-[17px]">bolt</span>
+          <span>Add Utility / Charge</span>
         </button>
 
         <button
@@ -277,7 +296,17 @@ const handleExportPdf = () => {
                 <p class="font-semibold text-on-surface">{{ c.tenant_name }}</p>
                 <p class="text-[11px] text-on-surface-variant">{{ c.bed_label }}</p>
               </td>
-              <td class="py-2.5 px-3 text-on-surface">{{ c.description || c.billing_month }}</td>
+              <td class="py-2.5 px-3 text-on-surface">
+                <div class="flex items-center gap-1.5 flex-wrap">
+                  <span
+                    class="badge-pill text-[10px] font-bold uppercase"
+                    :class="formatChargeCategoryBadge(c.charge_type).isUtility ? 'bg-secondary-container text-secondary' : 'bg-surface-dim text-on-surface-variant'"
+                  >
+                    {{ formatChargeCategoryBadge(c.charge_type).label }}
+                  </span>
+                  <span>{{ c.description || c.billing_month }}</span>
+                </div>
+              </td>
               <td class="py-2.5 px-3 text-on-surface-variant">{{ c.due_date }}</td>
               <td class="py-2.5 px-3 text-right text-on-surface">ZMW {{ Number(c.amount_due).toLocaleString() }}</td>
               <td class="py-2.5 px-3 text-right text-primary font-semibold">ZMW {{ Number(c.amount_paid).toLocaleString() }}</td>

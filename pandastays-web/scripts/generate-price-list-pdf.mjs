@@ -716,7 +716,7 @@ async function buildHtml() {
 
       <div class="section-row">
         <div class="section-title">Choose the Plan That Matches Your Boarding House</div>
-        <div class="section-hint">All prices in Zambian Kwacha (ZMW) &bull; Month-to-month &bull; Upgrade anytime</div>
+        <div class="section-hint">${escapeHtml(LAUNCH_OFFER.rateLockNote)}</div>
       </div>
     </div>
 
@@ -787,7 +787,7 @@ async function buildHtml() {
 
       <div class="legal-line">
         <span>&copy; 2026 PandaStays &bull; Built for Boarding Houses &amp; Hostels Across Zambia</span>
-        <span>All plans include Month 1 Free &bull; Prices quoted in ZMW</span>
+        <span>Founding Launch Rates (12-Month Lock) &bull; Month 1 Free &bull; ZMW</span>
       </div>
     </div>
   </div>

@@ -348,15 +348,15 @@ const getBedPreviewClass = (status) => {
             <!-- Honest Pre-launch Badge -->
             <div class="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-primary-container border border-primary/20 text-primary text-xs font-semibold">
               <span class="w-2 h-2 rounded-full bg-primary-accent animate-pulse"></span>
-              <span>Built for Zambian Boarding Houses & Hostels</span>
+              <span>Built for Zambian Boarding Houses, Flats &amp; Rental Properties</span>
             </div>
 
             <h1 class="text-4xl sm:text-5xl lg:text-6xl font-bold tracking-tight text-on-surface leading-[1.1] font-headline">
-              Student Housing Management <span class="text-primary">Made Simple</span>
+              Boarding House &amp; Rental Management <span class="text-primary">Made Simple</span>
             </h1>
 
             <p class="text-base sm:text-lg text-on-surface-variant leading-relaxed max-w-2xl">
-              Ditch handwritten counter books and chaotic WhatsApp groups. Automate MTN MoMo & Airtel Money rent collection, track bed-level occupancy, and manage student tenancies — all from one purpose-built bento dashboard.
+              Ditch handwritten counter books and chaotic WhatsApp groups. Manage multi-bed boarding houses or standalone flats and houses — automate MTN MoMo, Airtel Money &amp; Zamtel rent collection, QR receipts, and tenant portals from one dashboard.
             </p>
 
             <!-- Action Pill Buttons -->
@@ -687,6 +687,12 @@ const getBedPreviewClass = (status) => {
                 >
                   <span class="material-symbols-outlined text-[14px]">celebration</span>
                   <span>Month 1 Free &bull; Billed from Month 2</span>
+                </p>
+                <p
+                  class="text-[11px] font-medium mt-1"
+                  :class="plan.popular ? 'text-white/70' : 'text-on-surface-muted'"
+                >
+                  {{ LAUNCH_OFFER.rateLockNote }}
                 </p>
                 <p
                   class="text-xs mt-2 leading-relaxed"

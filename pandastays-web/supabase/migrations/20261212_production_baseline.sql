@@ -9,6 +9,8 @@
 --   5. Superadmin platform_admins, subscriptions, audit log & pricing tiers
 --   6. Auth signup & tenant-linking triggers (handle_new_landlord, link_tenant_*)
 --   7. Strict cycle-free multi-tenant RLS lockdown & least-privilege grants
+--   8. Universal Property Mode (property_type), Sales Agent Referrals (sales_agents),
+--      and Utility & Extra Charges (rent_charges.charge_type)
 --
 -- Safe to run repeatedly on live databases. New future schema changes should
 -- be added as new timestamped files in supabase/migrations/ after this date.
@@ -81,14 +83,30 @@ CREATE TABLE IF NOT EXISTS public.rent_charges (
     due_date DATE NOT NULL,
     amount_due NUMERIC(12, 2) NOT NULL CHECK (amount_due > 0),
     description TEXT NOT NULL DEFAULT 'Monthly Rent',
+    charge_type TEXT NOT NULL DEFAULT 'rent',
     voided_at TIMESTAMP WITH TIME ZONE,
     void_reason TEXT,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW() NOT NULL
 );
 
-CREATE UNIQUE INDEX IF NOT EXISTS idx_rent_charges_active_tenancy_month
+ALTER TABLE public.rent_charges
+  ADD COLUMN IF NOT EXISTS charge_type TEXT NOT NULL DEFAULT 'rent';
+
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint WHERE conname = 'rent_charges_charge_type_check'
+  ) THEN
+    ALTER TABLE public.rent_charges
+      ADD CONSTRAINT rent_charges_charge_type_check
+      CHECK (charge_type IN ('rent', 'water', 'electricity', 'garbage', 'security', 'maintenance', 'other'));
+  END IF;
+END $$;
+
+DROP INDEX IF EXISTS public.idx_rent_charges_active_tenancy_month;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_rent_charges_active_rent_month
   ON public.rent_charges (tenancy_id, billing_month)
-  WHERE voided_at IS NULL;
+  WHERE voided_at IS NULL AND charge_type = 'rent';
 
 CREATE INDEX IF NOT EXISTS idx_rent_charges_tenancy_due
   ON public.rent_charges (tenancy_id, due_date, billing_month);
@@ -114,6 +132,7 @@ ordered_charges AS (
         rc.voided_at,
         rc.void_reason,
         rc.created_at,
+        rc.charge_type,
         COALESCE(vp.total_verified_paid, 0)::NUMERIC(12, 2) AS tenancy_verified_paid,
         CASE
             WHEN rc.voided_at IS NOT NULL THEN 0::NUMERIC(12, 2)
@@ -169,7 +188,8 @@ SELECT
     a.description,
     a.voided_at,
     a.void_reason,
-    a.created_at
+    a.created_at,
+    a.charge_type
 FROM allocated a;
 
 GRANT SELECT ON public.rent_charge_balances TO authenticated;
@@ -411,19 +431,28 @@ REVOKE ALL ON public.admin_audit_log FROM anon, authenticated;
 
 CREATE OR REPLACE FUNCTION public.handle_new_landlord()
 RETURNS TRIGGER AS $$
+DECLARE
+  v_ref_code TEXT;
 BEGIN
   IF COALESCE(NEW.raw_user_meta_data->>'role', 'landlord') = 'landlord' THEN
-    INSERT INTO public.landlords (id, name, email, phone)
+    v_ref_code := NULLIF(
+      UPPER(REGEXP_REPLACE(COALESCE(NEW.raw_user_meta_data->>'referral_code', ''), '[^A-Za-z0-9_-]', '', 'g')),
+      ''
+    );
+
+    INSERT INTO public.landlords (id, name, email, phone, referred_by_code)
     VALUES (
       NEW.id,
       COALESCE(NULLIF(TRIM(NEW.raw_user_meta_data->>'name'), ''), split_part(NEW.email, '@', 1)),
       NEW.email,
-      COALESCE(TRIM(NEW.raw_user_meta_data->>'phone'), '')
+      COALESCE(TRIM(NEW.raw_user_meta_data->>'phone'), ''),
+      LEFT(v_ref_code, 24)
     )
     ON CONFLICT (id) DO UPDATE SET
       name = EXCLUDED.name,
       email = EXCLUDED.email,
-      phone = CASE WHEN EXCLUDED.phone <> '' THEN EXCLUDED.phone ELSE public.landlords.phone END;
+      phone = CASE WHEN EXCLUDED.phone <> '' THEN EXCLUDED.phone ELSE public.landlords.phone END,
+      referred_by_code = COALESCE(public.landlords.referred_by_code, EXCLUDED.referred_by_code);
   END IF;
   RETURN NEW;
 EXCEPTION
@@ -731,3 +760,45 @@ GRANT SELECT, INSERT ON public.tenants TO authenticated;
 GRANT UPDATE (name, phone, id_number, date_of_birth, emergency_contact_name, emergency_contact_phone) ON public.tenants TO authenticated;
 
 GRANT SELECT, INSERT ON public.reminder_log TO authenticated;
+
+-- ==============================================================================
+-- SECTION 8: Universal Property Mode & Sales Agent Referrals (15% x 3 Mos Cap)
+-- ==============================================================================
+
+ALTER TABLE public.properties
+  ADD COLUMN IF NOT EXISTS property_type TEXT NOT NULL DEFAULT 'boarding_house';
+
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint WHERE conname = 'properties_property_type_check'
+  ) THEN
+    ALTER TABLE public.properties
+      ADD CONSTRAINT properties_property_type_check
+      CHECK (property_type IN ('boarding_house', 'residential'));
+  END IF;
+END $$;
+
+ALTER TABLE public.landlords
+  ADD COLUMN IF NOT EXISTS referred_by_code TEXT;
+
+CREATE INDEX IF NOT EXISTS idx_landlords_referred_by_code
+  ON public.landlords (referred_by_code)
+  WHERE referred_by_code IS NOT NULL;
+
+CREATE TABLE IF NOT EXISTS public.sales_agents (
+  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  name TEXT NOT NULL,
+  code TEXT NOT NULL UNIQUE,
+  phone TEXT,
+  email TEXT,
+  commission_rate NUMERIC(5, 4) NOT NULL DEFAULT 0.1500 CHECK (commission_rate > 0 AND commission_rate <= 0.5000),
+  max_months INT NOT NULL DEFAULT 3 CHECK (max_months >= 1 AND max_months <= 12),
+  status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'paused')),
+  notes TEXT,
+  created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW() NOT NULL
+);
+
+ALTER TABLE public.sales_agents ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE public.sales_agents FROM anon, authenticated;
+GRANT ALL ON TABLE public.sales_agents TO service_role;

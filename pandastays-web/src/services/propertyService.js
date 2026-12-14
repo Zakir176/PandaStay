@@ -1,4 +1,5 @@
 import { supabase } from '../lib/supabaseClient'
+import { normalizePropertyType, formatNewSpaceLabel } from '../lib/propertyTerminology.js'
 
 /**
  * Property & Inventory Data Service
@@ -30,9 +31,10 @@ export const propertyService = {
   /**
    * Create a new property for the authenticated landlord
    */
-  async createProperty(landlordId, { name, address }) {
+  async createProperty(landlordId, { name, address, propertyType = 'boarding_house' }) {
     const cleanName = typeof name === 'string' ? name.trim() : ''
     const cleanAddress = typeof address === 'string' ? address.trim() : ''
+    const normalizedType = normalizePropertyType(propertyType)
 
     if (!landlordId) throw new Error('Authenticated landlord account is required.')
     if (!cleanName) throw new Error('Property name is required.')
@@ -42,34 +44,59 @@ export const propertyService = {
       id: crypto.randomUUID ? crypto.randomUUID() : `prop-${Date.now()}`,
       landlord_id: landlordId,
       name: cleanName,
-      address: cleanAddress
+      address: cleanAddress,
+      property_type: normalizedType
     }
 
-    const { data: inserted, error } = await supabase
+    let { data: inserted, error } = await supabase
       .from('properties')
       .insert(newProperty)
       .select()
       .single()
+
+    // Graceful fallback if the additive property_type column has not been migrated yet
+    if (error && /property_type/i.test(String(error.message || ''))) {
+      const { property_type, ...legacyRow } = newProperty
+      const retry = await supabase.from('properties').insert(legacyRow).select().single()
+      inserted = retry.data ? { ...retry.data, property_type: normalizedType } : null
+      error = retry.error
+    }
 
     if (error) throw error
     return inserted
   },
 
   /**
-   * Update an existing property's name or address
+   * Update an existing property's name, address, or property_type
    */
-  async updateProperty(propertyId, { name, address }) {
+  async updateProperty(propertyId, { name, address, propertyType = null }) {
     const cleanName = typeof name === 'string' ? name.trim() : ''
     const cleanAddress = typeof address === 'string' ? address.trim() : ''
     if (!cleanName) throw new Error('Property name is required.')
     if (!cleanAddress) throw new Error('Property address is required.')
 
-    const { data, error } = await supabase
+    const patch = { name: cleanName, address: cleanAddress }
+    if (propertyType) {
+      patch.property_type = normalizePropertyType(propertyType)
+    }
+
+    let { data, error } = await supabase
       .from('properties')
-      .update({ name: cleanName, address: cleanAddress })
+      .update(patch)
       .eq('id', propertyId)
       .select()
       .single()
+
+    if (error && /property_type/i.test(String(error.message || ''))) {
+      const retry = await supabase
+        .from('properties')
+        .update({ name: cleanName, address: cleanAddress })
+        .eq('id', propertyId)
+        .select()
+        .single()
+      data = retry.data
+      error = retry.error
+    }
 
     if (error) throw error
     return data
@@ -116,24 +143,25 @@ export const propertyService = {
   },
 
   /**
-   * Create new room and generate designated bed spaces
+   * Create new room (boarding house) or standalone unit/flat (residential)
    */
-  async createRoom({ propertyId, roomNumber, capacity = 2, defaultRent = 2500 }) {
+  async createRoom({ propertyId, roomNumber, capacity = 2, defaultRent = 2500, propertyType = 'boarding_house' }) {
+    const normalizedType = normalizePropertyType(propertyType)
+    const effectiveCapacity = normalizedType === 'residential' ? 1 : Math.max(1, Number(capacity) || 1)
     const roomId = crypto.randomUUID ? crypto.randomUUID() : `room-${Date.now()}`
     
     const { data: dbRoom, error: roomError } = await supabase.from('rooms').insert({
       id: roomId,
       property_id: propertyId,
       room_number: roomNumber,
-      capacity: Number(capacity)
+      capacity: effectiveCapacity
     }).select().single()
 
     if (roomError) throw roomError
 
     const bedRecords = []
-    for (let i = 0; i < capacity; i++) {
-      const letter = String.fromCharCode(65 + i)
-      const label = `Bed ${roomNumber}-${letter}${i === 0 ? ' (Window)' : ''}`
+    for (let i = 0; i < effectiveCapacity; i++) {
+      const label = formatNewSpaceLabel(roomNumber, i, normalizedType)
       const bedId = crypto.randomUUID ? crypto.randomUUID() : `bed-${Date.now()}-${i}`
 
       bedRecords.push({

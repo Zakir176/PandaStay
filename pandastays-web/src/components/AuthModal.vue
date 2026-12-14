@@ -1,7 +1,8 @@
 <script setup>
-import { ref, computed, watch } from 'vue'
-import { useRouter } from 'vue-router'
+import { ref, computed, watch, onMounted } from 'vue'
+import { useRouter, useRoute } from 'vue-router'
 import { useAuth } from '../lib/auth'
+import { normalizeReferralCode } from '../lib/referralEngine'
 
 const props = defineProps({
   isOpen: {
@@ -16,6 +17,7 @@ const props = defineProps({
 
 const emit = defineEmits(['close', 'authSuccess'])
 const router = useRouter()
+const route = useRoute()
 const { signInWithPassword, signUp, signInWithMagicLink, requestPasswordReset, isLoading, authError, currentRole } = useAuth()
 
 const activeRole = ref(props.initialRole || 'landlord')
@@ -40,7 +42,28 @@ const form = ref({
   email: '',
   phone: '',
   password: '',
-  inviteCode: ''
+  referralCode: ''
+})
+
+const loadSavedReferralCode = () => {
+  try {
+    const queryRef = normalizeReferralCode(String(route.query?.ref || ''))
+    if (queryRef) {
+      sessionStorage.setItem('pandastays_ref_code', queryRef)
+      form.value.referralCode = queryRef
+      return
+    }
+    const stored = normalizeReferralCode(sessionStorage.getItem('pandastays_ref_code') || '')
+    if (stored && !form.value.referralCode) {
+      form.value.referralCode = stored
+    }
+  } catch {}
+}
+
+onMounted(loadSavedReferralCode)
+
+watch(() => props.isOpen, (open) => {
+  if (open) loadSavedReferralCode()
 })
 
 const successMessage = ref('')
@@ -106,7 +129,8 @@ const handleSubmit = async () => {
       password: form.value.password,
       name: form.value.name,
       phone: form.value.phone,
-      role: activeRole.value
+      role: activeRole.value,
+      referralCode: activeRole.value === 'landlord' ? form.value.referralCode : ''
     })
 
     if (res.success) {
@@ -267,6 +291,21 @@ const handleSubmit = async () => {
               type="text" 
               placeholder="+260 97 1234567"
               class="w-full px-3 py-2 border border-outline rounded-sm bg-surface-container-low text-on-surface focus:border-primary focus:outline-none font-data-mono"
+            />
+          </div>
+
+          <!-- Optional Sales Agent / Referral Code (Landlord Sign Up only) -->
+          <div v-if="authMode === 'signup' && activeRole === 'landlord'">
+            <div class="flex items-center justify-between mb-1">
+              <label class="block font-semibold text-on-surface-variant uppercase">Referral / Agent Code</label>
+              <span class="text-[10px] text-on-surface-muted">Optional</span>
+            </div>
+            <input
+              v-model="form.referralCode"
+              type="text"
+              maxlength="24"
+              placeholder="e.g. CHANDA01 (leave blank if none)"
+              class="w-full px-3 py-2 border border-outline rounded-sm bg-surface-container-low text-on-surface focus:border-primary focus:outline-none font-data-mono uppercase"
             />
           </div>
 
