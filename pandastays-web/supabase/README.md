@@ -6,7 +6,7 @@
 
 | # | Migration File | Status | What It Includes |
 | :-: | :--- | :--- | :--- |
-| 1 | `migrations/20261212_production_baseline.sql` | **Applied on Live** | Consolidated idempotent baseline: payment verification tokens & `needs_review` enum, monthly `rent_charges` FIFO billing views & RPC, persistent bed reservations, lease lifecycle & deposit escrow columns, Superadmin `/admin` tables & Bronze–Platinum pricing tiers, landlord signup & tenant confirmation triggers, and strict multi-tenant RLS lockdown. |
+| 1 | `migrations/20261212_production_baseline.sql` | **Unified Live Baseline** | Single idempotent production SQL covering payment verification tokens & `needs_review` enum, monthly `rent_charges` FIFO billing (including Water/ZESCO/Garbage/Security utility `charge_type`), persistent bed reservations, lease lifecycle & deposit escrow columns, Universal Property Mode (`properties.property_type`), Superadmin `/admin` tables & `sales_agents` referral commissions (`15% × 3 mos`), landlord signup & tenant confirmation triggers, and strict multi-tenant RLS lockdown. |
 
 New schema changes go in a **new, later-dated migration file** inside `migrations/` (e.g. `migrations/20261220_caretaker_roles.sql`). Never edit an already-applied migration.
 
