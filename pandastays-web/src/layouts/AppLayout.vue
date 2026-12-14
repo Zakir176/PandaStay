@@ -8,6 +8,7 @@ import { useStore } from '../lib/store'
 import { usePaymentGatewayStatus } from '../lib/paymentsStatus'
 import { currentAccent, applyTheme, ACCENT_THEMES } from '../lib/theme'
 import { searchWorkspace, buildLiveNotifications } from '../lib/workspaceSearchAndAlerts'
+import { getPropertyTerms } from '../lib/propertyTerminology'
 
 const router = useRouter()
 const { userProfile, currentRole, signOut } = useAuth()
@@ -128,19 +129,21 @@ const handleSignOut = async () => {
   await signOut()
 }
 
-const managementNav = [
+const propertyTerms = computed(() => getPropertyTerms(state.currentProperty))
+
+const managementNav = computed(() => [
   { name: 'Dashboard', path: '/app', icon: 'grid_view' },
-  { name: 'Rooms & Beds', path: '/app/rooms', icon: 'bed' },
+  { name: propertyTerms.value.inventoryNavLabel, path: '/app/rooms', icon: propertyTerms.value.isResidential ? 'apartment' : 'bed' },
   { name: 'Tenant Profiles', path: '/app/tenants', icon: 'group' },
   { name: 'Financial Ledger', path: '/app/financials', icon: 'receipt_long' }
-]
+])
 
-const operationsNav = [
+const operationsNav = computed(() => [
   { name: 'Maintenance & Repairs', path: '/app/maintenance', icon: 'handyman' },
-  { name: 'Semester & Leases', path: '/app/leases', icon: 'date_range' },
+  { name: propertyTerms.value.leasesNavLabel, path: '/app/leases', icon: 'date_range' },
   { name: 'Security Deposits', path: '/app/deposits', icon: 'shield' },
   { name: 'Settings & Reminders', path: '/app/settings', icon: 'tune' }
-]
+])
 </script>
 
 <template>
@@ -194,7 +197,7 @@ const operationsNav = [
             class="transition-opacity duration-200 whitespace-nowrap overflow-hidden"
           >
             <h1 class="text-base font-bold text-on-surface tracking-tight leading-none">PandaStays</h1>
-            <p class="text-xs text-on-surface-variant font-medium mt-0.5">Boarding Portal</p>
+            <p class="text-xs text-on-surface-variant font-medium mt-0.5">{{ propertyTerms.portalSubtitle }}</p>
           </div>
         </div>
 
@@ -232,7 +235,15 @@ const operationsNav = [
           class="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-surface-dim border border-border-card hover:border-primary/40 transition-colors text-left"
         >
           <div class="min-w-0">
-            <p class="text-[10px] font-bold uppercase tracking-wider text-on-surface-muted leading-none">Active Property</p>
+            <div class="flex items-center gap-1.5">
+              <p class="text-[10px] font-bold uppercase tracking-wider text-on-surface-muted leading-none">Active Property</p>
+              <span
+                v-if="state.currentProperty"
+                class="text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-primary-container text-primary leading-none"
+              >
+                {{ propertyTerms.shortBadge }}
+              </span>
+            </div>
             <p class="text-xs font-bold text-on-surface truncate mt-1">
               {{ state.currentProperty?.name || 'Create your property' }}
             </p>
