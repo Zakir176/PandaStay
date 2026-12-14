@@ -5,9 +5,11 @@ import { useAuth } from '../lib/auth'
 
 import { openPrintReceipt } from '../lib/receiptPrinter.js'
 import BentoSkeleton from '../components/BentoSkeleton.vue'
+import { getPropertyTerms } from '../lib/propertyTerminology'
 
 const { state } = useStore()
 const { userProfile, currentRole } = useAuth()
+const terms = computed(() => getPropertyTerms(state.currentProperty))
 
 // Strictly scoped to logged-in tenant
 const tenant = computed(() => {
@@ -47,9 +49,9 @@ const handlePrintLease = async () => {
     <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-2">
       <div>
         <div class="flex items-center gap-2 text-xs text-on-surface-variant font-medium mb-1">
-          <span class="text-primary font-semibold">Residency Contract</span>
+          <span class="text-primary font-semibold">{{ terms.isResidential ? 'Tenancy Contract' : 'Residency Contract' }}</span>
           <span>&bull;</span>
-          <span>Academic Year 2026</span>
+          <span>{{ terms.tenantTermSubline }}</span>
         </div>
         <h2 class="text-2xl font-bold text-on-surface tracking-tight">Tenancy Agreement & House Rules</h2>
         <p class="text-xs text-on-surface-variant mt-0.5">
@@ -74,7 +76,7 @@ const handlePrintLease = async () => {
             Active Digital Lease
           </span>
           <h3 class="text-lg font-bold text-on-surface mt-1">
-            {{ state.currentProperty?.name || 'Student Boarding House' }} Boarding Agreement
+            {{ state.currentProperty?.name || (terms.isResidential ? 'Rental Property' : 'Student Boarding House') }} {{ terms.leaseAgreementTitle }}
           </h3>
           <p class="text-xs text-on-surface-variant">
             {{ state.currentProperty?.address || 'Managed via PandaStays' }}
