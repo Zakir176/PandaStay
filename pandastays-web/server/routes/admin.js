@@ -2,6 +2,12 @@ import express from 'express'
 import crypto from 'crypto'
 import { supabase } from '../config/supabase.js'
 import { requireSuperAdmin } from '../middleware/auth.js'
+import {
+  AGENT_COMMISSION_RATE,
+  AGENT_COMMISSION_MONTH_CAP,
+  normalizeReferralCode,
+  computeAgentCommissions
+} from '../../src/lib/referralEngine.js'
 
 const router = express.Router()
 
@@ -618,6 +624,146 @@ router.patch('/reviews/:paymentId', async (req, res) => {
   } catch (err) {
     console.error('[Admin API] resolve review error:', err)
     res.status(500).json({ error: 'Failed to resolve flagged payment' })
+  }
+})
+
+/**
+ * GET /api/admin/referrals
+ * Sales agents, referred landlords, and automated 15% x 3-paid-month commission ledger.
+ */
+router.get('/referrals', async (req, res) => {
+  try {
+    const [agents, landlords, subPayments] = await Promise.all([
+      safeSelect('sales_agents', 'created_at', false),
+      safeSelect('landlords', 'created_at', false),
+      safeSelect('landlord_subscription_payments', 'billing_month', true)
+    ])
+
+    const computed = computeAgentCommissions({
+      agents,
+      landlords,
+      subPayments,
+      defaultRate: AGENT_COMMISSION_RATE,
+      defaultMaxMonths: AGENT_COMMISSION_MONTH_CAP
+    })
+
+    res.json(computed)
+  } catch (err) {
+    console.error('[Admin API] referrals error:', err)
+    res.status(500).json({ error: 'Failed to load sales agent referrals' })
+  }
+})
+
+/**
+ * POST /api/admin/referrals/agents
+ * Register a new field/student sales agent with a unique referral code.
+ */
+router.post('/referrals/agents', async (req, res) => {
+  try {
+    const {
+      name,
+      code,
+      phone = '',
+      email = '',
+      commission_rate = AGENT_COMMISSION_RATE,
+      max_months = AGENT_COMMISSION_MONTH_CAP,
+      notes = ''
+    } = req.body || {}
+
+    const cleanName = String(name || '').trim()
+    const cleanCode = normalizeReferralCode(code)
+    if (!cleanName) return res.status(400).json({ error: 'Agent full name is required.' })
+    if (!cleanCode || cleanCode.length < 3) {
+      return res.status(400).json({ error: 'Agent code must be at least 3 alphanumeric characters.' })
+    }
+
+    const rateNum = Number(commission_rate)
+    const capNum = Number(max_months)
+    if (!Number.isFinite(rateNum) || rateNum <= 0 || rateNum > 0.5) {
+      return res.status(400).json({ error: 'commission_rate must be between 0.01 and 0.50 (e.g. 0.15 for 15%).' })
+    }
+    if (!Number.isFinite(capNum) || capNum < 1 || capNum > 12) {
+      return res.status(400).json({ error: 'max_months must be between 1 and 12.' })
+    }
+
+    const { data: created, error } = await supabase
+      .from('sales_agents')
+      .insert({
+        name: cleanName,
+        code: cleanCode,
+        phone: String(phone || '').trim() || null,
+        email: String(email || '').trim().toLowerCase() || null,
+        commission_rate: rateNum,
+        max_months: Math.round(capNum),
+        status: 'active',
+        notes: String(notes || '').trim() || null
+      })
+      .select()
+      .single()
+
+    if (error) {
+      if (error.code === '23505') {
+        return res.status(409).json({ error: `Agent code "${cleanCode}" is already registered.` })
+      }
+      throw error
+    }
+
+    await writeAuditLog({
+      req,
+      action: 'CREATE_SALES_AGENT',
+      reason: `Registered sales agent ${cleanName} (${cleanCode}) at ${Math.round(rateNum * 100)}% x ${Math.round(capNum)} paid mos`,
+      metadata: { agent_id: created.id, code: cleanCode, commission_rate: rateNum, max_months: Math.round(capNum) }
+    })
+
+    res.status(201).json({ success: true, agent: created })
+  } catch (err) {
+    console.error('[Admin API] create sales agent error:', err)
+    res.status(500).json({ error: err?.message || 'Failed to register sales agent' })
+  }
+})
+
+/**
+ * PATCH /api/admin/referrals/agents/:id
+ * Pause or reactivate a sales agent or update notes.
+ */
+router.patch('/referrals/agents/:id', async (req, res) => {
+  try {
+    const { id } = req.params
+    const { status, notes } = req.body || {}
+    const patch = {}
+    if (status) {
+      if (!['active', 'paused'].includes(status)) {
+        return res.status(400).json({ error: 'status must be "active" or "paused"' })
+      }
+      patch.status = status
+    }
+    if (notes !== undefined) patch.notes = String(notes || '').trim() || null
+    if (Object.keys(patch).length === 0) {
+      return res.status(400).json({ error: 'Provide status or notes to update.' })
+    }
+
+    const { data: updated, error } = await supabase
+      .from('sales_agents')
+      .update(patch)
+      .eq('id', id)
+      .select()
+      .single()
+
+    if (error || !updated) {
+      return res.status(404).json({ error: 'Sales agent not found' })
+    }
+
+    await writeAuditLog({
+      req,
+      action: 'UPDATE_SALES_AGENT',
+      reason: `Updated sales agent ${updated.code} (${updated.status})`,
+      metadata: { agent_id: id, patch }
+    })
+
+    res.json({ success: true, agent: updated })
+  } catch (err) {
+    console.error('[Admin API] update sales agent error:', err)
+    res.status(500).json({ error: 'Failed to update sales agent' })
   }
 })
 
