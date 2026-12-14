@@ -5,6 +5,7 @@ import { useAuth, initAuth } from '../lib/auth'
 import { useStore } from '../lib/store'
 import { AuthModal } from '../components'
 import { getInitials } from '../utils/formatters'
+import { getPropertyTerms } from '../lib/propertyTerminology'
 
 const router = useRouter()
 const route = useRoute()
@@ -49,12 +50,14 @@ const handleSignOut = async () => {
 
 
 
-const navItems = [
-  { name: 'My Bed & Room', path: '/tenant/portal', icon: 'bed' },
+const propertyTerms = computed(() => getPropertyTerms(state.currentProperty))
+
+const navItems = computed(() => [
+  { name: propertyTerms.value.tenantNavHome, path: '/tenant/portal', icon: propertyTerms.value.isResidential ? 'home' : 'bed' },
   { name: 'Rent & Payments', path: '/tenant/payments', icon: 'receipt_long' },
   { name: 'Maintenance', path: '/tenant/maintenance', icon: 'handyman' },
   { name: 'My Lease & Rules', path: '/tenant/lease', icon: 'gavel' }
-]
+])
 
 const isActive = (path) => route.path === path
 </script>
@@ -81,7 +84,7 @@ const isActive = (path) => route.path === path
             <div class="flex items-center gap-2">
               <span class="font-bold text-sm sm:text-base text-on-surface tracking-tight truncate">PandaStays</span>
               <span class="badge-pill bg-primary/10 text-primary border border-primary/20 text-[10px] font-bold uppercase tracking-wider hidden sm:inline-flex">
-                Resident
+                {{ propertyTerms.tenantPortalBadge }}
               </span>
             </div>
             <p class="text-[11px] text-on-surface-variant leading-none truncate max-w-[140px] sm:max-w-[200px] mt-0.5">
