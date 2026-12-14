@@ -370,8 +370,8 @@ test('utilityCharges validates inputs, labels categories, and summarizes rent vs
   assert.equal(sums.unpaidUtilitiesTotal, 200)
 })
 
-test('20261214 migration adds property_type, sales_agents (service_role locked), and charge_type cleanly', () => {
-  const migPath = path.join(rootDir, 'supabase/migrations/20261214_residential_referrals_utilities.sql')
+test('unified production baseline migration adds property_type, sales_agents (service_role locked), and charge_type cleanly', () => {
+  const migPath = path.join(rootDir, 'supabase/migrations/20261212_production_baseline.sql')
   assert.equal(fs.existsSync(migPath), true)
   const sql = fs.readFileSync(migPath, 'utf8')
   assert.match(sql, /ADD COLUMN IF NOT EXISTS property_type/)
