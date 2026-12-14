@@ -1,6 +1,7 @@
 <script setup>
 import { ref, computed } from 'vue'
 import { useStore, roomsWithBeds, occupancyStats } from '../lib/store'
+import { getPropertyTerms } from '../lib/propertyTerminology'
 import { 
   BedGrid, 
   BedIcon, 
@@ -12,6 +13,7 @@ import {
 } from '../components'
 
 const { state, deleteRoom } = useStore()
+const terms = computed(() => getPropertyTerms(state.currentProperty))
 
 const selectedBed = ref(null)
 const selectedRoom = ref(null)
@@ -158,9 +160,15 @@ const handleRoomDeleted = (deletedRoom) => {
           <span>&bull;</span>
           <span class="text-primary font-semibold">Rentable Unit Architecture</span>
         </div>
-        <h2 class="text-2xl font-bold text-on-surface tracking-tight">Rooms & Bed-Spaces</h2>
+        <h2 class="text-2xl font-bold text-on-surface tracking-tight">
+          {{ terms.isResidential ? 'Units, Flats & Houses' : 'Rooms & Bed-Spaces' }}
+        </h2>
         <p class="text-xs text-on-surface-variant mt-0.5">
-          The bed-space is the fundamental rentable unit. Manage rooms, individual beds, and pricing.
+          {{
+            terms.isResidential
+              ? 'Manage standalone flats, apartments, houses, or cottages — track monthly rent and tenant occupancy.'
+              : 'The bed-space is the fundamental rentable unit. Manage rooms, individual beds, and pricing.'
+          }}
         </p>
       </div>
 
@@ -170,7 +178,7 @@ const handleRoomDeleted = (deletedRoom) => {
           class="btn-pill-primary transition-all duration-200 hover:scale-[1.02] active:scale-[0.98]"
         >
           <span class="material-symbols-outlined text-[16px]">add</span>
-          <span>Add New Room</span>
+          <span>{{ terms.addUnitTitle }}</span>
         </button>
       </div>
     </div>
@@ -180,18 +188,20 @@ const handleRoomDeleted = (deletedRoom) => {
       <div class="card-bento-hero p-4.5 animate-bento-in animate-delay-1 flex flex-col justify-between">
         <div>
           <div class="flex items-center justify-between text-white/80">
-            <p class="text-xs font-bold uppercase tracking-wider text-white/70">Total Bed-Spaces</p>
+            <p class="text-xs font-bold uppercase tracking-wider text-white/70">Total {{ terms.unitPlural }}</p>
             <span class="w-1.5 h-1.5 rounded-full bg-primary-accent animate-pulse"></span>
           </div>
           <p class="text-2xl font-bold font-data-mono text-white mt-1.5 tracking-tight">
             <AnimatedNumber :value="occupancyStats.totalBeds" :duration="1000" />
           </p>
         </div>
-        <p class="text-xs text-white/70 mt-2 pt-2 border-t border-white/15">Across {{ state.rooms.length }} rooms</p>
+        <p class="text-xs text-white/70 mt-2 pt-2 border-t border-white/15">
+          {{ terms.isResidential ? `${state.rooms.length} registered units` : `Across ${state.rooms.length} rooms` }}
+        </p>
       </div>
 
       <div class="card-bento p-4.5 bg-surface border-t-3 border-t-primary animate-bento-in animate-delay-2">
-        <p class="text-xs font-bold uppercase tracking-wider text-primary">Occupied Beds</p>
+        <p class="text-xs font-bold uppercase tracking-wider text-primary">Occupied {{ terms.unitPlural }}</p>
         <p class="text-2xl font-bold font-data-mono text-primary mt-1.5">
           <AnimatedNumber :value="occupancyStats.occupiedBeds" :duration="1100" />
         </p>
@@ -201,7 +211,7 @@ const handleRoomDeleted = (deletedRoom) => {
       </div>
 
       <div class="card-bento p-4.5 bg-surface animate-bento-in animate-delay-3">
-        <p class="text-xs font-bold uppercase tracking-wider text-on-surface-muted">Vacant Beds</p>
+        <p class="text-xs font-bold uppercase tracking-wider text-on-surface-muted">Vacant {{ terms.unitPlural }}</p>
         <p class="text-2xl font-bold font-data-mono text-on-surface mt-1.5">
           <AnimatedNumber :value="occupancyStats.vacantBeds" :duration="900" />
         </p>
@@ -209,7 +219,7 @@ const handleRoomDeleted = (deletedRoom) => {
       </div>
 
       <div class="card-bento p-4.5 bg-surface border-t-3 border-t-tertiary animate-bento-in animate-delay-4">
-        <p class="text-xs font-bold uppercase tracking-wider text-tertiary">Reserved Beds</p>
+        <p class="text-xs font-bold uppercase tracking-wider text-tertiary">Reserved {{ terms.unitPlural }}</p>
         <p class="text-2xl font-bold font-data-mono text-tertiary mt-1.5">
           <AnimatedNumber :value="occupancyStats.reservedBeds" :duration="900" />
         </p>
