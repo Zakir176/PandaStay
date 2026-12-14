@@ -689,6 +689,12 @@ const getBedPreviewClass = (status) => {
                   <span>Month 1 Free &bull; Billed from Month 2</span>
                 </p>
                 <p
+                  class="text-[11px] font-medium mt-1"
+                  :class="plan.popular ? 'text-white/70' : 'text-on-surface-muted'"
+                >
+                  {{ LAUNCH_OFFER.rateLockNote }}
+                </p>
+                <p
                   class="text-xs mt-2 leading-relaxed"
                   :class="plan.popular ? 'text-white/75' : 'text-on-surface-variant'"
                 >
