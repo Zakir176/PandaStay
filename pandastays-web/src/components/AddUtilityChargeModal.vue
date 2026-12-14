@@ -94,7 +94,7 @@ const handleSubmit = async () => {
   } catch (err) {
     errorMessage.value =
       err?.message?.includes('idx_rent_charges_active_tenancy_month')
-        ? 'Apply migration 20261214_residential_referrals_utilities.sql in Supabase so utility charges can sit alongside monthly rent.'
+        ? 'Apply migrations/20261212_production_baseline.sql in Supabase so utility charges can sit alongside monthly rent.'
         : (err?.message || 'Could not save utility charge.')
   } finally {
     isSaving.value = false
