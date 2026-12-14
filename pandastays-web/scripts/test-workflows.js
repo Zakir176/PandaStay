@@ -19,6 +19,13 @@ import {
   formatNewSpaceShortLabel,
   getPropertyTerms
 } from '../src/lib/propertyTerminology.js'
+import {
+  AGENT_COMMISSION_RATE,
+  AGENT_COMMISSION_MONTH_CAP,
+  normalizeReferralCode,
+  buildReferralShareUrl,
+  computeAgentCommissions
+} from '../src/lib/referralEngine.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const rootDir = path.resolve(__dirname, '..')
@@ -263,6 +270,59 @@ test('CreatePropertyModal and AddRoomModal wire property_type selection and resi
   const addRoomSrc = fs.readFileSync(path.join(rootDir, 'src/components/AddRoomModal.vue'), 'utf8')
   assert.match(addRoomSrc, /getPropertyTerms/)
   assert.match(addRoomSrc, /terms\.value\.isResidential \? 1/)
+})
+
+// --- 5. Sales Agent Referral Tracking (15% x 3 Paid Months Cap) ---
+test('referralEngine normalizes codes and enforces 15% x 3 paid month cap (Month 4+ 100% founder)', () => {
+  assert.equal(AGENT_COMMISSION_RATE, 0.15)
+  assert.equal(AGENT_COMMISSION_MONTH_CAP, 3)
+  assert.equal(normalizeReferralCode(' chanda-01! '), 'CHANDA-01')
+  assert.equal(buildReferralShareUrl('chanda01'), 'https://pandastays.net/?ref=CHANDA01')
+
+  const result = computeAgentCommissions({
+    agents: [{ id: 'a1', name: 'Chanda Rep', code: 'CHANDA01', status: 'active' }],
+    landlords: [
+      { id: 'l1', name: 'Silver House', email: 'silver@test.zm', subscription_plan: 'silver', monthly_subscription_fee: 200, referred_by_code: 'CHANDA01' },
+      { id: 'l2', name: 'Bronze House', email: 'bronze@test.zm', subscription_plan: 'bronze', monthly_subscription_fee: 120, referred_by_code: 'AD_HOC' }
+    ],
+    subPayments: [
+      // 4 paid Silver months (K200 each = K800 total): agent earns 15% on first 3 months ONLY (K90), Month 4 is 100% founder (K710 net)
+      { landlord_id: 'l1', billing_month: '2026-10-01', amount: 200, status: 'paid' },
+      { landlord_id: 'l1', billing_month: '2026-11-01', amount: 200, status: 'paid' },
+      { landlord_id: 'l1', billing_month: '2026-12-01', amount: 200, status: 'paid' },
+      { landlord_id: 'l1', billing_month: '2027-01-01', amount: 200, status: 'paid' },
+      // 1 unpaid / pending invoice must be ignored
+      { landlord_id: 'l1', billing_month: '2027-02-01', amount: 200, status: 'pending' },
+      // 1 paid Bronze month (K120): agent earns K18, founder keeps K102
+      { landlord_id: 'l2', billing_month: '2026-12-01', amount: 120, status: 'paid' }
+    ]
+  })
+
+  assert.equal(result.summary.totalAgents, 1)
+  assert.equal(result.summary.totalReferredLandlords, 2)
+  assert.equal(result.summary.totalCommissionOwed, 108) // K90 + K18
+  assert.equal(result.summary.totalFounderNet, 812) // K710 + K102
+
+  const silverRef = result.referrals.find((r) => r.landlord_id === 'l1')
+  assert.equal(silverRef.paid_months_count, 4)
+  assert.equal(silverRef.commission_months_count, 3)
+  assert.equal(silverRef.cap_reached, true)
+  assert.equal(silverRef.commission_earned, 90)
+  assert.equal(silverRef.founder_net, 710)
+})
+
+test('AuthModal, admin API, and router wire referral codes and /admin/referrals', () => {
+  const modalSrc = fs.readFileSync(path.join(rootDir, 'src/components/AuthModal.vue'), 'utf8')
+  assert.match(modalSrc, /referralCode/)
+  assert.match(modalSrc, /pandastays_ref_code/)
+
+  const adminApiSrc = fs.readFileSync(path.join(rootDir, 'server/routes/admin.js'), 'utf8')
+  assert.match(adminApiSrc, /router\.get\('\/referrals'/)
+  assert.match(adminApiSrc, /router\.post\('\/referrals\/agents'/)
+
+  const routerSrc = fs.readFileSync(path.join(rootDir, 'src/router/index.js'), 'utf8')
+  assert.match(routerSrc, /path:\s*'referrals'/)
+  assert.match(routerSrc, /AdminReferrals/)
 })
 
 console.log(`\nResult: ${passed} passed, ${failed} failed\n`)
