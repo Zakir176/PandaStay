@@ -138,67 +138,79 @@ const handleExportPdf = () => {
     />
 
     <!-- Header -->
-    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-2 animate-bento-in">
-      <div>
-        <div class="flex items-center gap-2 text-sm text-on-surface-variant mb-1 font-medium">
-          <span>{{ state.currentProperty?.name || 'Your Property' }}</span>
-          <span>&bull;</span>
-          <span class="text-primary font-semibold">Lenco Sub-Account: {{ state.currentLandlord?.lenco_subaccount_id || 'Pending server setup' }}</span>
+    <div class="flex flex-col gap-4 pb-2 animate-bento-in">
+      <div class="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
+        <div class="min-w-0">
+          <div class="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs sm:text-sm text-on-surface-variant mb-1 font-medium">
+            <span class="truncate">{{ state.currentProperty?.name || 'Your Property' }}</span>
+            <span>&bull;</span>
+            <span class="text-primary font-semibold truncate">Lenco Sub-Account: {{ state.currentLandlord?.lenco_subaccount_id || 'Pending server setup' }}</span>
+          </div>
+          <h2 class="text-2xl sm:text-3xl font-bold text-on-surface tracking-tight">Financial Ledger &amp; Receipts</h2>
+          <p class="text-xs sm:text-sm text-on-surface-variant mt-1">
+            Monthly rent charges with FIFO payment allocation, overdue tracking, and audited receipts.
+          </p>
         </div>
-        <h2 class="text-2xl sm:text-3xl font-bold text-on-surface tracking-tight">Financial Ledger & Receipts</h2>
-        <p class="text-sm text-on-surface-variant mt-1">
-          Monthly rent charges with FIFO payment allocation, overdue tracking, and audited receipts.
-        </p>
+
+        <div class="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2">
+          <button
+            @click="handleExportCsv"
+            :disabled="filteredPayments.length === 0"
+            class="btn-pill-outline text-xs sm:text-sm justify-center disabled:opacity-50 cursor-pointer"
+            title="Download filtered ledger as CSV for Excel"
+          >
+            <span class="material-symbols-outlined text-[16px]">download</span>
+            <span>Export CSV</span>
+          </button>
+
+          <button
+            @click="handleExportPdf"
+            :disabled="filteredPayments.length === 0"
+            class="btn-pill-outline text-xs sm:text-sm justify-center disabled:opacity-50 cursor-pointer"
+            title="Open branded print / Save-as-PDF financial statement"
+          >
+            <span class="material-symbols-outlined text-[16px]">picture_as_pdf</span>
+            <span>Export PDF</span>
+          </button>
+
+          <button
+            @click="isUtilityModalOpen = true"
+            class="btn-pill-outline text-xs sm:text-sm justify-center cursor-pointer"
+            title="Add Water, ZESCO, Garbage, or Security charge to a tenant's bill"
+          >
+            <span class="material-symbols-outlined text-[16px]">bolt</span>
+            <span>Add Utility</span>
+          </button>
+
+          <button
+            @click="handleGenerateMonthlyBills"
+            :disabled="isGeneratingBills"
+            class="btn-pill-outline text-xs sm:text-sm justify-center disabled:opacity-60 cursor-pointer"
+            title="Creates this month's rent invoice for every active tenant who doesn't have one yet. Safe to click anytime — never creates duplicate bills."
+          >
+            <span class="material-symbols-outlined text-[16px]" :class="{ 'animate-spin': isGeneratingBills }">
+              {{ isGeneratingBills ? 'progress_activity' : 'calendar_add_on' }}
+            </span>
+            <span>{{ isGeneratingBills ? 'Generating...' : 'Generate Monthly Bills' }}</span>
+          </button>
+
+          <button 
+            @click="isPaymentModalOpen = true"
+            class="col-span-2 sm:col-span-1 btn-pill-primary text-xs sm:text-sm justify-center transition-all duration-200 hover:scale-[1.02] active:scale-[0.98] cursor-pointer"
+          >
+            <span class="material-symbols-outlined text-[18px]">add_card</span>
+            <span>Record New Payment</span>
+          </button>
+        </div>
       </div>
 
-      <div class="flex flex-wrap items-center gap-2.5">
-        <button
-          @click="handleExportCsv"
-          :disabled="filteredPayments.length === 0"
-          class="btn-pill-outline text-xs sm:text-sm disabled:opacity-50 cursor-pointer"
-          title="Download filtered ledger as CSV for Excel"
-        >
-          <span class="material-symbols-outlined text-[17px]">download</span>
-          <span>Export CSV</span>
-        </button>
-
-        <button
-          @click="handleExportPdf"
-          :disabled="filteredPayments.length === 0"
-          class="btn-pill-outline text-xs sm:text-sm disabled:opacity-50 cursor-pointer"
-          title="Open branded print / Save-as-PDF financial statement"
-        >
-          <span class="material-symbols-outlined text-[17px]">picture_as_pdf</span>
-          <span>Export PDF</span>
-        </button>
-
-        <button
-          @click="isUtilityModalOpen = true"
-          class="btn-pill-outline text-xs sm:text-sm cursor-pointer"
-          title="Add Water, ZESCO, Garbage, or Security charge to a tenant's bill"
-        >
-          <span class="material-symbols-outlined text-[17px]">bolt</span>
-          <span>Add Utility / Charge</span>
-        </button>
-
-        <button
-          @click="handleGenerateMonthlyBills"
-          :disabled="isGeneratingBills"
-          class="btn-pill-outline text-xs sm:text-sm disabled:opacity-60 cursor-pointer"
-        >
-          <span class="material-symbols-outlined text-[17px]" :class="{ 'animate-spin': isGeneratingBills }">
-            {{ isGeneratingBills ? 'progress_activity' : 'calendar_add_on' }}
-          </span>
-          <span>{{ isGeneratingBills ? 'Generating...' : 'Generate Monthly Bills' }}</span>
-        </button>
-
-        <button 
-          @click="isPaymentModalOpen = true"
-          class="btn-pill-primary text-xs sm:text-sm transition-all duration-200 hover:scale-[1.02] active:scale-[0.98]"
-        >
-          <span class="material-symbols-outlined text-[18px]">add_card</span>
-          <span>Record New Payment</span>
-        </button>
+      <!-- Quick Helper Explanation for Generate Monthly Bills -->
+      <div class="px-3.5 py-2.5 rounded-xl bg-surface-container-low border border-border-card/80 text-xs text-on-surface-variant flex items-start gap-2">
+        <span class="material-symbols-outlined text-[16px] text-primary shrink-0 mt-0.5">info</span>
+        <p class="leading-relaxed">
+          <strong class="text-on-surface">What does "Generate Monthly Bills" do?</strong>
+          Click it once at the start of each month to automatically post rent invoices for every active tenant (due on the 5th). It skips anyone already billed that month, so it never creates duplicates, and automatically flags unpaid balances as overdue after the due date.
+        </p>
       </div>
     </div>
 
@@ -276,11 +288,12 @@ const handleExportPdf = () => {
         </span>
       </div>
 
-      <div class="overflow-x-auto">
+      <!-- Desktop Monthly Charges Table -->
+      <div class="hidden md:block overflow-x-auto">
         <table class="w-full text-left text-xs font-data-mono">
           <thead>
             <tr class="border-b border-border-card text-on-surface-muted uppercase text-[10px] font-bold bg-surface-dim/50">
-              <th class="py-2.5 px-3">Tenant &amp; Bed</th>
+              <th class="py-2.5 px-3">Tenant &amp; Space</th>
               <th class="py-2.5 px-3">Billing Period</th>
               <th class="py-2.5 px-3">Due Date</th>
               <th class="py-2.5 px-3 text-right">Due</th>
@@ -342,17 +355,81 @@ const handleExportPdf = () => {
           </tbody>
         </table>
       </div>
+
+      <!-- Mobile Monthly Charges Cards (< 768px) -->
+      <div class="block md:hidden space-y-3">
+        <div
+          v-for="c in monthlyChargesRows"
+          :key="`mob-${c.id}`"
+          class="p-3.5 rounded-xl bg-surface-container-low border border-border-card space-y-2.5"
+        >
+          <div class="flex items-start justify-between gap-2">
+            <div class="min-w-0">
+              <p class="font-bold text-sm text-on-surface truncate">{{ c.tenant_name }}</p>
+              <p class="text-xs text-on-surface-variant truncate">{{ c.bed_label }}</p>
+            </div>
+            <span
+              class="badge-pill text-[10px] font-bold uppercase shrink-0"
+              :class="{
+                'bg-primary-container text-primary': c.charge_status === 'paid',
+                'bg-error-container text-error': c.charge_status === 'overdue',
+                'bg-tertiary-container text-tertiary': c.charge_status === 'partial',
+                'bg-surface-dim text-on-surface-variant': c.charge_status === 'unpaid'
+              }"
+            >
+              {{ c.charge_status === 'overdue' ? `Overdue ${c.days_overdue}d` : c.charge_status }}
+            </span>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-1.5 text-xs">
+            <span
+              class="badge-pill text-[10px] font-bold uppercase"
+              :class="formatChargeCategoryBadge(c.charge_type).isUtility ? 'bg-secondary-container text-secondary' : 'bg-surface-dim text-on-surface-variant'"
+            >
+              {{ formatChargeCategoryBadge(c.charge_type).label }}
+            </span>
+            <span class="text-on-surface-variant truncate">{{ c.description || c.billing_month }}</span>
+            <span class="text-on-surface-muted font-data-mono text-[11px] ml-auto">Due {{ c.due_date }}</span>
+          </div>
+
+          <div class="grid grid-cols-3 gap-2 pt-2 border-t border-border-card/60 font-data-mono text-xs">
+            <div>
+              <span class="block text-[10px] uppercase text-on-surface-muted">Due</span>
+              <span class="font-semibold text-on-surface">K{{ Number(c.amount_due).toLocaleString() }}</span>
+            </div>
+            <div>
+              <span class="block text-[10px] uppercase text-on-surface-muted">Paid</span>
+              <span class="font-semibold text-primary">K{{ Number(c.amount_paid).toLocaleString() }}</span>
+            </div>
+            <div class="text-right">
+              <span class="block text-[10px] uppercase text-on-surface-muted">Balance</span>
+              <span class="font-bold" :class="c.balance_due > 0 ? 'text-error' : 'text-primary'">
+                K{{ Number(c.balance_due).toLocaleString() }}
+              </span>
+            </div>
+          </div>
+
+          <button
+            v-if="c.balance_due > 0 && c.tenant_phone"
+            @click="sendChargeReminder(c)"
+            class="w-full py-2 px-3 rounded-full bg-primary-container text-primary hover:bg-primary hover:text-white transition-colors text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
+          >
+            <span class="material-symbols-outlined text-[15px]">chat</span>
+            <span>Send WhatsApp Reminder</span>
+          </button>
+        </div>
+      </div>
     </div>
 
     <!-- Filter Bar (Bento Capsule Strip) -->
     <div class="flex flex-wrap items-center justify-between gap-3 bg-surface p-3.5 card-bento animate-bento-in animate-delay-4">
-      <div class="flex items-center gap-2">
+      <div class="flex flex-wrap items-center gap-1.5">
         <span class="text-xs font-bold text-on-surface-muted uppercase tracking-wider mr-1">Method:</span>
         <button 
           v-for="m in ['All', 'MTN', 'Airtel', 'Zamtel']" 
           :key="m"
           @click="methodFilter = m"
-          class="badge-pill text-xs py-1.5 px-3.5 transition-colors cursor-pointer"
+          class="badge-pill text-xs py-1.5 px-3 transition-colors cursor-pointer"
           :class="methodFilter === m ? 'bg-primary text-white font-bold' : 'bg-surface-dim text-on-surface-variant hover:bg-surface-dim/80'"
         >
           {{ m }}
@@ -365,17 +442,17 @@ const handleExportPdf = () => {
     </div>
 
     <!-- The Ledger Bento Container -->
-    <div class="card-bento p-5.5 bg-surface space-y-4">
-      <div class="flex items-center justify-between border-b border-border-card pb-3">
-        <div>
-          <h3 class="font-bold text-base text-on-surface font-data-mono tracking-wide uppercase">
+    <div class="card-bento p-4 sm:p-5.5 bg-surface space-y-4">
+      <div class="flex flex-wrap items-center justify-between gap-2 border-b border-border-card pb-3">
+        <div class="min-w-0">
+          <h3 class="font-bold text-sm sm:text-base text-on-surface font-data-mono tracking-wide uppercase">
             PandaStays Central Rent Register — 2026
           </h3>
-          <p class="text-xs sm:text-sm text-on-surface-variant mt-0.5">
+          <p class="text-xs sm:text-sm text-on-surface-variant mt-0.5 truncate">
             Property: {{ state.currentProperty?.name || 'Your Property' }}<template v-if="state.currentProperty?.address"> &bull; {{ state.currentProperty.address }}</template>
           </p>
         </div>
-        <span class="badge-pill bg-primary-container text-primary font-data-mono text-xs border border-primary/20">
+        <span class="badge-pill bg-primary-container text-primary font-data-mono text-xs border border-primary/20 shrink-0">
           STK PUSH ROUTED
         </span>
       </div>
@@ -498,7 +575,8 @@ const handleExportPdf = () => {
     <ReceiptVoucherModal
       :is-open="!!selectedReceipt"
       :receipt="selectedReceipt"
-      :property-name="state.currentProperty?.name || 'Boarding House'"
+      :property-name="state.currentProperty?.name || 'Property'"
+      :property-city="state.currentProperty?.city ? `${state.currentProperty.city}, Zambia` : 'Republic of Zambia'"
       @close="selectedReceipt = null"
     />
   </div>
