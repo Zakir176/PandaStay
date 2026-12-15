@@ -6,7 +6,7 @@ import { getInitials } from '../utils/formatters'
 import { useAuth, initAuth } from '../lib/auth'
 import { useStore } from '../lib/store'
 import { usePaymentGatewayStatus } from '../lib/paymentsStatus'
-import { currentAccent, applyTheme, ACCENT_THEMES } from '../lib/theme'
+import { currentAccent, applyTheme, restoreSavedTheme, ACCENT_THEMES } from '../lib/theme'
 import { searchWorkspace, buildLiveNotifications } from '../lib/workspaceSearchAndAlerts'
 import { getPropertyTerms } from '../lib/propertyTerminology'
 
@@ -94,6 +94,7 @@ const handleKeydown = (e) => {
 }
 
 onMounted(() => {
+  restoreSavedTheme()
   initAuth()
   window.addEventListener('keydown', handleKeydown)
 })
