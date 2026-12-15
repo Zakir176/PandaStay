@@ -1,25 +1,37 @@
 -- ==============================================================================
--- PandaStays Production Baseline Migration (Consolidated)
--- Squashes all applied production migrations (2026-10-20 through 2026-12-12)
--- into a single idempotent, cleanly ordered live migration file:
---   1. Payment verification tokens, receipt sequence, needs_review enum
---   2. Monthly rent_charges billing engine, FIFO views & generator RPC
---   3. Persistent bed_spaces reservation columns
---   4. Lease lifecycle & security deposit escrow columns on tenancies
---   5. Superadmin platform_admins, subscriptions, audit log & pricing tiers
---   6. Auth signup & tenant-linking triggers (handle_new_landlord, link_tenant_*)
---   7. Strict cycle-free multi-tenant RLS lockdown & least-privilege grants
---   8. Universal Property Mode (property_type), Sales Agent Referrals (sales_agents),
---      and Utility & Extra Charges (rent_charges.charge_type)
+-- PandaStays — Unified Production Database Baseline (Self-Contained & Idempotent)
+-- ==============================================================================
+-- Works seamlessly on BOTH:
+--   • A brand-new empty Supabase project (creates every extension, enum,
+--     sequence, table, index, view, RPC, trigger, RLS policy, and grant)
+--   • An existing live Supabase database (safe IF NOT EXISTS & column/constraint
+--     upgrade guards — preserves 100% of existing data with zero drops)
 --
--- Safe to run repeatedly on live databases. New future schema changes should
--- be added as new timestamped files in supabase/migrations/ after this date.
+-- Structure:
+--   SECTION 1 — Extensions, Enum Types & Sequences
+--   SECTION 2 — Unified Core Tables (All 14 Tables with Complete Current Columns)
+--   SECTION 3 — Idempotent Live-Upgrade Column, Constraint & Index Guards
+--   SECTION 4 — FIFO Monthly Billing Views & Rent Charge Generator RPC
+--   SECTION 5 — Auth Signup, Referral & Tenant-Linking Triggers / RPCs
+--   SECTION 6 — Cycle-Free Multi-Tenant RLS Lockdown & Least-Privilege Grants
 -- ==============================================================================
 
 -- ==============================================================================
--- SECTION 1: Payment Integrity, Verification Tokens & Enum Hardening
+-- SECTION 1: Extensions, Enum Types & Sequences
 -- ==============================================================================
 
+CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
+
+DO $$ BEGIN CREATE TYPE bed_status AS ENUM ('vacant', 'occupied', 'reserved'); EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+DO $$ BEGIN CREATE TYPE tenancy_status AS ENUM ('active', 'ended'); EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+DO $$ BEGIN CREATE TYPE payment_method_type AS ENUM ('momo_mtn', 'momo_airtel', 'momo_zamtel', 'card', 'bank_transfer', 'cash'); EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+DO $$ BEGIN CREATE TYPE payment_status AS ENUM ('pending', 'success', 'failed', 'reversed', 'needs_review'); EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+DO $$ BEGIN CREATE TYPE report_status AS ENUM ('open', 'in_progress', 'resolved'); EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+DO $$ BEGIN CREATE TYPE reminder_channel AS ENUM ('whatsapp', 'sms'); EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+DO $$ BEGIN CREATE TYPE reminder_type AS ENUM ('upcoming', 'overdue'); EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+DO $$ BEGIN CREATE TYPE reminder_delivery_status AS ENUM ('queued', 'sent', 'delivered', 'failed'); EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+
+-- Ensure 'needs_review' exists on older databases created before R4
 DO $$
 BEGIN
   IF NOT EXISTS (
@@ -31,6 +43,297 @@ BEGIN
   END IF;
 END $$;
 
+CREATE SEQUENCE IF NOT EXISTS public.receipt_seq;
+
+-- ==============================================================================
+-- SECTION 2: Unified Core Tables (14 Tables)
+-- ==============================================================================
+
+-- 2.1 Landlords (Profile & subscription metadata keyed to auth.users.id)
+CREATE TABLE IF NOT EXISTS public.landlords (
+    id UUID PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
+    name VARCHAR(255) NOT NULL,
+    email VARCHAR(255) UNIQUE NOT NULL,
+    phone VARCHAR(50),
+    lenco_subaccount_id VARCHAR(100),
+    whatsapp_reminder_days_before INT NOT NULL DEFAULT 3,
+    account_status VARCHAR(30) NOT NULL DEFAULT 'active'
+      CHECK (account_status IN ('active', 'on_hold', 'suspended', 'pending_approval')),
+    hold_reason TEXT,
+    held_at TIMESTAMP WITH TIME ZONE,
+    subscription_plan VARCHAR(50) NOT NULL DEFAULT 'pilot_free'
+      CHECK (subscription_plan IN ('pilot_free', 'bronze', 'silver', 'gold', 'platinum', 'starter', 'growth', 'enterprise')),
+    monthly_subscription_fee NUMERIC(12, 2) NOT NULL DEFAULT 0.00
+      CHECK (monthly_subscription_fee >= 0),
+    subscription_paid_until DATE,
+    referred_by_code TEXT,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW() NOT NULL
+);
+
+-- 2.2 Properties (Universal Mode: 'boarding_house' or 'residential')
+CREATE TABLE IF NOT EXISTS public.properties (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    landlord_id UUID NOT NULL REFERENCES public.landlords(id) ON DELETE CASCADE,
+    name VARCHAR(255) NOT NULL,
+    address TEXT NOT NULL,
+    property_type TEXT NOT NULL DEFAULT 'boarding_house'
+      CHECK (property_type IN ('boarding_house', 'residential')),
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW() NOT NULL
+);
+
+-- 2.3 Rooms / Residential Unit Containers
+CREATE TABLE IF NOT EXISTS public.rooms (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    property_id UUID NOT NULL REFERENCES public.properties(id) ON DELETE CASCADE,
+    room_number VARCHAR(50) NOT NULL,
+    capacity INT NOT NULL DEFAULT 2,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW() NOT NULL,
+    CONSTRAINT unique_room_per_property UNIQUE (property_id, room_number)
+);
+
+-- 2.4 Bed Spaces / Rentable Units (Fundamental Rentable Unit + Reservations)
+CREATE TABLE IF NOT EXISTS public.bed_spaces (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    room_id UUID NOT NULL REFERENCES public.rooms(id) ON DELETE CASCADE,
+    label VARCHAR(50) NOT NULL,
+    rent_amount NUMERIC(12, 2) NOT NULL DEFAULT 2500.00,
+    status bed_status NOT NULL DEFAULT 'vacant',
+    reserved_by_name VARCHAR(255),
+    reserved_by_phone VARCHAR(50),
+    reservation_notes TEXT,
+    reserved_at TIMESTAMP WITH TIME ZONE,
+    reserved_until DATE,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW() NOT NULL,
+    CONSTRAINT unique_bed_per_room UNIQUE (room_id, label)
+);
+
+-- 2.5 Tenants (Residents & Student Profiles — supports multiple properties per auth user)
+CREATE TABLE IF NOT EXISTS public.tenants (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    auth_user_id UUID REFERENCES auth.users(id) ON DELETE SET NULL,
+    name VARCHAR(255) NOT NULL,
+    email VARCHAR(255),
+    phone VARCHAR(50) NOT NULL,
+    id_number VARCHAR(100),
+    date_of_birth DATE,
+    emergency_contact_name VARCHAR(255),
+    emergency_contact_phone VARCHAR(50),
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW() NOT NULL
+);
+
+-- 2.6 Tenancies (Leases + Security Deposit Escrow)
+CREATE TABLE IF NOT EXISTS public.tenancies (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    bed_space_id UUID NOT NULL REFERENCES public.bed_spaces(id) ON DELETE RESTRICT,
+    tenant_id UUID NOT NULL REFERENCES public.tenants(id) ON DELETE CASCADE,
+    start_date DATE NOT NULL DEFAULT CURRENT_DATE,
+    end_date DATE,
+    rent_amount NUMERIC(12, 2) NOT NULL,
+    billing_cycle VARCHAR(50) NOT NULL DEFAULT 'monthly',
+    status tenancy_status NOT NULL DEFAULT 'active',
+    deposit_amount NUMERIC(12, 2) NOT NULL DEFAULT 0.00 CHECK (deposit_amount >= 0),
+    deposit_status VARCHAR(24) NOT NULL DEFAULT 'none'
+      CHECK (deposit_status IN ('none', 'held', 'partially_refunded', 'refunded')),
+    deposit_deduction NUMERIC(12, 2) NOT NULL DEFAULT 0.00 CHECK (deposit_deduction >= 0),
+    deposit_deduction_notes TEXT,
+    deposit_refunded_at TIMESTAMP WITH TIME ZONE,
+    deposit_refund_method VARCHAR(50),
+    deposit_refund_reference VARCHAR(120),
+    renewed_at TIMESTAMP WITH TIME ZONE,
+    ended_at TIMESTAMP WITH TIME ZONE,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW() NOT NULL
+);
+
+-- 2.7 Payments (Server-written audited rent ledger with QR verification tokens)
+CREATE TABLE IF NOT EXISTS public.payments (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    tenancy_id UUID NOT NULL REFERENCES public.tenancies(id) ON DELETE CASCADE,
+    amount NUMERIC(12, 2) NOT NULL,
+    paid_at TIMESTAMP WITH TIME ZONE DEFAULT NOW() NOT NULL,
+    method payment_method_type NOT NULL DEFAULT 'momo_mtn',
+    gateway_reference VARCHAR(255) UNIQUE,
+    status payment_status NOT NULL DEFAULT 'success',
+    receipt_number VARCHAR(100) UNIQUE NOT NULL DEFAULT (
+      'REC-' || to_char(now(), 'YYYY') || '-' || lpad(nextval('public.receipt_seq')::text, 6, '0')
+    ),
+    verification_token UUID NOT NULL DEFAULT gen_random_uuid() UNIQUE,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW() NOT NULL
+);
+
+-- 2.8 Rent & Utility Charges (Monthly FIFO Billing Engine)
+CREATE TABLE IF NOT EXISTS public.rent_charges (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    tenancy_id UUID NOT NULL REFERENCES public.tenancies(id) ON DELETE CASCADE,
+    billing_month DATE NOT NULL CHECK (billing_month = date_trunc('month', billing_month)::date),
+    due_date DATE NOT NULL,
+    amount_due NUMERIC(12, 2) NOT NULL CHECK (amount_due > 0),
+    description TEXT NOT NULL DEFAULT 'Monthly Rent',
+    charge_type TEXT NOT NULL DEFAULT 'rent'
+      CHECK (charge_type IN ('rent', 'water', 'electricity', 'garbage', 'security', 'maintenance', 'other')),
+    voided_at TIMESTAMP WITH TIME ZONE,
+    void_reason TEXT,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW() NOT NULL
+);
+
+-- 2.9 Maintenance Reports
+CREATE TABLE IF NOT EXISTS public.reports (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    property_id UUID NOT NULL REFERENCES public.properties(id) ON DELETE CASCADE,
+    tenant_id UUID NOT NULL REFERENCES public.tenants(id) ON DELETE CASCADE,
+    description TEXT NOT NULL,
+    category VARCHAR(100) NOT NULL DEFAULT 'General',
+    photo_url TEXT,
+    status report_status NOT NULL DEFAULT 'open',
+    priority_rank INT,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW() NOT NULL,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW() NOT NULL
+);
+
+-- 2.10 WhatsApp / SMS Reminder Audit Log
+CREATE TABLE IF NOT EXISTS public.reminder_log (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    tenancy_id UUID NOT NULL REFERENCES public.tenancies(id) ON DELETE CASCADE,
+    sent_at TIMESTAMP WITH TIME ZONE DEFAULT NOW() NOT NULL,
+    channel reminder_channel NOT NULL DEFAULT 'whatsapp',
+    reminder_type reminder_type NOT NULL DEFAULT 'upcoming',
+    delivery_status reminder_delivery_status NOT NULL DEFAULT 'delivered'
+);
+
+-- 2.11 Superadmin Registry
+CREATE TABLE IF NOT EXISTS public.platform_admins (
+    user_id UUID PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
+    email VARCHAR(255) UNIQUE NOT NULL,
+    name VARCHAR(255) NOT NULL DEFAULT 'Platform Admin',
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW() NOT NULL
+);
+
+-- 2.12 Landlord SaaS Subscription Payment Ledger
+CREATE TABLE IF NOT EXISTS public.landlord_subscription_payments (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    landlord_id UUID NOT NULL REFERENCES public.landlords(id) ON DELETE CASCADE,
+    billing_month DATE NOT NULL CHECK (billing_month = date_trunc('month', billing_month)::date),
+    amount NUMERIC(12, 2) NOT NULL CHECK (amount > 0),
+    method VARCHAR(50) NOT NULL DEFAULT 'momo_mtn'
+      CHECK (method IN ('momo_mtn', 'momo_airtel', 'momo_zamtel', 'bank_transfer', 'cash', 'card')),
+    reference VARCHAR(255) UNIQUE NOT NULL,
+    status VARCHAR(30) NOT NULL DEFAULT 'paid'
+      CHECK (status IN ('paid', 'pending', 'voided')),
+    notes TEXT,
+    recorded_by UUID REFERENCES auth.users(id) ON DELETE SET NULL,
+    paid_at TIMESTAMP WITH TIME ZONE DEFAULT NOW() NOT NULL,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW() NOT NULL
+);
+
+-- 2.13 Superadmin Audit Log
+CREATE TABLE IF NOT EXISTS public.admin_audit_log (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    admin_user_id UUID REFERENCES auth.users(id) ON DELETE SET NULL,
+    admin_email VARCHAR(255),
+    action VARCHAR(80) NOT NULL,
+    target_landlord_id UUID REFERENCES public.landlords(id) ON DELETE SET NULL,
+    reason TEXT,
+    metadata JSONB DEFAULT '{}'::jsonb NOT NULL,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW() NOT NULL
+);
+
+-- 2.14 Sales Agent Referral Registry (15% x 3 Paid Months Cap — service_role only)
+CREATE TABLE IF NOT EXISTS public.sales_agents (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    name TEXT NOT NULL,
+    code TEXT NOT NULL UNIQUE,
+    phone TEXT,
+    email TEXT,
+    commission_rate NUMERIC(5, 4) NOT NULL DEFAULT 0.1500 CHECK (commission_rate > 0 AND commission_rate <= 0.5000),
+    max_months INT NOT NULL DEFAULT 3 CHECK (max_months >= 1 AND max_months <= 12),
+    status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'paused')),
+    notes TEXT,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW() NOT NULL
+);
+
+-- ==============================================================================
+-- SECTION 3: Idempotent Live-Upgrade Column, Constraint & Index Guards
+-- ==============================================================================
+
+-- 3.1 Landlords live-upgrade guards
+ALTER TABLE public.landlords
+  ADD COLUMN IF NOT EXISTS account_status VARCHAR(30) NOT NULL DEFAULT 'active'
+    CHECK (account_status IN ('active', 'on_hold', 'suspended', 'pending_approval')),
+  ADD COLUMN IF NOT EXISTS hold_reason TEXT,
+  ADD COLUMN IF NOT EXISTS held_at TIMESTAMP WITH TIME ZONE,
+  ADD COLUMN IF NOT EXISTS subscription_plan VARCHAR(50) NOT NULL DEFAULT 'pilot_free',
+  ADD COLUMN IF NOT EXISTS monthly_subscription_fee NUMERIC(12, 2) NOT NULL DEFAULT 0.00
+    CHECK (monthly_subscription_fee >= 0),
+  ADD COLUMN IF NOT EXISTS subscription_paid_until DATE,
+  ADD COLUMN IF NOT EXISTS referred_by_code TEXT;
+
+DO $$
+DECLARE
+  constraint_rec RECORD;
+BEGIN
+  FOR constraint_rec IN
+    SELECT con.conname
+    FROM pg_constraint con
+    JOIN pg_class rel ON rel.oid = con.conrelid
+    JOIN pg_namespace nsp ON nsp.oid = rel.relnamespace
+    WHERE nsp.nspname = 'public'
+      AND rel.relname = 'landlords'
+      AND con.contype = 'c'
+      AND pg_get_constraintdef(con.oid) ILIKE '%subscription_plan%'
+  LOOP
+    EXECUTE format('ALTER TABLE public.landlords DROP CONSTRAINT IF EXISTS %I', constraint_rec.conname);
+  END LOOP;
+END $$;
+
+ALTER TABLE public.landlords
+  ADD CONSTRAINT landlords_subscription_plan_check
+  CHECK (
+    subscription_plan IN (
+      'pilot_free', 'bronze', 'silver', 'gold', 'platinum',
+      'starter', 'growth', 'enterprise'
+    )
+  );
+
+-- 3.2 Properties Universal Mode guard
+ALTER TABLE public.properties
+  ADD COLUMN IF NOT EXISTS property_type TEXT NOT NULL DEFAULT 'boarding_house';
+
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint WHERE conname = 'properties_property_type_check'
+  ) THEN
+    ALTER TABLE public.properties
+      ADD CONSTRAINT properties_property_type_check
+      CHECK (property_type IN ('boarding_house', 'residential'));
+  END IF;
+END $$;
+
+-- 3.3 Bed-spaces reservation guards
+ALTER TABLE public.bed_spaces
+  ADD COLUMN IF NOT EXISTS reserved_by_name VARCHAR(255),
+  ADD COLUMN IF NOT EXISTS reserved_by_phone VARCHAR(50),
+  ADD COLUMN IF NOT EXISTS reservation_notes TEXT,
+  ADD COLUMN IF NOT EXISTS reserved_at TIMESTAMP WITH TIME ZONE,
+  ADD COLUMN IF NOT EXISTS reserved_until DATE;
+
+-- 3.4 Tenants multi-property guard
+ALTER TABLE public.tenants
+  DROP CONSTRAINT IF EXISTS tenants_auth_user_id_key;
+
+-- 3.5 Tenancies lease lifecycle & deposit escrow guards
+ALTER TABLE public.tenancies
+  ADD COLUMN IF NOT EXISTS deposit_amount NUMERIC(12, 2) NOT NULL DEFAULT 0.00 CHECK (deposit_amount >= 0),
+  ADD COLUMN IF NOT EXISTS deposit_status VARCHAR(24) NOT NULL DEFAULT 'none'
+    CHECK (deposit_status IN ('none', 'held', 'partially_refunded', 'refunded')),
+  ADD COLUMN IF NOT EXISTS deposit_deduction NUMERIC(12, 2) NOT NULL DEFAULT 0.00 CHECK (deposit_deduction >= 0),
+  ADD COLUMN IF NOT EXISTS deposit_deduction_notes TEXT,
+  ADD COLUMN IF NOT EXISTS deposit_refunded_at TIMESTAMP WITH TIME ZONE,
+  ADD COLUMN IF NOT EXISTS deposit_refund_method VARCHAR(50),
+  ADD COLUMN IF NOT EXISTS deposit_refund_reference VARCHAR(120),
+  ADD COLUMN IF NOT EXISTS renewed_at TIMESTAMP WITH TIME ZONE,
+  ADD COLUMN IF NOT EXISTS ended_at TIMESTAMP WITH TIME ZONE;
+
+-- 3.6 Payments verification token, receipt default & deduplicated gateway_reference
 ALTER TABLE public.payments
   ADD COLUMN IF NOT EXISTS verification_token UUID NOT NULL DEFAULT gen_random_uuid();
 
@@ -62,33 +365,11 @@ ALTER TABLE public.payments
 ALTER TABLE public.payments
   ADD CONSTRAINT payments_gateway_reference_key UNIQUE (gateway_reference);
 
-CREATE SEQUENCE IF NOT EXISTS public.receipt_seq;
-
 ALTER TABLE public.payments
   ALTER COLUMN receipt_number SET DEFAULT
     'REC-' || to_char(now(), 'YYYY') || '-' || lpad(nextval('public.receipt_seq')::text, 6, '0');
 
--- Allow the same student to hold tenant rows across multiple boarding houses
-ALTER TABLE public.tenants
-  DROP CONSTRAINT IF EXISTS tenants_auth_user_id_key;
-
--- ==============================================================================
--- SECTION 2: Monthly Rent Charges, FIFO Allocation Views & Generator RPC
--- ==============================================================================
-
-CREATE TABLE IF NOT EXISTS public.rent_charges (
-    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-    tenancy_id UUID NOT NULL REFERENCES public.tenancies(id) ON DELETE CASCADE,
-    billing_month DATE NOT NULL CHECK (billing_month = date_trunc('month', billing_month)::date),
-    due_date DATE NOT NULL,
-    amount_due NUMERIC(12, 2) NOT NULL CHECK (amount_due > 0),
-    description TEXT NOT NULL DEFAULT 'Monthly Rent',
-    charge_type TEXT NOT NULL DEFAULT 'rent',
-    voided_at TIMESTAMP WITH TIME ZONE,
-    void_reason TEXT,
-    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW() NOT NULL
-);
-
+-- 3.7 Rent charges utility charge_type guard & partial unique index
 ALTER TABLE public.rent_charges
   ADD COLUMN IF NOT EXISTS charge_type TEXT NOT NULL DEFAULT 'rent';
 
@@ -108,8 +389,36 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_rent_charges_active_rent_month
   ON public.rent_charges (tenancy_id, billing_month)
   WHERE voided_at IS NULL AND charge_type = 'rent';
 
-CREATE INDEX IF NOT EXISTS idx_rent_charges_tenancy_due
-  ON public.rent_charges (tenancy_id, due_date, billing_month);
+-- 3.8 Performance Indexes
+CREATE INDEX IF NOT EXISTS idx_landlords_account_status ON public.landlords(account_status);
+CREATE INDEX IF NOT EXISTS idx_landlords_subscription_plan ON public.landlords(subscription_plan);
+CREATE INDEX IF NOT EXISTS idx_landlords_referred_by_code ON public.landlords(referred_by_code) WHERE referred_by_code IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_properties_landlord_id ON public.properties(landlord_id);
+CREATE INDEX IF NOT EXISTS idx_rooms_property_id ON public.rooms(property_id);
+CREATE INDEX IF NOT EXISTS idx_bed_spaces_room_id ON public.bed_spaces(room_id);
+CREATE INDEX IF NOT EXISTS idx_bed_spaces_status ON public.bed_spaces(status);
+CREATE INDEX IF NOT EXISTS idx_tenants_auth_user_id ON public.tenants(auth_user_id);
+CREATE INDEX IF NOT EXISTS idx_tenants_email ON public.tenants(email);
+CREATE INDEX IF NOT EXISTS idx_tenancies_bed_space_id ON public.tenancies(bed_space_id);
+CREATE INDEX IF NOT EXISTS idx_tenancies_tenant_id ON public.tenancies(tenant_id);
+CREATE INDEX IF NOT EXISTS idx_tenancies_status ON public.tenancies(status);
+CREATE INDEX IF NOT EXISTS idx_tenancies_deposit_status ON public.tenancies(deposit_status);
+CREATE INDEX IF NOT EXISTS idx_payments_tenancy_id ON public.payments(tenancy_id);
+CREATE INDEX IF NOT EXISTS idx_payments_status ON public.payments(status);
+CREATE INDEX IF NOT EXISTS idx_rent_charges_tenancy_due ON public.rent_charges(tenancy_id, due_date, billing_month);
+CREATE INDEX IF NOT EXISTS idx_reports_property_id ON public.reports(property_id);
+CREATE INDEX IF NOT EXISTS idx_reports_status ON public.reports(status);
+CREATE INDEX IF NOT EXISTS idx_reports_priority_rank ON public.reports(priority_rank);
+CREATE INDEX IF NOT EXISTS idx_reminder_log_tenancy_id ON public.reminder_log(tenancy_id);
+CREATE INDEX IF NOT EXISTS idx_landlord_sub_payments_landlord_id ON public.landlord_subscription_payments(landlord_id);
+CREATE INDEX IF NOT EXISTS idx_landlord_sub_payments_billing_month ON public.landlord_subscription_payments(billing_month);
+CREATE INDEX IF NOT EXISTS idx_landlord_sub_payments_status ON public.landlord_subscription_payments(status);
+CREATE INDEX IF NOT EXISTS idx_admin_audit_log_created_at ON public.admin_audit_log(created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_admin_audit_log_target ON public.admin_audit_log(target_landlord_id);
+
+-- ==============================================================================
+-- SECTION 4: FIFO Monthly Billing Views & Rent Charge Generator RPC
+-- ==============================================================================
 
 CREATE OR REPLACE VIEW public.rent_charge_balances
 WITH (security_invoker = true) AS
@@ -256,13 +565,14 @@ DECLARE
     v_due_date DATE := v_month_start + (v_clamped_day - 1);
     v_inserted INT := 0;
 BEGIN
-    INSERT INTO public.rent_charges (tenancy_id, billing_month, due_date, amount_due, description)
+    INSERT INTO public.rent_charges (tenancy_id, billing_month, due_date, amount_due, description, charge_type)
     SELECT
         tc.id,
         v_month_start,
         v_due_date,
         tc.rent_amount,
-        'Monthly Rent — ' || to_char(v_month_start, 'FMMonth YYYY')
+        'Monthly Rent — ' || to_char(v_month_start, 'FMMonth YYYY'),
+        'rent'
     FROM public.tenancies tc
     WHERE tc.status = 'active'
       AND tc.rent_amount > 0
@@ -273,6 +583,7 @@ BEGIN
           FROM public.rent_charges existing
           WHERE existing.tenancy_id = tc.id
             AND existing.billing_month = v_month_start
+            AND existing.charge_type = 'rent'
             AND existing.voided_at IS NULL
       );
 
@@ -284,149 +595,7 @@ $$ LANGUAGE plpgsql SECURITY INVOKER SET search_path = public;
 GRANT EXECUTE ON FUNCTION public.generate_monthly_rent_charges(DATE, INT) TO authenticated;
 
 -- ==============================================================================
--- SECTION 3: Persistent Bed-Space Reservations
--- ==============================================================================
-
-ALTER TABLE public.bed_spaces
-  ADD COLUMN IF NOT EXISTS reserved_by_name VARCHAR(255),
-  ADD COLUMN IF NOT EXISTS reserved_by_phone VARCHAR(50),
-  ADD COLUMN IF NOT EXISTS reservation_notes TEXT,
-  ADD COLUMN IF NOT EXISTS reserved_at TIMESTAMP WITH TIME ZONE,
-  ADD COLUMN IF NOT EXISTS reserved_until DATE;
-
--- ==============================================================================
--- SECTION 4: Lease Lifecycle & Security Deposit Escrow Columns
--- ==============================================================================
-
-ALTER TABLE public.tenancies
-  ADD COLUMN IF NOT EXISTS deposit_amount NUMERIC(12, 2) NOT NULL DEFAULT 0.00 CHECK (deposit_amount >= 0),
-  ADD COLUMN IF NOT EXISTS deposit_status VARCHAR(24) NOT NULL DEFAULT 'none'
-    CHECK (deposit_status IN ('none', 'held', 'partially_refunded', 'refunded')),
-  ADD COLUMN IF NOT EXISTS deposit_deduction NUMERIC(12, 2) NOT NULL DEFAULT 0.00 CHECK (deposit_deduction >= 0),
-  ADD COLUMN IF NOT EXISTS deposit_deduction_notes TEXT,
-  ADD COLUMN IF NOT EXISTS deposit_refunded_at TIMESTAMP WITH TIME ZONE,
-  ADD COLUMN IF NOT EXISTS deposit_refund_method VARCHAR(50),
-  ADD COLUMN IF NOT EXISTS deposit_refund_reference VARCHAR(120),
-  ADD COLUMN IF NOT EXISTS renewed_at TIMESTAMP WITH TIME ZONE,
-  ADD COLUMN IF NOT EXISTS ended_at TIMESTAMP WITH TIME ZONE;
-
-CREATE INDEX IF NOT EXISTS idx_tenancies_deposit_status ON public.tenancies(deposit_status);
-
--- ==============================================================================
--- SECTION 5: Superadmin Command Center, Subscriptions & Official Pricing Tiers
--- ==============================================================================
-
-CREATE TABLE IF NOT EXISTS public.platform_admins (
-    user_id UUID PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
-    email VARCHAR(255) UNIQUE NOT NULL,
-    name VARCHAR(255) NOT NULL DEFAULT 'Platform Admin',
-    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW() NOT NULL
-);
-
-ALTER TABLE public.platform_admins ENABLE ROW LEVEL SECURITY;
-
-DROP POLICY IF EXISTS "platform_admins_select_own" ON public.platform_admins;
-CREATE POLICY "platform_admins_select_own" ON public.platform_admins FOR SELECT TO authenticated
-  USING (user_id = auth.uid() OR LOWER(email) = LOWER(COALESCE(auth.jwt()->>'email', '')));
-
-REVOKE ALL ON public.platform_admins FROM anon, authenticated;
-GRANT SELECT ON public.platform_admins TO authenticated;
-
-ALTER TABLE public.landlords
-  ADD COLUMN IF NOT EXISTS account_status VARCHAR(30) NOT NULL DEFAULT 'active'
-    CHECK (account_status IN ('active', 'on_hold', 'suspended', 'pending_approval')),
-  ADD COLUMN IF NOT EXISTS hold_reason TEXT,
-  ADD COLUMN IF NOT EXISTS held_at TIMESTAMP WITH TIME ZONE,
-  ADD COLUMN IF NOT EXISTS subscription_plan VARCHAR(50) NOT NULL DEFAULT 'pilot_free',
-  ADD COLUMN IF NOT EXISTS monthly_subscription_fee NUMERIC(12, 2) NOT NULL DEFAULT 0.00
-    CHECK (monthly_subscription_fee >= 0),
-  ADD COLUMN IF NOT EXISTS subscription_paid_until DATE;
-
--- Widen subscription_plan CHECK constraint for Bronze/Silver/Gold/Platinum + Pilot Free + Legacy
-DO $$
-DECLARE
-  constraint_rec RECORD;
-BEGIN
-  FOR constraint_rec IN
-    SELECT con.conname
-    FROM pg_constraint con
-    JOIN pg_class rel ON rel.oid = con.conrelid
-    JOIN pg_namespace nsp ON nsp.oid = rel.relnamespace
-    WHERE nsp.nspname = 'public'
-      AND rel.relname = 'landlords'
-      AND con.contype = 'c'
-      AND pg_get_constraintdef(con.oid) ILIKE '%subscription_plan%'
-  LOOP
-    EXECUTE format('ALTER TABLE public.landlords DROP CONSTRAINT IF EXISTS %I', constraint_rec.conname);
-  END LOOP;
-END $$;
-
-ALTER TABLE public.landlords
-  ADD CONSTRAINT landlords_subscription_plan_check
-  CHECK (
-    subscription_plan IN (
-      'pilot_free',
-      'bronze',
-      'silver',
-      'gold',
-      'platinum',
-      'starter',
-      'growth',
-      'enterprise'
-    )
-  );
-
-CREATE INDEX IF NOT EXISTS idx_landlords_account_status ON public.landlords(account_status);
-CREATE INDEX IF NOT EXISTS idx_landlords_subscription_plan ON public.landlords(subscription_plan);
-
-CREATE TABLE IF NOT EXISTS public.landlord_subscription_payments (
-    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-    landlord_id UUID NOT NULL REFERENCES public.landlords(id) ON DELETE CASCADE,
-    billing_month DATE NOT NULL CHECK (billing_month = date_trunc('month', billing_month)::date),
-    amount NUMERIC(12, 2) NOT NULL CHECK (amount > 0),
-    method VARCHAR(50) NOT NULL DEFAULT 'momo_mtn'
-      CHECK (method IN ('momo_mtn', 'momo_airtel', 'momo_zamtel', 'bank_transfer', 'cash', 'card')),
-    reference VARCHAR(255) UNIQUE NOT NULL,
-    status VARCHAR(30) NOT NULL DEFAULT 'paid'
-      CHECK (status IN ('paid', 'pending', 'voided')),
-    notes TEXT,
-    recorded_by UUID REFERENCES auth.users(id) ON DELETE SET NULL,
-    paid_at TIMESTAMP WITH TIME ZONE DEFAULT NOW() NOT NULL,
-    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW() NOT NULL
-);
-
-CREATE INDEX IF NOT EXISTS idx_landlord_sub_payments_landlord_id ON public.landlord_subscription_payments(landlord_id);
-CREATE INDEX IF NOT EXISTS idx_landlord_sub_payments_billing_month ON public.landlord_subscription_payments(billing_month);
-CREATE INDEX IF NOT EXISTS idx_landlord_sub_payments_status ON public.landlord_subscription_payments(status);
-
-ALTER TABLE public.landlord_subscription_payments ENABLE ROW LEVEL SECURITY;
-
-DROP POLICY IF EXISTS "landlord_sub_payments_select_own" ON public.landlord_subscription_payments;
-CREATE POLICY "landlord_sub_payments_select_own" ON public.landlord_subscription_payments FOR SELECT TO authenticated
-  USING (landlord_id = auth.uid());
-
-REVOKE ALL ON public.landlord_subscription_payments FROM anon, authenticated;
-GRANT SELECT ON public.landlord_subscription_payments TO authenticated;
-
-CREATE TABLE IF NOT EXISTS public.admin_audit_log (
-    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-    admin_user_id UUID REFERENCES auth.users(id) ON DELETE SET NULL,
-    admin_email VARCHAR(255),
-    action VARCHAR(80) NOT NULL,
-    target_landlord_id UUID REFERENCES public.landlords(id) ON DELETE SET NULL,
-    reason TEXT,
-    metadata JSONB DEFAULT '{}'::jsonb NOT NULL,
-    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW() NOT NULL
-);
-
-CREATE INDEX IF NOT EXISTS idx_admin_audit_log_created_at ON public.admin_audit_log(created_at DESC);
-CREATE INDEX IF NOT EXISTS idx_admin_audit_log_target ON public.admin_audit_log(target_landlord_id);
-
-ALTER TABLE public.admin_audit_log ENABLE ROW LEVEL SECURITY;
-REVOKE ALL ON public.admin_audit_log FROM anon, authenticated;
-
--- ==============================================================================
--- SECTION 6: Auth Signup & Tenant Email-Linking Triggers
+-- SECTION 5: Auth Signup, Referral & Tenant-Linking Triggers / RPCs
 -- ==============================================================================
 
 CREATE OR REPLACE FUNCTION public.handle_new_landlord()
@@ -515,7 +684,7 @@ WHERE u.email IS NOT NULL
 ON CONFLICT DO NOTHING;
 
 -- ==============================================================================
--- SECTION 7: Strict Cycle-Free Multi-Tenant RLS Lockdown & Least-Privilege Grants
+-- SECTION 6: Cycle-Free Multi-Tenant RLS Lockdown & Least-Privilege Grants
 -- ==============================================================================
 
 ALTER TABLE public.landlords ENABLE ROW LEVEL SECURITY;
@@ -525,9 +694,13 @@ ALTER TABLE public.bed_spaces ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.tenants ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.tenancies ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.payments ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.rent_charges ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.reports ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.reminder_log ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.rent_charges ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.platform_admins ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.landlord_subscription_payments ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.admin_audit_log ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.sales_agents ENABLE ROW LEVEL SECURITY;
 
 DO $$
 DECLARE
@@ -539,14 +712,16 @@ BEGIN
     WHERE schemaname = 'public'
       AND tablename IN (
         'landlords', 'properties', 'rooms', 'bed_spaces',
-        'tenants', 'tenancies', 'payments', 'reports',
-        'reminder_log', 'rent_charges'
+        'tenants', 'tenancies', 'payments', 'rent_charges',
+        'reports', 'reminder_log', 'platform_admins',
+        'landlord_subscription_payments', 'admin_audit_log', 'sales_agents'
       )
   LOOP
     EXECUTE format('DROP POLICY IF EXISTS %I ON %I.%I', pol.policyname, pol.schemaname, pol.tablename);
   END LOOP;
 END $$;
 
+-- Cycle-free SECURITY DEFINER lookup helpers
 CREATE OR REPLACE FUNCTION public.my_landlord_property_ids()
 RETURNS SETOF UUID AS $$
   SELECT id FROM public.properties WHERE landlord_id = auth.uid();
@@ -654,10 +829,8 @@ GRANT EXECUTE ON FUNCTION public.my_tenant_property_ids() TO authenticated;
 -- Landlords
 CREATE POLICY "landlords_select_own" ON public.landlords FOR SELECT TO authenticated
   USING (id = auth.uid());
-
 CREATE POLICY "landlords_update_own" ON public.landlords FOR UPDATE TO authenticated
   USING (id = auth.uid());
-
 CREATE POLICY "landlords_insert_own" ON public.landlords FOR INSERT TO authenticated
   WITH CHECK (id = auth.uid());
 
@@ -665,7 +838,6 @@ CREATE POLICY "landlords_insert_own" ON public.landlords FOR INSERT TO authentic
 CREATE POLICY "properties_landlord_all" ON public.properties FOR ALL TO authenticated
   USING (landlord_id = auth.uid())
   WITH CHECK (landlord_id = auth.uid());
-
 CREATE POLICY "properties_tenant_select_own" ON public.properties FOR SELECT TO authenticated
   USING (id IN (SELECT public.my_tenant_property_ids()));
 
@@ -673,7 +845,6 @@ CREATE POLICY "properties_tenant_select_own" ON public.properties FOR SELECT TO 
 CREATE POLICY "rooms_landlord_all" ON public.rooms FOR ALL TO authenticated
   USING (property_id IN (SELECT public.my_landlord_property_ids()))
   WITH CHECK (property_id IN (SELECT public.my_landlord_property_ids()));
-
 CREATE POLICY "rooms_tenant_select_own" ON public.rooms FOR SELECT TO authenticated
   USING (id IN (SELECT public.my_tenant_room_ids()));
 
@@ -681,27 +852,21 @@ CREATE POLICY "rooms_tenant_select_own" ON public.rooms FOR SELECT TO authentica
 CREATE POLICY "bed_spaces_landlord_all" ON public.bed_spaces FOR ALL TO authenticated
   USING (room_id IN (SELECT public.my_landlord_room_ids()))
   WITH CHECK (room_id IN (SELECT public.my_landlord_room_ids()));
-
 CREATE POLICY "bed_spaces_tenant_select_own" ON public.bed_spaces FOR SELECT TO authenticated
   USING (id IN (SELECT public.my_tenant_bed_ids()));
 
 -- Tenants
 CREATE POLICY "tenants_select_own" ON public.tenants FOR SELECT TO authenticated
   USING (auth_user_id = auth.uid());
-
 CREATE POLICY "tenants_update_own" ON public.tenants FOR UPDATE TO authenticated
   USING (auth_user_id = auth.uid());
-
 CREATE POLICY "tenants_landlord_select" ON public.tenants FOR SELECT TO authenticated
   USING (id IN (SELECT public.my_landlord_tenant_ids()));
-
 CREATE POLICY "tenants_landlord_insert" ON public.tenants FOR INSERT TO authenticated
   WITH CHECK (EXISTS (SELECT 1 FROM public.landlords WHERE id = auth.uid()));
-
 CREATE POLICY "tenants_landlord_update" ON public.tenants FOR UPDATE TO authenticated
   USING (id IN (SELECT public.my_landlord_tenant_ids()))
   WITH CHECK (id IN (SELECT public.my_landlord_tenant_ids()));
-
 CREATE POLICY "tenants_landlord_delete" ON public.tenants FOR DELETE TO authenticated
   USING (
     id IN (SELECT public.my_landlord_tenant_ids())
@@ -716,42 +881,42 @@ CREATE POLICY "tenants_landlord_delete" ON public.tenants FOR DELETE TO authenti
 CREATE POLICY "tenancies_landlord_all" ON public.tenancies FOR ALL TO authenticated
   USING (bed_space_id IN (SELECT public.my_landlord_bed_ids()))
   WITH CHECK (bed_space_id IN (SELECT public.my_landlord_bed_ids()));
-
 CREATE POLICY "tenancies_tenant_select_own" ON public.tenancies FOR SELECT TO authenticated
   USING (tenant_id IN (SELECT public.my_tenant_ids()));
 
 -- Payments (client read-only; all writes go through backend service_role)
 CREATE POLICY "payments_landlord_select" ON public.payments FOR SELECT TO authenticated
   USING (tenancy_id IN (SELECT public.my_landlord_tenancy_ids()));
-
 CREATE POLICY "payments_tenant_select_own" ON public.payments FOR SELECT TO authenticated
+  USING (tenancy_id IN (SELECT public.my_tenant_tenancy_ids()));
+
+-- Rent Charges
+CREATE POLICY "rent_charges_landlord_all" ON public.rent_charges FOR ALL TO authenticated
+  USING (tenancy_id IN (SELECT public.my_landlord_tenancy_ids()))
+  WITH CHECK (tenancy_id IN (SELECT public.my_landlord_tenancy_ids()));
+CREATE POLICY "rent_charges_tenant_select_own" ON public.rent_charges FOR SELECT TO authenticated
   USING (tenancy_id IN (SELECT public.my_tenant_tenancy_ids()));
 
 -- Reports
 CREATE POLICY "reports_landlord_all" ON public.reports FOR ALL TO authenticated
   USING (property_id IN (SELECT public.my_landlord_property_ids()))
   WITH CHECK (property_id IN (SELECT public.my_landlord_property_ids()));
-
 CREATE POLICY "reports_tenant_select_own" ON public.reports FOR SELECT TO authenticated
   USING (tenant_id IN (SELECT public.my_tenant_ids()));
-
 CREATE POLICY "reports_tenant_insert_own" ON public.reports FOR INSERT TO authenticated
   WITH CHECK (tenant_id IN (SELECT public.my_tenant_ids()));
 
 -- Reminder Log
 CREATE POLICY "reminder_log_landlord_select" ON public.reminder_log FOR SELECT TO authenticated
   USING (tenancy_id IN (SELECT public.my_landlord_tenancy_ids()));
-
 CREATE POLICY "reminder_log_landlord_insert" ON public.reminder_log FOR INSERT TO authenticated
   WITH CHECK (tenancy_id IN (SELECT public.my_landlord_tenancy_ids()));
 
--- Rent Charges
-CREATE POLICY "rent_charges_landlord_all" ON public.rent_charges FOR ALL TO authenticated
-  USING (tenancy_id IN (SELECT public.my_landlord_tenancy_ids()))
-  WITH CHECK (tenancy_id IN (SELECT public.my_landlord_tenancy_ids()));
-
-CREATE POLICY "rent_charges_tenant_select_own" ON public.rent_charges FOR SELECT TO authenticated
-  USING (tenancy_id IN (SELECT public.my_tenant_tenancy_ids()));
+-- Platform Admins & Subscription Ledger
+CREATE POLICY "platform_admins_select_own" ON public.platform_admins FOR SELECT TO authenticated
+  USING (user_id = auth.uid() OR LOWER(email) = LOWER(COALESCE(auth.jwt()->>'email', '')));
+CREATE POLICY "landlord_sub_payments_select_own" ON public.landlord_subscription_payments FOR SELECT TO authenticated
+  USING (landlord_id = auth.uid());
 
 -- Strip all anon privileges & enforce least-privilege authenticated grants
 REVOKE ALL ON public.landlords, public.properties, public.rooms, public.bed_spaces,
@@ -777,44 +942,13 @@ GRANT UPDATE (email) ON public.tenants TO authenticated;
 
 GRANT SELECT, INSERT ON public.reminder_log TO authenticated;
 
--- ==============================================================================
--- SECTION 8: Universal Property Mode & Sales Agent Referrals (15% x 3 Mos Cap)
--- ==============================================================================
+REVOKE ALL ON public.platform_admins FROM anon, authenticated;
+GRANT SELECT ON public.platform_admins TO authenticated;
 
-ALTER TABLE public.properties
-  ADD COLUMN IF NOT EXISTS property_type TEXT NOT NULL DEFAULT 'boarding_house';
+REVOKE ALL ON public.landlord_subscription_payments FROM anon, authenticated;
+GRANT SELECT ON public.landlord_subscription_payments TO authenticated;
 
-DO $$
-BEGIN
-  IF NOT EXISTS (
-    SELECT 1 FROM pg_constraint WHERE conname = 'properties_property_type_check'
-  ) THEN
-    ALTER TABLE public.properties
-      ADD CONSTRAINT properties_property_type_check
-      CHECK (property_type IN ('boarding_house', 'residential'));
-  END IF;
-END $$;
+REVOKE ALL ON public.admin_audit_log FROM anon, authenticated;
 
-ALTER TABLE public.landlords
-  ADD COLUMN IF NOT EXISTS referred_by_code TEXT;
-
-CREATE INDEX IF NOT EXISTS idx_landlords_referred_by_code
-  ON public.landlords (referred_by_code)
-  WHERE referred_by_code IS NOT NULL;
-
-CREATE TABLE IF NOT EXISTS public.sales_agents (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-  name TEXT NOT NULL,
-  code TEXT NOT NULL UNIQUE,
-  phone TEXT,
-  email TEXT,
-  commission_rate NUMERIC(5, 4) NOT NULL DEFAULT 0.1500 CHECK (commission_rate > 0 AND commission_rate <= 0.5000),
-  max_months INT NOT NULL DEFAULT 3 CHECK (max_months >= 1 AND max_months <= 12),
-  status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'paused')),
-  notes TEXT,
-  created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW() NOT NULL
-);
-
-ALTER TABLE public.sales_agents ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE public.sales_agents FROM anon, authenticated;
 GRANT ALL ON TABLE public.sales_agents TO service_role;
