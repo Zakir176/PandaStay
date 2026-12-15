@@ -15,6 +15,7 @@ const toastMessage = ref('')
 const landlords = ref([])
 const searchQuery = ref('')
 const statusFilter = ref('all')
+const portfolioFilter = ref('all') // 'all' | 'boarding_house' | 'residential' | 'mixed'
 
 // Hold Modal State
 const holdTarget = ref(null)
@@ -71,6 +72,10 @@ const filteredLandlords = computed(() => {
     if (statusFilter.value === 'pilot' && l.subscription_plan !== 'pilot_free') return false
     if (statusFilter.value === 'overdue' && !l.subscription_overdue) return false
 
+    if (portfolioFilter.value !== 'all' && (l.portfolio_mode || 'none') !== portfolioFilter.value) {
+      return false
+    }
+
     if (searchQuery.value.trim()) {
       const q = searchQuery.value.toLowerCase()
       const hay = `${l.name} ${l.email} ${l.phone} ${(l.property_names || []).join(' ')}`.toLowerCase()
@@ -125,7 +130,8 @@ const openEditModal = (landlord) => {
 }
 
 const handlePlanPresetChange = () => {
-  const defaultFee = getDefaultFeeForPlan(editForm.value.subscription_plan)
+  const mode = editTarget.value?.portfolio_mode === 'residential' ? 'residential' : 'boarding_house'
+  const defaultFee = getDefaultFeeForPlan(editForm.value.subscription_plan, mode)
   if (defaultFee !== null) {
     editForm.value.monthly_subscription_fee = defaultFee
   }
@@ -236,33 +242,55 @@ const presetReasons = [
     </div>
 
     <!-- Search & Filter Bar -->
-    <div class="card-bento p-4 bg-surface flex flex-col md:flex-row md:items-center justify-between gap-3">
-      <div class="flex flex-wrap items-center gap-1.5">
-        <button
-          v-for="tab in [
-            { id: 'all', label: 'All Landlords' },
-            { id: 'active', label: 'Active' },
-            { id: 'on_hold', label: 'On Hold / Blocked' },
-            { id: 'overdue', label: 'Payment Due' },
-            { id: 'pilot', label: 'Pilot Free' }
-          ]"
-          :key="tab.id"
-          @click="statusFilter = tab.id"
-          class="badge-pill py-1.5 px-3 text-xs cursor-pointer transition-colors"
-          :class="statusFilter === tab.id ? 'bg-primary text-white font-bold' : 'bg-surface-dim text-on-surface-variant hover:bg-surface-dim/80'"
-        >
-          {{ tab.label }}
-        </button>
+    <div class="card-bento p-4 bg-surface space-y-3">
+      <div class="flex flex-col md:flex-row md:items-center justify-between gap-3">
+        <div class="flex flex-wrap items-center gap-1.5">
+          <button
+            v-for="tab in [
+              { id: 'all', label: 'All Landlords' },
+              { id: 'active', label: 'Active' },
+              { id: 'on_hold', label: 'On Hold / Blocked' },
+              { id: 'overdue', label: 'Payment Due' },
+              { id: 'pilot', label: 'Pilot Free' }
+            ]"
+            :key="tab.id"
+            @click="statusFilter = tab.id"
+            class="badge-pill py-1.5 px-3 text-xs cursor-pointer transition-colors"
+            :class="statusFilter === tab.id ? 'bg-primary text-white font-bold' : 'bg-surface-dim text-on-surface-variant hover:bg-surface-dim/80'"
+          >
+            {{ tab.label }}
+          </button>
+        </div>
+
+        <div class="relative w-full md:w-72">
+          <span class="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-[17px] text-on-surface-muted">search</span>
+          <input
+            v-model="searchQuery"
+            type="text"
+            placeholder="Search landlord, email, property..."
+            class="w-full pl-9 pr-3 py-1.5 rounded-full bg-surface-dim border border-border-card text-xs text-on-surface focus:outline-none focus:border-primary"
+          />
+        </div>
       </div>
 
-      <div class="relative w-full md:w-72">
-        <span class="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-[17px] text-on-surface-muted">search</span>
-        <input
-          v-model="searchQuery"
-          type="text"
-          placeholder="Search landlord, email, house..."
-          class="w-full pl-9 pr-3 py-1.5 rounded-full bg-surface-dim border border-border-card text-xs text-on-surface focus:outline-none focus:border-primary"
-        />
+      <!-- Portfolio Split Filter Pills (Boarding Houses vs Standalone Rental Units) -->
+      <div class="flex flex-wrap items-center gap-1.5 pt-2.5 border-t border-border-card/60">
+        <span class="text-[10px] font-bold uppercase tracking-wider text-on-surface-muted mr-1">Portfolio:</span>
+        <button
+          v-for="pf in [
+            { id: 'all', label: 'All Segments', icon: 'apps' },
+            { id: 'boarding_house', label: 'Boarding Houses', icon: 'bed' },
+            { id: 'residential', label: 'Rental Houses & Flats', icon: 'home' },
+            { id: 'mixed', label: 'Mixed Portfolio', icon: 'domain' }
+          ]"
+          :key="pf.id"
+          @click="portfolioFilter = pf.id"
+          class="badge-pill py-1 px-2.5 text-[11px] inline-flex items-center gap-1 cursor-pointer transition-colors"
+          :class="portfolioFilter === pf.id ? 'bg-hero-dark text-white font-bold' : 'bg-surface-dim/70 text-on-surface-variant hover:bg-surface-dim'"
+        >
+          <span class="material-symbols-outlined text-[13px]">{{ pf.icon }}</span>
+          <span>{{ pf.label }}</span>
+        </button>
       </div>
     </div>
 
@@ -291,9 +319,34 @@ const presetReasons = [
             </td>
 
             <td class="py-3.5 px-3 font-data-mono">
-              <p class="font-bold text-on-surface">{{ l.properties_count }} House{{ l.properties_count === 1 ? '' : 's' }}</p>
-              <p class="text-[11px] text-on-surface-variant">{{ l.beds_occupied }}/{{ l.bed_spaces_count }} beds occupied</p>
-              <p class="text-[11px] text-on-surface-muted">{{ l.active_tenants_count }} tenants</p>
+              <div class="flex items-center gap-1.5 flex-wrap mb-1">
+                <span
+                  class="badge-pill text-[10px] font-bold uppercase"
+                  :class="{
+                    'bg-primary-container text-primary': l.portfolio_mode === 'boarding_house',
+                    'bg-secondary-container text-secondary': l.portfolio_mode === 'residential',
+                    'bg-tertiary-container text-tertiary': l.portfolio_mode === 'mixed',
+                    'bg-surface-dim text-on-surface-muted': !l.portfolio_mode || l.portfolio_mode === 'none'
+                  }"
+                >
+                  {{
+                    l.portfolio_mode === 'residential'
+                      ? 'Rental Units'
+                      : l.portfolio_mode === 'mixed'
+                        ? 'Mixed'
+                        : l.portfolio_mode === 'boarding_house'
+                          ? 'Boarding'
+                          : 'No Property'
+                  }}
+                </span>
+              </div>
+              <p v-if="(l.boarding_properties_count || 0) > 0" class="text-[11px] text-on-surface-variant">
+                {{ l.boarding_properties_count }} Boarding &bull; {{ l.boarding_beds_occupied || 0 }}/{{ l.boarding_beds_count || 0 }} beds
+              </p>
+              <p v-if="(l.residential_properties_count || 0) > 0" class="text-[11px] text-secondary font-semibold">
+                {{ l.residential_properties_count }} Rental &bull; {{ l.residential_units_occupied || 0 }}/{{ l.residential_units_count || 0 }} units
+              </p>
+              <p class="text-[11px] text-on-surface-muted">{{ l.active_tenants_count }} active tenants</p>
             </td>
 
             <td class="py-3.5 px-3 font-data-mono">
