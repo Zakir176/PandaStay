@@ -1,14 +1,14 @@
 # Supabase Database Files
 
-## Live Database Procedure
+## Unified Live Baseline (Single Source of Truth)
 
 **The live database only ever receives files from `migrations/`, applied in filename order:**
 
 | # | Migration File | Status | What It Includes |
 | :-: | :--- | :--- | :--- |
-| 1 | `migrations/20261212_production_baseline.sql` | **Unified Live Baseline** | Single idempotent production SQL covering payment verification tokens & `needs_review` enum, monthly `rent_charges` FIFO billing (including Water/ZESCO/Garbage/Security utility `charge_type`), persistent bed reservations, lease lifecycle & deposit escrow columns, Universal Property Mode (`properties.property_type`), Superadmin `/admin` tables & `sales_agents` referral commissions (`15% × 3 mos`), landlord signup & tenant confirmation triggers, and strict multi-tenant RLS lockdown. |
+| 1 | `migrations/20261212_production_baseline.sql` | **Unified Self-Contained Baseline** | Complete, idempotent SQL for **both brand-new and existing live Supabase databases** — creates all 8 enum types, all 14 tables (`landlords`, `properties` with Universal `property_type`, `rooms`, `bed_spaces` with reservations, `tenants`, `tenancies` with deposit escrow, `payments` with QR verification tokens & `needs_review`, `rent_charges` with utility `charge_type`, `reports`, `reminder_log`, `platform_admins`, `landlord_subscription_payments`, `admin_audit_log`, `sales_agents`), FIFO billing views & RPC, signup/referral/tenant-linking triggers, and strict cycle-free multi-tenant RLS + column-level grants. |
 
-New schema changes go in a **new, later-dated migration file** inside `migrations/` (e.g. `migrations/20261220_caretaker_roles.sql`). Never edit an already-applied migration.
+New future schema changes go in a **new, later-dated migration file** inside `migrations/` (e.g. `migrations/20261220_caretaker_roles.sql`). Never edit an already-applied migration.
 
 ## `schema.reset.sql` — DESTRUCTIVE
 
