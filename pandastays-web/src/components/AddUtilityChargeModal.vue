@@ -1,6 +1,6 @@
 <script setup>
 import { ref, computed, watch } from 'vue'
-import { useStore } from '../lib/store'
+import { useStore, parseAmountInput } from '../lib/store'
 import {
   UTILITY_CHARGE_CATEGORIES,
   validateUtilityCharge,
@@ -74,7 +74,7 @@ const handleSubmit = async () => {
   const check = validateUtilityCharge({
     tenancyId: form.value.tenancyId,
     category: form.value.category,
-    amount: form.value.amount,
+    amount: parseAmountInput(form.value.amount, 0),
     billingMonth: form.value.billingMonth,
     dueDate: form.value.dueDate,
     description: form.value.description
@@ -183,9 +183,9 @@ const handleSubmit = async () => {
               <label class="block font-bold uppercase text-on-surface-variant mb-1">Amount (ZMW) *</label>
               <input
                 v-model="form.amount"
-                type="number"
-                min="1"
-                step="0.01"
+                type="text"
+                inputmode="decimal"
+                placeholder="e.g. 150 or 1,500"
                 required
                 class="w-full px-3 py-2 rounded-xl bg-surface-dim border border-border-card text-sm font-data-mono text-on-surface focus:outline-none focus:border-primary"
               />
