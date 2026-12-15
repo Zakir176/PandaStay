@@ -69,7 +69,7 @@ const nudgeLandlordWhatsApp = (landlord) => {
         </div>
         <h1 class="text-2xl sm:text-3xl font-bold text-on-surface tracking-tight">Platform Overview</h1>
         <p class="text-xs sm:text-sm text-on-surface-variant mt-0.5">
-          Monitor your monthly landlord subscription income, platform users, boarding houses, bed-spaces, and account access.
+          Monitor founder SaaS income, Boarding Houses vs Standalone Rental Units, conversion analytics, and landlord authority.
         </p>
       </div>
 
@@ -166,7 +166,7 @@ const nudgeLandlordWhatsApp = (landlord) => {
               <p class="font-data-mono font-bold text-on-surface">{{ overview.users.landlordsTotal }}</p>
             </div>
             <div>
-              <p class="text-on-surface-muted text-[10px] uppercase font-bold">Student Tenants</p>
+              <p class="text-on-surface-muted text-[10px] uppercase font-bold">Tenants &amp; Residents</p>
               <p class="font-data-mono font-bold text-primary">
                 {{ overview.users.tenantsTotal }} <span class="text-[10px] text-on-surface-muted font-normal">({{ overview.users.tenantsActive }} active)</span>
               </p>
@@ -174,25 +174,135 @@ const nudgeLandlordWhatsApp = (landlord) => {
           </div>
         </div>
 
-        <!-- 4. Tracked Boarding Houses & Bed-Spaces -->
+        <!-- 4. Tracked Portfolio Overview -->
         <div class="card-bento p-5 bg-surface flex flex-col justify-between animate-bento-in animate-delay-3">
           <div>
             <div class="flex items-center justify-between">
-              <span class="text-xs font-bold uppercase tracking-wider text-on-surface-muted">Tracked Inventory</span>
+              <span class="text-xs font-bold uppercase tracking-wider text-on-surface-muted">Total Inventory</span>
               <span class="badge-pill bg-primary-container text-primary text-[11px] font-bold">
                 {{ overview.inventory.occupancyPercent }}% Occupied
               </span>
             </div>
             <div class="mt-3 flex items-baseline gap-2">
               <span class="text-3xl font-bold font-data-mono text-on-surface">
-                <AnimatedNumber :value="overview.inventory.bedSpacesTotal" :duration="1000" />
+                <AnimatedNumber :value="overview.inventory.propertiesTotal" :duration="1000" />
               </span>
-              <span class="text-xs text-on-surface-variant">bed-spaces</span>
+              <span class="text-xs text-on-surface-variant">properties tracked</span>
             </div>
           </div>
           <div class="mt-4 pt-3 border-t border-border-card flex items-center justify-between text-xs text-on-surface-variant">
-            <span class="font-semibold text-on-surface">{{ overview.inventory.propertiesTotal }} Houses &bull; {{ overview.inventory.roomsTotal }} Rooms</span>
+            <span class="font-semibold text-on-surface">
+              {{ overview.inventory.boarding?.properties ?? overview.inventory.propertiesTotal }} Boarding &bull; {{ overview.inventory.residential?.properties ?? 0 }} Rental
+            </span>
             <span class="font-data-mono text-[11px]">{{ overview.inventory.bedsOccupied }}/{{ overview.inventory.bedSpacesTotal }}</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- TIER 1B: BOARDING HOUSES vs RENTAL UNITS SPLIT + FOUNDER ANALYTICS STRIP -->
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+        <!-- Boarding Houses Segment Card -->
+        <div class="card-bento p-5 bg-surface lg:col-span-4 space-y-3 border-l-4 border-l-primary">
+          <div class="flex items-center justify-between">
+            <div class="flex items-center gap-2">
+              <span class="w-8 h-8 rounded-xl bg-primary-container text-primary flex items-center justify-center">
+                <span class="material-symbols-outlined text-[18px]">bed</span>
+              </span>
+              <div>
+                <p class="text-[10px] font-bold uppercase tracking-wider text-primary">Segment 1</p>
+                <h3 class="text-sm font-bold text-on-surface">Boarding Houses</h3>
+              </div>
+            </div>
+            <span class="badge-pill bg-primary-container text-primary text-[11px] font-data-mono font-bold">
+              {{ overview.inventory.boarding?.occupancyPercent ?? 0 }}% Full
+            </span>
+          </div>
+
+          <div class="grid grid-cols-3 gap-2 pt-1 text-xs">
+            <div class="p-2.5 rounded-xl bg-surface-dim/70 border border-border-card">
+              <p class="text-[10px] uppercase font-bold text-on-surface-muted">Houses</p>
+              <p class="font-data-mono font-bold text-base text-on-surface mt-0.5">{{ overview.inventory.boarding?.properties ?? 0 }}</p>
+            </div>
+            <div class="p-2.5 rounded-xl bg-surface-dim/70 border border-border-card">
+              <p class="text-[10px] uppercase font-bold text-on-surface-muted">Beds</p>
+              <p class="font-data-mono font-bold text-base text-primary mt-0.5">
+                {{ overview.inventory.boarding?.occupied ?? 0 }}<span class="text-[11px] text-on-surface-muted">/{{ overview.inventory.boarding?.beds ?? 0 }}</span>
+              </p>
+            </div>
+            <div class="p-2.5 rounded-xl bg-surface-dim/70 border border-border-card">
+              <p class="text-[10px] uppercase font-bold text-on-surface-muted">Mo. GMV</p>
+              <p class="font-data-mono font-bold text-sm text-on-surface mt-1">K{{ Number(overview.gmv.boardingThisMonth || 0).toLocaleString() }}</p>
+            </div>
+          </div>
+        </div>
+
+        <!-- Standalone Rental Houses & Flats Segment Card -->
+        <div class="card-bento p-5 bg-surface lg:col-span-4 space-y-3 border-l-4 border-l-secondary">
+          <div class="flex items-center justify-between">
+            <div class="flex items-center gap-2">
+              <span class="w-8 h-8 rounded-xl bg-secondary-container text-secondary flex items-center justify-center">
+                <span class="material-symbols-outlined text-[18px]">home</span>
+              </span>
+              <div>
+                <p class="text-[10px] font-bold uppercase tracking-wider text-secondary">Segment 2</p>
+                <h3 class="text-sm font-bold text-on-surface">Rental Houses &amp; Flats</h3>
+              </div>
+            </div>
+            <span class="badge-pill bg-secondary-container text-secondary text-[11px] font-data-mono font-bold">
+              {{ overview.inventory.residential?.occupancyPercent ?? 0 }}% Leased
+            </span>
+          </div>
+
+          <div class="grid grid-cols-3 gap-2 pt-1 text-xs">
+            <div class="p-2.5 rounded-xl bg-surface-dim/70 border border-border-card">
+              <p class="text-[10px] uppercase font-bold text-on-surface-muted">Properties</p>
+              <p class="font-data-mono font-bold text-base text-on-surface mt-0.5">{{ overview.inventory.residential?.properties ?? 0 }}</p>
+            </div>
+            <div class="p-2.5 rounded-xl bg-surface-dim/70 border border-border-card">
+              <p class="text-[10px] uppercase font-bold text-on-surface-muted">Units/Doors</p>
+              <p class="font-data-mono font-bold text-base text-secondary mt-0.5">
+                {{ overview.inventory.residential?.occupied ?? 0 }}<span class="text-[11px] text-on-surface-muted">/{{ overview.inventory.residential?.units ?? 0 }}</span>
+              </p>
+            </div>
+            <div class="p-2.5 rounded-xl bg-surface-dim/70 border border-border-card">
+              <p class="text-[10px] uppercase font-bold text-on-surface-muted">Mo. GMV</p>
+              <p class="font-data-mono font-bold text-sm text-on-surface mt-1">K{{ Number(overview.gmv.residentialThisMonth || 0).toLocaleString() }}</p>
+            </div>
+          </div>
+        </div>
+
+        <!-- Founder SaaS Growth & Efficiency Analytics -->
+        <div class="card-bento p-5 bg-surface lg:col-span-4 space-y-3">
+          <div class="flex items-center justify-between">
+            <div>
+              <p class="text-[10px] font-bold uppercase tracking-wider text-on-surface-muted">Founder SaaS Metrics</p>
+              <h3 class="text-sm font-bold text-on-surface">Unit Economics &amp; Growth</h3>
+            </div>
+            <router-link to="/admin/referrals" class="text-[11px] font-semibold text-primary hover:underline">
+              Agents &rarr;
+            </router-link>
+          </div>
+
+          <div class="grid grid-cols-2 gap-2 text-xs">
+            <div class="p-2.5 rounded-xl bg-surface-dim/70 border border-border-card">
+              <p class="text-[10px] uppercase font-bold text-on-surface-muted">ARPU (Paid)</p>
+              <p class="font-data-mono font-bold text-base text-on-surface mt-0.5">K{{ Number(overview.analytics?.arpu || 0).toLocaleString() }}</p>
+            </div>
+            <div class="p-2.5 rounded-xl bg-surface-dim/70 border border-border-card">
+              <p class="text-[10px] uppercase font-bold text-on-surface-muted">Trial &rarr; Paid</p>
+              <p class="font-data-mono font-bold text-base text-primary mt-0.5">{{ overview.analytics?.trialToPaidPercent ?? 0 }}%</p>
+            </div>
+            <div class="p-2.5 rounded-xl bg-surface-dim/70 border border-border-card">
+              <p class="text-[10px] uppercase font-bold text-on-surface-muted">MRR Collected</p>
+              <p class="font-data-mono font-bold text-sm text-on-surface mt-0.5">{{ overview.analytics?.mrrCollectionRatePercent ?? 100 }}%</p>
+            </div>
+            <div class="p-2.5 rounded-xl bg-surface-dim/70 border border-border-card">
+              <p class="text-[10px] uppercase font-bold text-on-surface-muted">Agent Cut (15%)</p>
+              <p class="font-data-mono font-bold text-sm text-tertiary mt-0.5">
+                K{{ Number(overview.analytics?.estimatedAgentCommissionThisMonth || 0).toLocaleString() }}
+                <span class="text-[10px] text-on-surface-muted font-normal">({{ overview.analytics?.referredLandlordsCount ?? 0 }})</span>
+              </p>
+            </div>
           </div>
         </div>
       </div>
