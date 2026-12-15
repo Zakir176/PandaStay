@@ -1,6 +1,6 @@
 <script setup>
 import { ref, watch, computed } from 'vue'
-import { useStore } from '../lib/store'
+import { useStore, parseAmountInput } from '../lib/store'
 import BedIcon from './BedIcon.vue'
 
 const props = defineProps({
@@ -86,7 +86,10 @@ const handleSave = async () => {
       roomId: props.room.id,
       roomNumber: editRoomNumber.value.trim(),
       capacity: editCapacity.value,
-      bedUpdates: editBeds.value
+      bedUpdates: editBeds.value.map((b) => ({
+        ...b,
+        rent_amount: parseAmountInput(b.rent_amount, 2500)
+      }))
     })
 
     emit('roomUpdated', updated)
@@ -230,11 +233,11 @@ const handleDelete = async () => {
                 <div class="flex items-center gap-1">
                   <span class="text-[11px] text-on-surface-variant font-data-mono">ZMW</span>
                   <input 
-                    v-model.number="bed.rent_amount"
-                    type="number"
-                    step="50"
+                    v-model="bed.rent_amount"
+                    type="text"
+                    inputmode="decimal"
                     placeholder="Rent"
-                    class="w-20 px-2 py-1 text-xs rounded-lg border border-border-card bg-surface text-on-surface font-data-mono font-bold focus:border-primary focus:outline-none transition-all"
+                    class="w-24 px-2 py-1 text-xs rounded-lg border border-border-card bg-surface text-on-surface font-data-mono font-bold focus:border-primary focus:outline-none transition-all"
                   />
                 </div>
 
