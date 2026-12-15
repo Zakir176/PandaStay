@@ -3,6 +3,7 @@ import { ref, computed, onMounted } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { useAuth, initAuth } from '../lib/auth'
 import { useStore } from '../lib/store'
+import { restoreSavedTheme } from '../lib/theme'
 import { AuthModal } from '../components'
 import { getInitials } from '../utils/formatters'
 import { getPropertyTerms } from '../lib/propertyTerminology'
@@ -17,6 +18,7 @@ const isAuthModalOpen = ref(false)
 const isMobileMenuOpen = ref(false)
 
 onMounted(() => {
+  restoreSavedTheme()
   initAuth()
 })
 
