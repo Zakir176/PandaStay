@@ -12,6 +12,7 @@ const isLoading = ref(false)
 const authError = ref(null)
 
 let authInitPromise = null
+let lastSyncedUserId = null
 
 // Load profile from platform_admins, landlords, or tenants table (strict role verification from DB)
 const loadProfile = async (user) => {
@@ -190,23 +191,43 @@ export const initAuth = () => {
         const { data: { session }, error } = await supabase.auth.getSession()
         if (session?.user && !error) {
           currentUser.value = session.user
+          lastSyncedUserId = session.user.id
           await loadProfile(session.user)
         } else {
           currentUser.value = null
           currentRole.value = null
           userProfile.value = null
+          lastSyncedUserId = null
         }
 
         supabase.auth.onAuthStateChange(async (event, session) => {
-          if (session?.user) {
+          const nextUserId = session?.user?.id || null
+
+          // Ignore tab-focus token refreshes and duplicate SIGNED_IN callbacks for the same user
+          // so switching browser tabs never triggers full-page skeleton reloads.
+          if (
+            (event === 'TOKEN_REFRESHED' || event === 'INITIAL_SESSION' || event === 'SIGNED_IN') &&
+            nextUserId &&
+            nextUserId === lastSyncedUserId &&
+            currentRole.value !== null
+          ) {
             currentUser.value = session.user
+            return
+          }
+
+          if (session?.user) {
+            const isSameUser = nextUserId === lastSyncedUserId
+            currentUser.value = session.user
+            lastSyncedUserId = nextUserId
             await loadProfile(session.user)
+            await syncWithSupabase({ silent: isSameUser })
           } else {
             currentUser.value = null
             currentRole.value = null
             userProfile.value = null
+            lastSyncedUserId = null
+            await syncWithSupabase({ silent: true })
           }
-          await syncWithSupabase()
         })
       } catch (err) {
         console.warn('Auth initialization warning:', err)
@@ -219,6 +240,57 @@ export const initAuth = () => {
     })()
   }
   return authInitPromise
+}
+
+/**
+ * Extracts an exact rate-limit wait duration (in seconds) from Supabase Auth 429 errors.
+ */
+export function parseRateLimitCooldownSeconds(error) {
+  const status = error?.status
+  const code = String(error?.code || '').toLowerCase()
+  const rawMsg = typeof error === 'string'
+    ? error.trim()
+    : typeof error?.message === 'string'
+      ? error.message.trim()
+      : ''
+  const normalized = rawMsg.toLowerCase()
+
+  const isRateLimit =
+    status === 429 ||
+    code === 'over_email_send_rate_limit' ||
+    code === 'over_request_rate_limit' ||
+    normalized.includes('rate limit') ||
+    normalized.includes('too many') ||
+    normalized.includes('only request this after')
+
+  if (!isRateLimit) return 0
+
+  // Match explicit seconds ("after 48 seconds", "in 60s")
+  const secMatch = normalized.match(/(\d+)\s*(?:second|sec|s\b)/)
+  if (secMatch) return Math.max(15, Number(secMatch[1]))
+
+  // Match explicit minutes ("after 5 minutes", "in 15 min")
+  const minMatch = normalized.match(/(\d+)\s*(?:minute|min)/)
+  if (minMatch) return Math.max(60, Number(minMatch[1]) * 60)
+
+  // Match explicit hours ("after 1 hour")
+  const hrMatch = normalized.match(/(\d+)\s*(?:hour|hr)/)
+  if (hrMatch) return Number(hrMatch[1]) * 3600
+
+  // Supabase Auth defaults: email send cooldown is 60s (or 5 min on repeated abuse)
+  if (code === 'over_email_send_rate_limit' || normalized.includes('email rate limit')) {
+    return 60
+  }
+  return 300 // 5 minutes default for repeated auth attempts
+}
+
+export function formatCooldownDuration(seconds) {
+  const s = Math.max(1, Math.ceil(Number(seconds) || 0))
+  if (s < 60) return `${s} second${s === 1 ? '' : 's'}`
+  const mins = Math.ceil(s / 60)
+  if (mins < 60) return `${mins} minute${mins === 1 ? '' : 's'}`
+  const hrs = Math.ceil(mins / 60)
+  return `${hrs} hour${hrs === 1 ? '' : 's'}`
 }
 
 // Translate raw Supabase/network errors into clear, human-readable messages
@@ -235,13 +307,9 @@ export function formatAuthError(error, fallback = 'Something went wrong. Please 
   const normalized = rawMsg.toLowerCase()
   const isOpaque = !rawMsg || rawMsg === '{}' || rawMsg === '[]' || rawMsg === '[object Object]'
 
-  if (
-    status === 429 ||
-    code === 'over_email_send_rate_limit' ||
-    normalized.includes('rate limit') ||
-    normalized.includes('too many')
-  ) {
-    return 'Too many attempts. Please wait a few minutes and try again.'
+  const waitSec = parseRateLimitCooldownSeconds(error)
+  if (waitSec > 0) {
+    return `Too many attempts. Please wait ${formatCooldownDuration(waitSec)} before trying again.`
   }
 
   if (
@@ -297,16 +365,18 @@ export const useAuth = () => {
       })
 
       if (error || !data?.user) {
+        const rateLimitSeconds = parseRateLimitCooldownSeconds(error)
         authError.value = formatAuthError(error, 'Incorrect email or password. Please try again.')
-        return { success: false, error: authError.value }
+        return { success: false, error: authError.value, rateLimitSeconds }
       }
 
       currentUser.value = data.user
       await loadProfile(data.user)
       return { success: true, user: data.user }
     } catch (err) {
+      const rateLimitSeconds = parseRateLimitCooldownSeconds(err)
       authError.value = formatAuthError(err, 'Unable to sign in right now. Please try again.')
-      return { success: false, error: authError.value }
+      return { success: false, error: authError.value, rateLimitSeconds }
     } finally {
       isLoading.value = false
     }
@@ -324,7 +394,7 @@ export const useAuth = () => {
         email: cleanEmail,
         password,
         options: {
-          emailRedirectTo: redirectOrigin,
+          emailRedirectTo: redirectOrigin ? `${redirectOrigin}/?verified=1` : undefined,
           data: {
             name: String(name || '').trim(),
             phone: String(phone || '').trim(),
@@ -335,8 +405,9 @@ export const useAuth = () => {
       })
 
       if (error) {
+        const rateLimitSeconds = parseRateLimitCooldownSeconds(error)
         authError.value = formatAuthError(error, 'Unable to create your account right now. Please try again.')
-        return { success: false, error: authError.value }
+        return { success: false, error: authError.value, rateLimitSeconds }
       }
 
       if (!data?.user) {
@@ -378,8 +449,9 @@ export const useAuth = () => {
         requiresEmailConfirmation: false
       }
     } catch (err) {
+      const rateLimitSeconds = parseRateLimitCooldownSeconds(err)
       authError.value = formatAuthError(err, 'Unable to create your account right now. Please try again.')
-      return { success: false, error: authError.value }
+      return { success: false, error: authError.value, rateLimitSeconds }
     } finally {
       isLoading.value = false
     }
@@ -393,14 +465,15 @@ export const useAuth = () => {
       const { error } = await supabase.auth.signInWithOtp({
         email: email.trim(),
         options: {
-          emailRedirectTo: typeof window !== 'undefined' ? window.location.origin : undefined
+          emailRedirectTo: typeof window !== 'undefined' ? `${window.location.origin}/?verified=1` : undefined
         }
       })
       if (error) throw error
       return { success: true, message: 'Magic link dispatched to your inbox!' }
     } catch (err) {
+      const rateLimitSeconds = parseRateLimitCooldownSeconds(err)
       authError.value = formatAuthError(err, 'Could not send magic link right now. Please try again.')
-      return { success: false, error: authError.value }
+      return { success: false, error: authError.value, rateLimitSeconds }
     } finally {
       isLoading.value = false
     }
@@ -425,8 +498,9 @@ export const useAuth = () => {
         message: `Password reset link sent to ${cleanEmail}. Check your inbox to set a new password.`
       }
     } catch (err) {
+      const rateLimitSeconds = parseRateLimitCooldownSeconds(err)
       authError.value = formatAuthError(err, 'Could not send a password reset email right now. Please try again.')
-      return { success: false, error: authError.value }
+      return { success: false, error: authError.value, rateLimitSeconds }
     } finally {
       isLoading.value = false
     }
