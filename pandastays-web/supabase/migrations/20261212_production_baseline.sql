@@ -698,6 +698,20 @@ CREATE POLICY "tenants_landlord_select" ON public.tenants FOR SELECT TO authenti
 CREATE POLICY "tenants_landlord_insert" ON public.tenants FOR INSERT TO authenticated
   WITH CHECK (EXISTS (SELECT 1 FROM public.landlords WHERE id = auth.uid()));
 
+CREATE POLICY "tenants_landlord_update" ON public.tenants FOR UPDATE TO authenticated
+  USING (id IN (SELECT public.my_landlord_tenant_ids()))
+  WITH CHECK (id IN (SELECT public.my_landlord_tenant_ids()));
+
+CREATE POLICY "tenants_landlord_delete" ON public.tenants FOR DELETE TO authenticated
+  USING (
+    id IN (SELECT public.my_landlord_tenant_ids())
+    AND NOT EXISTS (
+      SELECT 1 FROM public.tenancies tc
+      WHERE tc.tenant_id = public.tenants.id
+        AND tc.status = 'active'
+    )
+  );
+
 -- Tenancies
 CREATE POLICY "tenancies_landlord_all" ON public.tenancies FOR ALL TO authenticated
   USING (bed_space_id IN (SELECT public.my_landlord_bed_ids()))
@@ -756,8 +770,10 @@ GRANT SELECT, INSERT ON public.landlords TO authenticated;
 GRANT UPDATE (name, phone, whatsapp_reminder_days_before) ON public.landlords TO authenticated;
 
 REVOKE UPDATE ON public.tenants FROM anon, authenticated;
-GRANT SELECT, INSERT ON public.tenants TO authenticated;
+REVOKE DELETE ON public.tenants FROM anon, authenticated;
+GRANT SELECT, INSERT, DELETE ON public.tenants TO authenticated;
 GRANT UPDATE (name, phone, id_number, date_of_birth, emergency_contact_name, emergency_contact_phone) ON public.tenants TO authenticated;
+GRANT UPDATE (email) ON public.tenants TO authenticated;
 
 GRANT SELECT, INSERT ON public.reminder_log TO authenticated;
 
