@@ -1,7 +1,7 @@
 <script setup>
 import { ref, computed, watch, onMounted } from 'vue'
 import QRCode from 'qrcode'
-import { openPrintReceipt, generateDigitalHash } from '../lib/receiptPrinter.js'
+import { openPrintReceipt } from '../lib/receiptPrinter.js'
 
 const props = defineProps({
   receipt: {
@@ -10,7 +10,11 @@ const props = defineProps({
   },
   propertyName: {
     type: String,
-    default: 'Boarding House'
+    default: 'Property'
+  },
+  propertyCity: {
+    type: String,
+    default: 'Republic of Zambia'
   },
   showActions: {
     type: Boolean,
@@ -43,12 +47,24 @@ const verificationToken = computed(() => {
   return props.receipt?.verification_token || ''
 })
 
-const isPaid = computed(() => (props.receipt?.status || '').toLowerCase() === 'success')
+const isPaid = computed(() => {
+  const s = (props.receipt?.status || 'success').toLowerCase()
+  return s === 'success' || s === 'paid'
+})
+
 const statusLabel = computed(() => {
-  const s = (props.receipt?.status || '').toLowerCase()
-  if (s === 'success') return 'VERIFIED PAID'
-  if (s) return s.toUpperCase().replace('_', ' ')
-  return 'UNVERIFIED'
+  const s = (props.receipt?.status || 'success').toLowerCase()
+  if (s === 'success' || s === 'paid') return 'VERIFIED PAID'
+  return s.toUpperCase().replace(/_/g, ' ')
+})
+
+const billingPeriodLabel = computed(() => {
+  const raw = props.receipt?.paid_at || ''
+  const parsed = raw ? new Date(raw) : new Date()
+  if (!Number.isNaN(parsed.getTime())) {
+    return parsed.toLocaleDateString('en-ZM', { month: 'long', year: 'numeric' })
+  }
+  return 'Current Billing Cycle'
 })
 
 const verificationCode = computed(() => {
@@ -66,7 +82,6 @@ const verifyUrl = computed(() => {
   return `${origin}/verify/${encodeURIComponent(recordId.value)}`
 })
 
-// Generate crisp QR code
 const generateQRCode = async () => {
   if (!props.receipt) return
   try {
@@ -74,7 +89,7 @@ const generateQRCode = async () => {
       width: 240,
       margin: 1,
       color: {
-        dark: '#0A6640', // Deep emerald
+        dark: '#0A6640',
         light: '#FFFFFF'
       },
       errorCorrectionLevel: 'M'
@@ -89,7 +104,7 @@ onMounted(generateQRCode)
 
 const copyReceiptNumber = () => {
   if (!recordId.value) return
-  navigator.clipboard.writeText(recordId.value)
+  navigator.clipboard?.writeText(recordId.value)
   isCopied.value = true
   setTimeout(() => {
     isCopied.value = false
@@ -110,41 +125,35 @@ const handleDownloadPdf = async () => {
 </script>
 
 <template>
-  <div class="receipt-executive-wrapper w-full max-w-xl mx-auto text-left px-1 sm:px-0">
-    
-    <!-- Top Success State Header with Bouncing Success Badge -->
-    <div class="text-center pb-3 pt-1">
-      <div class="w-11 h-11 sm:w-12 sm:h-12 rounded-full bg-emerald-100 text-emerald-700 mx-auto flex items-center justify-center mb-1.5 animate-bounce shadow-xs">
-        <span class="material-symbols-outlined text-2xl font-bold">verified</span>
+  <div class="receipt-executive-wrapper w-full max-w-xl mx-auto text-left">
+    <!-- Top Success State Header -->
+    <div class="text-center pb-2.5 pt-0.5 px-2">
+      <div class="w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-emerald-100 text-emerald-700 mx-auto flex items-center justify-center mb-1.5 shadow-xs">
+        <span class="material-symbols-outlined text-xl sm:text-2xl font-bold">verified</span>
       </div>
-      <h3 class="font-bold text-sm sm:text-base text-on-surface">Payment Reconciled & Confirmed</h3>
-      <p class="text-xs text-on-surface-variant mt-0.5">Official Accommodation Voucher Issued</p>
+      <h3 class="font-bold text-sm sm:text-base text-on-surface">Payment Reconciled &amp; Confirmed</h3>
+      <p class="text-xs text-on-surface-variant mt-0.5">Official Rent Payment Voucher</p>
     </div>
 
     <!-- Executive Printable Voucher Card -->
-    <div class="bg-surface rounded-xl sm:rounded-2xl border border-border-card shadow-xl overflow-hidden print:shadow-none print:border-black/30">
-      
-      <!-- Branded Header Banner (Deep Emerald Accent with Decorative Rings) -->
-      <div class="relative bg-linear-to-br from-[#0A6640] to-[#064E3B] text-white p-4.5 sm:p-7 overflow-hidden">
-        <!-- Decorative semi-transparent backdrop rings -->
-        <div class="absolute -top-8 -right-8 w-36 h-36 rounded-full bg-white/10 pointer-events-none"></div>
-        <div class="absolute -bottom-10 right-14 w-28 h-28 rounded-full bg-white/5 pointer-events-none"></div>
+    <div class="bg-surface rounded-2xl border border-border-card shadow-xl overflow-hidden print:shadow-none print:border-black/30">
+      <!-- Branded Header Banner -->
+      <div class="relative bg-linear-to-br from-[#0A6640] to-[#064E3B] text-white p-4 sm:p-6 overflow-hidden">
+        <div class="absolute -top-8 -right-8 w-32 h-32 rounded-full bg-white/10 pointer-events-none"></div>
+        <div class="absolute -bottom-10 right-14 w-24 h-24 rounded-full bg-white/5 pointer-events-none"></div>
 
-        <div class="relative z-10 flex flex-wrap items-center justify-between gap-2.5 mb-2.5">
-          <div class="flex items-center gap-2">
-            <div class="w-8 h-8 rounded-lg bg-white/15 border border-white/25 text-white flex items-center justify-center font-bold text-xs shadow-xs">
+        <div class="relative z-10 flex flex-wrap items-center justify-between gap-2 mb-2.5">
+          <div class="flex items-center gap-2 min-w-0">
+            <div class="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-white/15 border border-white/25 text-white flex items-center justify-center font-bold text-xs shrink-0">
               PS
             </div>
-            <div>
-              <span class="text-xs font-bold uppercase tracking-wider text-emerald-200">
-                PandaStays &bull; Student Housing PropTech
-              </span>
-            </div>
+            <span class="text-[11px] sm:text-xs font-bold uppercase tracking-wider text-emerald-200 truncate">
+              PandaStays &bull; Property Ledger
+            </span>
           </div>
 
-          <!-- Dynamic Status Pill -->
-          <span 
-            class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wide shrink-0"
+          <span
+            class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold uppercase tracking-wide shrink-0"
             :class="isPaid ? 'bg-emerald-500/20 border border-emerald-400/40 text-emerald-200' : 'bg-amber-500/20 border border-amber-400/40 text-amber-200'"
           >
             <span class="w-1.5 h-1.5 rounded-full" :class="isPaid ? 'bg-emerald-400 animate-pulse' : 'bg-amber-400'"></span>
@@ -152,120 +161,120 @@ const handleDownloadPdf = async () => {
           </span>
         </div>
 
-        <h2 class="text-xl sm:text-2xl font-bold tracking-tight text-white relative z-10">
+        <h2 class="text-lg sm:text-2xl font-bold tracking-tight text-white relative z-10 leading-snug">
           {{ title }}
         </h2>
-        <p class="text-xs sm:text-sm text-emerald-100/90 mt-0.5 relative z-10">
-          {{ propertyName }} &bull; Lusaka, Republic of Zambia
+        <p class="text-xs sm:text-sm text-emerald-100/90 mt-0.5 relative z-10 truncate">
+          {{ propertyName }} &bull; {{ propertyCity }}
         </p>
       </div>
 
       <!-- Reference Code Strip -->
-      <div class="bg-emerald-50 border-b border-emerald-100 px-4 sm:px-7 py-2.5 flex flex-wrap items-center justify-between gap-1.5 text-sm font-data-mono">
-        <div class="flex items-center gap-2">
-          <span class="text-emerald-900 font-bold tracking-wide">#{{ recordId }}</span>
-          <button 
+      <div class="bg-emerald-50 border-b border-emerald-100 px-3.5 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm font-data-mono">
+        <div class="flex items-center gap-1.5 min-w-0">
+          <span class="text-emerald-900 font-bold tracking-wide break-all">#{{ recordId }}</span>
+          <button
+            type="button"
             @click="copyReceiptNumber"
-            class="text-emerald-700 hover:text-emerald-900 transition-colors p-0.5 rounded cursor-pointer"
+            class="text-emerald-700 hover:text-emerald-900 transition-colors p-0.5 rounded cursor-pointer shrink-0"
             title="Copy Reference Code"
           >
-            <span class="material-symbols-outlined text-[16px]">
+            <span class="material-symbols-outlined text-[15px]">
               {{ isCopied ? 'done' : 'content_copy' }}
             </span>
           </button>
         </div>
-        <span class="text-emerald-700 text-xs">
+        <span class="text-emerald-700 text-[11px] sm:text-xs shrink-0">
           Issued: {{ receipt?.paid_at || new Date().toISOString().replace('T', ' ').slice(0, 16) }}
         </span>
       </div>
 
       <!-- Content Body -->
-      <div class="p-4 sm:p-7 space-y-4">
-        
-        <!-- Highlight Item/Date Card -->
-        <div class="bg-surface-container-low border border-border-card rounded-xl p-3.5 sm:p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2.5 sm:gap-4">
-          <div class="flex-1">
-            <span class="text-xs uppercase font-bold text-on-surface-muted tracking-wider block">Allocated Space</span>
-            <div class="font-bold text-sm sm:text-base text-on-surface mt-0.5">{{ receipt?.bed_label || 'Standard Bed-Space' }}</div>
-            <div class="text-xs sm:text-sm text-on-surface-variant">{{ propertyName }}</div>
+      <div class="p-3.5 sm:p-6 space-y-3.5 sm:space-y-4">
+        <!-- Highlight Space / Period Card -->
+        <div class="bg-surface-container-low border border-border-card rounded-xl p-3 sm:p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2.5 sm:gap-4">
+          <div class="flex-1 min-w-0 w-full">
+            <span class="text-[11px] uppercase font-bold text-on-surface-muted tracking-wider block">Allocated Space</span>
+            <div class="font-bold text-sm sm:text-base text-on-surface mt-0.5 truncate">{{ receipt?.bed_label || 'Assigned Unit / Space' }}</div>
+            <div class="text-xs text-on-surface-variant truncate">{{ propertyName }}</div>
           </div>
-          <div class="hidden sm:block w-px h-9 bg-border-card"></div>
+          <div class="hidden sm:block w-px h-9 bg-border-card shrink-0"></div>
           <div class="block sm:hidden w-full h-px bg-border-card/60"></div>
-          <div class="sm:text-right">
-            <span class="text-xs uppercase font-bold text-on-surface-muted tracking-wider block">Residency Term</span>
-            <div class="font-bold text-sm text-primary mt-0.5">Term 1 2026</div>
-            <div class="text-xs text-on-surface-muted">Monthly Lease</div>
+          <div class="sm:text-right w-full sm:w-auto shrink-0">
+            <span class="text-[11px] uppercase font-bold text-on-surface-muted tracking-wider block">Billing Period</span>
+            <div class="font-bold text-sm text-primary mt-0.5">{{ billingPeriodLabel }}</div>
+            <div class="text-[11px] text-on-surface-muted">Verified Lease Entry</div>
           </div>
         </div>
 
         <!-- Structured Data Sections -->
         <div>
-          <span class="text-xs font-bold uppercase tracking-wider text-on-surface-muted block mb-2">
-            Tenancy & Payment Record
+          <span class="text-[11px] font-bold uppercase tracking-wider text-on-surface-muted block mb-2">
+            Tenancy &amp; Payment Record
           </span>
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 sm:gap-3 text-sm">
-            <div class="p-3 rounded-lg bg-surface-container border border-border-card">
-              <span class="text-xs uppercase font-bold text-on-surface-muted block">Resident Tenant</span>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 sm:gap-2.5 text-xs sm:text-sm">
+            <div class="p-2.5 sm:p-3 rounded-lg bg-surface-container border border-border-card min-w-0">
+              <span class="text-[11px] uppercase font-bold text-on-surface-muted block">Tenant / Payer</span>
               <span class="font-bold text-on-surface mt-0.5 block truncate">
                 {{ receipt?.tenant_name || receipt?.tenant?.name || 'Resident' }}
               </span>
             </div>
-            <div class="p-3 rounded-lg bg-surface-container border border-border-card">
-              <span class="text-xs uppercase font-bold text-on-surface-muted block">Payment Channel</span>
+            <div class="p-2.5 sm:p-3 rounded-lg bg-surface-container border border-border-card min-w-0">
+              <span class="text-[11px] uppercase font-bold text-on-surface-muted block">Payment Channel</span>
               <span class="font-semibold text-on-surface mt-0.5 block truncate">
-                {{ receipt?.method_label || 'MTN Mobile Money' }}
+                {{ receipt?.method_label || 'Mobile Money' }}
               </span>
             </div>
-            <div class="p-3 rounded-lg bg-surface-container border border-border-card">
-              <span class="text-xs uppercase font-bold text-on-surface-muted block">Gateway Reference</span>
-              <span class="font-data-mono text-xs text-on-surface mt-0.5 block truncate">
+            <div class="p-2.5 sm:p-3 rounded-lg bg-surface-container border border-border-card min-w-0">
+              <span class="text-[11px] uppercase font-bold text-on-surface-muted block">Gateway Reference</span>
+              <span class="font-data-mono text-xs text-on-surface mt-0.5 block break-all sm:truncate">
                 {{ receipt?.gateway_reference || 'MANUAL-REC' }}
               </span>
             </div>
-            <div class="p-3 rounded-lg bg-surface-container border border-border-card">
-              <span class="text-xs uppercase font-bold text-on-surface-muted block">Verification Status</span>
-              <span class="font-semibold text-primary mt-0.5 block">Cleared & Reconciled</span>
+            <div class="p-2.5 sm:p-3 rounded-lg bg-surface-container border border-border-card min-w-0">
+              <span class="text-[11px] uppercase font-bold text-on-surface-muted block">Verification Status</span>
+              <span class="font-semibold text-primary mt-0.5 block">Cleared &amp; Reconciled</span>
             </div>
           </div>
         </div>
 
         <!-- High-Contrast Total Box -->
-        <div class="bg-hero-dark text-white rounded-xl p-4 sm:p-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2.5 shadow-xs">
-          <div>
-            <span class="text-xs font-bold uppercase tracking-wider text-neutral-400 block mb-0.5">
+        <div class="bg-hero-dark text-white rounded-xl p-3.5 sm:p-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 shadow-xs">
+          <div class="min-w-0">
+            <span class="text-[11px] font-bold uppercase tracking-wider text-neutral-400 block mb-0.5">
               Total Kwacha Amount Paid
             </span>
-            <div class="text-xs text-emerald-400 font-medium">Reconciled via Lenco STK Push</div>
+            <div class="text-xs text-emerald-400 font-medium">Reconciled on PandaStays Ledger</div>
           </div>
-          <div class="text-2xl sm:text-3xl font-bold font-data-mono text-white">
-            <span class="text-sm text-neutral-400 font-semibold mr-1">ZMW</span>{{ formattedAmount }}
+          <div class="text-xl sm:text-3xl font-bold font-data-mono text-white break-all">
+            <span class="text-xs sm:text-sm text-neutral-400 font-semibold mr-1">ZMW</span>{{ formattedAmount }}
           </div>
         </div>
 
         <!-- Dedicated "Scan to Verify" Card -->
-        <div class="p-3.5 sm:p-4 rounded-xl bg-surface-container border border-border-card flex flex-col sm:flex-row items-center sm:items-start text-center sm:text-left gap-3.5 sm:gap-4 overflow-hidden w-full">
-          <div class="shrink-0 w-20 h-20 sm:w-22 sm:h-22 bg-white p-1 rounded-lg border border-border-card flex items-center justify-center mx-auto sm:mx-0 shadow-2xs">
+        <div class="p-3 sm:p-4 rounded-xl bg-surface-container border border-border-card flex flex-col sm:flex-row items-center sm:items-start text-center sm:text-left gap-3 sm:gap-4 overflow-hidden w-full">
+          <div class="shrink-0 w-24 h-24 sm:w-22 sm:h-22 bg-white p-1.5 rounded-lg border border-border-card flex items-center justify-center mx-auto sm:mx-0 shadow-2xs">
             <img v-if="qrDataUrl" :src="qrDataUrl" alt="Scannable Verification QR Code" class="w-full h-full object-contain" />
             <span v-else class="material-symbols-outlined animate-spin text-primary">sync</span>
           </div>
           <div class="flex-1 space-y-1.5 w-full min-w-0 overflow-hidden">
             <div class="flex items-center justify-center sm:justify-start gap-1.5 text-sm font-bold text-[#0A6640]">
               <span class="material-symbols-outlined text-[18px]">qr_code_scanner</span>
-              <span>Scan to Verify</span>
+              <span>Scan to Verify Online</span>
             </div>
-            <p class="text-xs sm:text-sm text-on-surface-variant leading-relaxed">
-              Scan with any mobile camera to verify this accommodation payment directly against the PandaStays registry.
+            <p class="text-xs text-on-surface-variant leading-relaxed">
+              Scan with any phone camera to open the live PandaStays Registry Certificate and confirm this receipt has not been altered.
             </p>
             <div class="bg-surface p-2 rounded-lg border border-border-card/80 space-y-0.5">
-              <a 
-                :href="verifyUrl" 
-                target="_blank" 
-                class="font-data-mono text-xs text-[#0A6640] hover:underline font-semibold block truncate"
+              <a
+                :href="verifyUrl"
+                target="_blank"
+                class="font-data-mono text-[11px] sm:text-xs text-[#0A6640] hover:underline font-semibold block truncate"
                 :title="verifyUrl"
               >
                 {{ verifyUrl }}
               </a>
-              <div class="font-data-mono text-[11px] text-on-surface-muted truncate" :title="verificationCode">
+              <div class="font-data-mono text-[10px] sm:text-[11px] text-on-surface-muted truncate" :title="verificationCode">
                 {{ verificationCode }}
               </div>
             </div>
@@ -273,16 +282,19 @@ const handleDownloadPdf = async () => {
         </div>
 
         <!-- Official Footer -->
-        <div class="pt-1 text-center text-xs text-on-surface-muted leading-relaxed">
-          <p>Official payment voucher issued by <a href="https://pandastays.net" target="_blank" class="text-primary font-medium hover:underline">PandaStays Housing Management</a>.</p>
+        <div class="pt-1 text-center text-[11px] sm:text-xs text-on-surface-muted leading-relaxed">
+          <p>
+            Official payment voucher issued via
+            <a href="https://pandastays.net" target="_blank" class="text-primary font-medium hover:underline">pandastays.net</a>.
+          </p>
           <p>&copy; 2026 PandaStays Technologies Ltd.</p>
         </div>
-
       </div>
 
       <!-- Action Buttons -->
-      <div v-if="showActions" class="p-3.5 sm:p-4 bg-surface-container border-t border-border-card flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5 sm:gap-3 print:hidden">
+      <div v-if="showActions" class="p-3 sm:p-4 bg-surface-container border-t border-border-card flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2 sm:gap-3 print:hidden">
         <button
+          type="button"
           @click="handleDownloadPdf"
           :disabled="isPrinting"
           class="btn-pill-primary text-xs sm:text-sm py-2.5 px-4 flex-1 justify-center cursor-pointer shadow-xs w-full sm:w-auto"
@@ -293,13 +305,13 @@ const handleDownloadPdf = async () => {
         </button>
 
         <button
+          type="button"
           @click="$emit('close')"
           class="btn-pill-outline text-xs sm:text-sm py-2.5 px-5 justify-center cursor-pointer w-full sm:w-auto"
         >
           <span>Done</span>
         </button>
       </div>
-
     </div>
   </div>
 </template>
