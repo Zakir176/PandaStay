@@ -1,12 +1,14 @@
 <script setup>
-import { ref, onMounted, onUnmounted, watch } from 'vue'
+import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import AuthModal from '../components/AuthModal.vue'
 import BrandLogo from '../components/BrandLogo.vue'
-import { applyTheme } from '../lib/theme'
+import { applyTheme, restoreSavedTheme } from '../lib/theme'
 import { useAuth } from '../lib/auth'
+import { supabase } from '../lib/supabaseClient'
 import {
   PRICING_PLANS,
+  RESIDENTIAL_PRICING_PLANS,
   LAUNCH_OFFER,
   CONTACT_INFO,
   buildPlanWhatsAppUrl,
@@ -15,13 +17,25 @@ import {
 
 const router = useRouter()
 const route = useRoute()
-const { isAuthenticated } = useAuth()
+const { isAuthenticated, currentRole, accountStatus, isLoading: authLoading, refreshProfile } = useAuth()
+
 const isScrolled = ref(false)
 const isMobileNavOpen = ref(false)
 const isAuthModalOpen = ref(false)
 const authInitialRole = ref('landlord')
 const isInitialLoading = ref(true)
 const loadingPortal = ref(null)
+
+// Dual-Mode Preview & Pricing Switchers ('boarding_house' | 'residential')
+const heroPreviewMode = ref('boarding_house')
+const pricingMode = ref('boarding_house')
+
+// Email Verification / Magic Link Callback Banner
+const verificationNotice = ref(null) // { type: 'success' | 'info' | 'error', title, message }
+
+const activePricingPlans = computed(() =>
+  pricingMode.value === 'residential' ? RESIDENTIAL_PRICING_PLANS : PRICING_PLANS
+)
 
 let loaderTimer = null
 
@@ -34,35 +48,134 @@ const openAuth = (role = 'landlord') => {
   isAuthModalOpen.value = true
 }
 
+const redirectAuthenticatedUser = () => {
+  if (!isAuthenticated.value) return false
+  if (currentRole.value === 'platform_admin') {
+    router.replace('/admin')
+    return true
+  }
+  if (currentRole.value === 'tenant') {
+    router.replace('/tenant/portal')
+    return true
+  }
+  if (currentRole.value === 'landlord') {
+    if (accountStatus.value === 'on_hold' || accountStatus.value === 'suspended') {
+      router.replace('/account-held')
+      return true
+    }
+    router.replace('/app')
+    return true
+  }
+  if (!authLoading.value) {
+    router.replace('/account-pending')
+    return true
+  }
+  return false
+}
+
 const handlePortalClick = (role = 'landlord') => {
   if (isAuthenticated.value) {
     loadingPortal.value = role
-    if (role === 'landlord') {
-      router.push('/app').finally(() => { loadingPortal.value = null })
-    } else {
-      router.push('/tenant/portal').finally(() => { loadingPortal.value = null })
-    }
+    const target =
+      currentRole.value === 'platform_admin'
+        ? '/admin'
+        : currentRole.value === 'tenant'
+          ? '/tenant/portal'
+          : role === 'tenant'
+            ? '/tenant/portal'
+            : '/app'
+    router.push(target).finally(() => {
+      loadingPortal.value = null
+    })
   } else {
     openAuth(role)
   }
 }
 
-onMounted(() => {
-  applyTheme('Forest')
+const handleEmailAuthCallback = async () => {
+  if (typeof window === 'undefined') return
+
+  const hashStr = window.location.hash || ''
+  const hashParams = new URLSearchParams(hashStr.startsWith('#') ? hashStr.slice(1) : hashStr)
+  const queryVerified = route.query?.verified === '1'
+  const queryCode = typeof route.query?.code === 'string' ? route.query.code : ''
+  const hashType = hashParams.get('type') || ''
+  const hashAccessToken = hashParams.get('access_token') || ''
+  const callbackError =
+    hashParams.get('error_description') ||
+    (typeof route.query?.error_description === 'string' ? route.query.error_description : '')
+
+  if (callbackError) {
+    isInitialLoading.value = false
+    verificationNotice.value = {
+      type: 'error',
+      title: 'Verification link expired or invalid',
+      message: `${callbackError.replace(/\+/g, ' ')}. Please request a fresh link or sign in below.`
+    }
+    window.history.replaceState({}, document.title, window.location.pathname)
+    return
+  }
+
+  const isAuthCallback = Boolean(queryVerified || queryCode || hashAccessToken || hashType === 'signup' || hashType === 'magiclink')
+  if (!isAuthCallback) return
+
+  isInitialLoading.value = false
+
+  // If PKCE code is in query, exchange it for an active session cleanly
+  if (queryCode) {
+    try {
+      await supabase.auth.exchangeCodeForSession(queryCode)
+    } catch (err) {
+      console.warn('Auth code exchange notice:', err?.message)
+    }
+  }
+
+  // Wait briefly for Supabase session hydration
+  const { data } = await supabase.auth.getSession()
+  if (data?.session?.user) {
+    await refreshProfile()
+    verificationNotice.value = {
+      type: 'success',
+      title: 'Email Verified — Signing You In!',
+      message: `Welcome, ${data.session.user.email}. Redirecting you to your PandaStays workspace...`
+    }
+    window.history.replaceState({}, document.title, window.location.pathname)
+    setTimeout(() => {
+      redirectAuthenticatedUser()
+    }, 900)
+  } else {
+    // Verified in another browser/device without local session
+    verificationNotice.value = {
+      type: 'success',
+      title: 'Email Verified Successfully!',
+      message: 'Your email address has been confirmed. Sign in below to enter your portal.'
+    }
+    window.history.replaceState({}, document.title, window.location.pathname)
+    openAuth('landlord')
+  }
+}
+
+onMounted(async () => {
+  // Preview Forest theme on Landing Page WITHOUT overwriting user's saved theme preference
+  applyTheme('Forest', null, { persist: false })
   window.addEventListener('scroll', handleScroll)
+
+  await handleEmailAuthCallback()
+
   if (route.query.auth_required) {
     isInitialLoading.value = false
     openAuth(route.query.restricted === 'tenant_only' ? 'tenant' : 'landlord')
-  } else {
+  } else if (isInitialLoading.value) {
     loaderTimer = setTimeout(() => {
       isInitialLoading.value = false
-    }, 550)
+    }, 450)
   }
 })
 
 onUnmounted(() => {
   window.removeEventListener('scroll', handleScroll)
   if (loaderTimer) clearTimeout(loaderTimer)
+  restoreSavedTheme()
 })
 
 watch(() => route.query.auth_required, (val) => {
@@ -80,86 +193,101 @@ const handleEarlyAccessSubmit = () => {
     earlyAccessSubmitted.value = true
     setTimeout(() => {
       openAuth('landlord')
-    }, 1200)
+    }, 900)
   }
 }
 
-// Six real features (verbatim descriptions from product spec)
+// Concise, Scannable Core Capabilities (Balanced for Boarding Houses + Rental Houses/Flats)
 const features = [
   {
-    icon: 'dashboard',
-    title: 'Property Dashboard',
-    desc: 'A birds-eye view of every room, bed, and tenant. Occupancy rates, rent status, and alerts — all live.',
-    badge: 'Live Operations',
+    icon: 'domain',
+    title: 'Boarding & Rental Modes',
+    desc: 'Run bed-by-bed hostels or whole flats and standalone houses from one login.',
+    badge: 'Universal Mode',
     badgeClass: 'bg-primary-container text-primary'
   },
   {
     icon: 'payments',
-    title: 'Mobile Money Collection',
-    desc: 'Trigger MTN MoMo or Airtel Money STK push prompts directly from the app. Payments reconcile automatically.',
-    badge: 'MTN & Airtel Rails',
+    title: 'Instant MoMo & Bank Ledger',
+    desc: 'Collect via MTN MoMo, Airtel Money, Zamtel, bank transfer, or cash with auto-FIFO allocation.',
+    badge: 'MTN • Airtel • Zamtel',
     badgeClass: 'bg-primary-container text-primary'
   },
   {
-    icon: 'receipt_long',
-    title: 'Financial Ledger',
-    desc: 'Full transaction history with date and method filters. Export to PDF or Excel in one click.',
-    badge: 'Audit Ready',
+    icon: 'qr_code_2',
+    title: 'Tamper-Proof QR Receipts',
+    desc: 'Every payment issues a PDF receipt that verifies live against our server registry.',
+    badge: 'Anti-Forgery',
     badgeClass: 'bg-secondary-container text-secondary'
   },
   {
-    icon: 'handyman',
-    title: 'Maintenance Tracking',
-    desc: 'Log and resolve repair tickets with urgency priorities. Track costs and resolution timelines.',
-    badge: 'Work Orders',
-    badgeClass: 'bg-tertiary-container text-tertiary'
-  },
-  {
-    icon: 'event_repeat',
-    title: 'Semester & Lease Manager',
-    desc: 'Manage lease renewals, vacation notices, and waitlists per academic term — stress-free.',
-    badge: 'Academic Terms',
+    icon: 'chat',
+    title: 'One-Tap WhatsApp Chaser',
+    desc: 'Automatic overdue flagging with pre-filled WhatsApp payment reminders in one click.',
+    badge: 'Zero Chasing',
     badgeClass: 'bg-primary-container text-primary'
   },
   {
     icon: 'account_balance_wallet',
-    title: 'Security Deposit Escrow',
-    desc: 'Track deposits held per tenant, log damage deductions, and trigger mobile refunds instantly.',
-    badge: 'Damage Escrow',
+    title: 'Deposit Escrow & Leases',
+    desc: 'Hold security deposits, log move-out deductions, and renew monthly or term leases.',
+    badge: 'Audit Ready',
+    badgeClass: 'bg-tertiary-container text-tertiary'
+  },
+  {
+    icon: 'handyman',
+    title: 'Maintenance & Reports',
+    desc: 'Tenants log repair tickets online while you export CSV & PDF financial statements anytime.',
+    badge: 'CSV & PDF',
     badgeClass: 'bg-tertiary-container text-tertiary'
   }
 ]
 
-// Four real steps (verbatim descriptions from product spec)
+// Dual-Audience Split (Evenly distributed software info — no text walls)
+const landlordBenefits = [
+  { icon: 'grid_view', label: 'Visual Bed-Grid & House Status', detail: 'Spot occupied, reserved, vacant & overdue spaces in 1 second.' },
+  { icon: 'calendar_add_on', label: '1-Click Monthly Billing', detail: 'Generate monthly rent & optional utility bills (Water, ZESCO, Garbage).' },
+  { icon: 'download', label: 'Accountant-Ready Statements', detail: 'Export filtered financial ledgers to Excel CSV or printable PDF.' },
+  { icon: 'apartment', label: 'Multi-Property Switching', detail: 'Manage boarding houses and standalone flats side-by-side under one login.' }
+]
+
+const tenantBenefits = [
+  { icon: 'contactless', label: 'Self-Service Rent Checkout', detail: 'Pay rent directly with MTN MoMo, Airtel Money, or Zamtel STK Push.' },
+  { icon: 'verified', label: 'Instant Digital QR Receipts', detail: 'Download official receipts anytime — verifiable online by parents or sponsors.' },
+  { icon: 'build', label: 'Tracked Maintenance Tickets', detail: 'Report plumbing, electrical, or Wi-Fi issues and watch status updates live.' },
+  { icon: 'description', label: 'Clear Lease & Balance View', detail: 'See exact balance due, deposit held, and lease renewal dates with zero confusion.' }
+]
+
+// Four concise onboarding steps
 const steps = [
   {
     step: '01',
     icon: 'add_home_work',
-    title: 'Add Your Property',
-    desc: 'Register your hostel, rooms and beds in under 5 minutes.'
+    title: 'Create Your Property',
+    desc: 'Pick Boarding House or Rental Property and add your rooms, beds, or houses in 5 minutes.'
   },
   {
     step: '02',
     icon: 'person_add',
-    title: 'Onboard Tenants',
-    desc: 'Create tenant profiles with student IDs, room assignments and lease dates.'
+    title: 'Assign Tenants',
+    desc: 'Link each tenant to a bed or house — they get automatic access to their own Resident Portal.'
   },
   {
     step: '03',
     icon: 'contactless',
-    title: 'Collect Rent via MoMo',
-    desc: "One tap triggers an STK push to the tenant's phone. Funds land in your account."
+    title: 'Bill & Collect Rent',
+    desc: 'Generate monthly bills, trigger MoMo STK pushes, or log bank/cash payments with instant QR receipts.'
   },
   {
     step: '04',
     icon: 'insights',
-    title: 'Track Everything',
-    desc: 'Financials, maintenance, deposits and leases — all in your dashboard.'
+    title: 'Track & Export',
+    desc: 'Monitor arrears, deposits, maintenance, and export clean PDF/CSV reports whenever you need them.'
   }
 ]
 
-// Demo rooms preview consistent with Mukuba House data
-const demoRooms = [
+// Interactive Hero Preview Data (Boarding House vs Standalone Houses)
+const boardingPreviewRooms = [
   {
     num: '101',
     type: '2-Bed Double',
@@ -194,16 +322,17 @@ const demoRooms = [
   }
 ]
 
+const residentialPreviewUnits = [
+  { name: 'House 1A', specs: '3-Bed Standalone', rent: 'K8,500/mo', status: 'occupied', badge: 'Paid' },
+  { name: 'House 2B', specs: '2-Bed Executive', rent: 'K6,500/mo', status: 'occupied', badge: 'Paid' },
+  { name: 'Flat 3C', specs: '2-Bed Apartment', rent: 'K5,200/mo', status: 'overdue', badge: 'Overdue' },
+  { name: 'Cottage 4D', specs: '1-Bed Garden Flat', rent: 'K3,800/mo', status: 'vacant', badge: 'Vacant' }
+]
+
 const getBedPreviewClass = (status) => {
-  if (status === 'occupied') {
-    return 'bg-primary text-white border-primary'
-  }
-  if (status === 'reserved') {
-    return 'bg-tertiary-container text-tertiary border-tertiary bg-hatch-diagonal'
-  }
-  if (status === 'overdue') {
-    return 'bg-error-container text-error border-error'
-  }
+  if (status === 'occupied') return 'bg-primary text-white border-primary'
+  if (status === 'reserved') return 'bg-tertiary-container text-tertiary border-tertiary bg-hatch-diagonal'
+  if (status === 'overdue') return 'bg-error-container text-error border-error'
   return 'bg-surface text-on-surface-muted border-dashed border-outline'
 }
 </script>
@@ -231,7 +360,7 @@ const getBedPreviewClass = (status) => {
           </div>
           <div class="text-center space-y-1">
             <p class="text-white font-bold text-xl tracking-tight font-headline">PandaStays</p>
-            <p class="text-white/65 text-xs tracking-wide">Student Housing Management &bull; Zambia</p>
+            <p class="text-white/65 text-xs tracking-wide">Boarding Houses &amp; Rental Properties &bull; Zambia</p>
           </div>
           <div class="w-44 h-1 rounded-full bg-white/15 overflow-hidden mt-1">
             <div class="h-full rounded-full bg-primary-accent brand-loader-bar"></div>
@@ -240,32 +369,63 @@ const getBedPreviewClass = (status) => {
       </div>
     </transition>
 
+    <!-- ─── EMAIL VERIFICATION / MAGIC LINK STATUS BANNER ─── -->
+    <div
+      v-if="verificationNotice"
+      class="fixed top-20 left-1/2 -translate-x-1/2 z-[80] w-[calc(100%-2rem)] max-w-xl"
+    >
+      <div
+        class="rounded-2xl p-4 shadow-2xl border flex items-start gap-3"
+        :class="
+          verificationNotice.type === 'error'
+            ? 'bg-error-container text-error border-error/30'
+            : 'bg-hero-dark text-white border-primary-accent/50'
+        "
+      >
+        <span
+          class="material-symbols-outlined text-[22px] shrink-0 mt-0.5"
+          :class="verificationNotice.type === 'error' ? 'text-error' : 'text-primary-accent'"
+        >
+          {{ verificationNotice.type === 'error' ? 'error' : 'verified' }}
+        </span>
+        <div class="flex-1 min-w-0 text-xs sm:text-sm">
+          <p class="font-bold">{{ verificationNotice.title }}</p>
+          <p class="opacity-85 mt-0.5 leading-relaxed">{{ verificationNotice.message }}</p>
+        </div>
+        <button
+          type="button"
+          @click="verificationNotice = null"
+          class="w-7 h-7 rounded-full hover:bg-white/15 flex items-center justify-center shrink-0 cursor-pointer"
+          aria-label="Dismiss notification"
+        >
+          <span class="material-symbols-outlined text-[16px]">close</span>
+        </button>
+      </div>
+    </div>
+
     <!-- ─── NAVBAR ─── -->
     <nav
       class="fixed top-0 left-0 right-0 z-50 transition-all duration-300 px-4 sm:px-6 lg:px-12"
       :class="isScrolled || isMobileNavOpen ? 'bg-background/95 backdrop-blur-md border-b border-border-card py-3 shadow-xs' : 'bg-transparent py-4 sm:py-5'"
     >
       <div class="max-w-7xl mx-auto flex items-center justify-between gap-2">
-        <!-- Brand -->
         <router-link to="/" class="flex items-center gap-2.5 sm:gap-3 group shrink-0">
           <div class="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-primary flex items-center justify-center text-white shadow-xs group-hover:bg-primary-hover transition-colors">
             <BrandLogo :size="19" />
           </div>
           <div class="flex items-center gap-2">
             <span class="text-on-surface font-bold text-base sm:text-lg tracking-tight font-headline">PandaStays</span>
-            <span class="badge-pill bg-primary-container text-primary text-[10px] hidden xl:inline-flex">Pre-Launch</span>
+            <span class="badge-pill bg-primary-container text-primary text-[10px] hidden xl:inline-flex">Month 1 Free</span>
           </div>
         </router-link>
 
-        <!-- Center Nav Links (Laptop & Desktop) -->
         <div class="hidden lg:flex items-center gap-6 xl:gap-8 text-sm font-medium text-on-surface-variant whitespace-nowrap">
+          <a href="#who-its-for" class="hover:text-primary transition-colors">Landlords &amp; Tenants</a>
           <a href="#features" class="hover:text-primary transition-colors">Features</a>
           <a href="#how-it-works" class="hover:text-primary transition-colors">How It Works</a>
           <a href="#pricing" class="hover:text-primary transition-colors">Pricing</a>
-          <a href="#why-pandastays" class="hover:text-primary transition-colors">Why PandaStays</a>
         </div>
 
-        <!-- Right Portal Actions -->
         <div class="flex items-center gap-2 shrink-0">
           <button
             @click="openAuth('landlord')"
@@ -277,11 +437,11 @@ const getBedPreviewClass = (status) => {
             @click="handlePortalClick('tenant')"
             :disabled="loadingPortal === 'tenant'"
             class="btn-pill-outline text-xs py-1.5 px-3 cursor-pointer disabled:opacity-70 hidden sm:inline-flex"
-            title="Resident Portal"
+            title="Tenant & Resident Portal"
           >
             <span v-if="loadingPortal === 'tenant'" class="material-symbols-outlined text-[15px] animate-spin">progress_activity</span>
-            <span v-else class="material-symbols-outlined text-[15px]">school</span>
-            <span>Resident</span>
+            <span v-else class="material-symbols-outlined text-[15px]">person</span>
+            <span>Tenant Portal</span>
           </button>
           <button
             @click="handlePortalClick('landlord')"
@@ -295,7 +455,6 @@ const getBedPreviewClass = (status) => {
             <span class="hidden sm:inline">Landlord Portal</span>
           </button>
 
-          <!-- Mobile / Tablet Hamburger Toggle -->
           <button
             @click="isMobileNavOpen = !isMobileNavOpen"
             class="lg:hidden w-9 h-9 rounded-full border border-border-card bg-surface text-on-surface-variant hover:text-on-surface flex items-center justify-center cursor-pointer"
@@ -306,24 +465,24 @@ const getBedPreviewClass = (status) => {
         </div>
       </div>
 
-      <!-- Mobile / Small-Laptop Dropdown Navigation Drawer -->
+      <!-- Mobile / Small-Laptop Drawer -->
       <div
         v-if="isMobileNavOpen"
         class="lg:hidden mt-3 pt-3 pb-2 border-t border-border-card space-y-2"
       >
         <div class="grid grid-cols-2 gap-1.5 text-sm font-medium text-on-surface-variant">
+          <a href="#who-its-for" @click="isMobileNavOpen = false" class="px-3 py-2 rounded-xl hover:bg-surface-dim hover:text-primary">Landlords &amp; Tenants</a>
           <a href="#features" @click="isMobileNavOpen = false" class="px-3 py-2 rounded-xl hover:bg-surface-dim hover:text-primary">Features</a>
           <a href="#how-it-works" @click="isMobileNavOpen = false" class="px-3 py-2 rounded-xl hover:bg-surface-dim hover:text-primary">How It Works</a>
           <a href="#pricing" @click="isMobileNavOpen = false" class="px-3 py-2 rounded-xl hover:bg-surface-dim hover:text-primary">Pricing</a>
-          <a href="#why-pandastays" @click="isMobileNavOpen = false" class="px-3 py-2 rounded-xl hover:bg-surface-dim hover:text-primary">Why PandaStays</a>
         </div>
         <div class="grid grid-cols-2 gap-2 pt-2 border-t border-border-card">
           <button
             @click="isMobileNavOpen = false; handlePortalClick('tenant')"
             class="btn-pill-outline justify-center text-xs py-2 px-3 cursor-pointer"
           >
-            <span class="material-symbols-outlined text-[15px]">school</span>
-            <span>Resident Portal</span>
+            <span class="material-symbols-outlined text-[15px]">person</span>
+            <span>Tenant Portal</span>
           </button>
           <button
             @click="isMobileNavOpen = false; handlePortalClick('landlord')"
@@ -336,122 +495,123 @@ const getBedPreviewClass = (status) => {
       </div>
     </nav>
 
-    <!-- ─── HERO SECTION ─── -->
-    <section class="relative pt-24 pb-14 sm:pt-32 sm:pb-20 lg:pt-36 lg:pb-24 overflow-hidden bg-background">
-      <!-- Architectural Subtle Hatch Texture Background -->
+    <!-- ─── HERO SECTION (PUNCHY + INTERACTIVE DUAL-MODE PREVIEW) ─── -->
+    <section class="relative pt-24 pb-14 sm:pt-30 sm:pb-18 lg:pt-34 lg:pb-22 overflow-hidden bg-background">
       <div class="absolute inset-0 opacity-[0.03] bg-hatch-diagonal pointer-events-none"></div>
 
       <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-12 relative">
-        <div class="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 xl:gap-12 items-center">
-          <!-- Left Column: Copy & CTAs -->
-          <div class="lg:col-span-7 space-y-6 animate-bento-in">
-            <!-- Honest Pre-launch Badge -->
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-center">
+          <!-- Left Column: Crisp Headline, Key Value Chips & Clear CTAs -->
+          <div class="lg:col-span-6 space-y-5 animate-bento-in">
             <div class="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-primary-container border border-primary/20 text-primary text-xs font-semibold">
               <span class="w-2 h-2 rounded-full bg-primary-accent animate-pulse"></span>
-              <span>Built for Zambian Boarding Houses, Flats &amp; Rental Properties</span>
+              <span>First Month Free &bull; Boarding Houses, Flats &amp; Houses Across Zambia</span>
             </div>
 
-            <h1 class="text-4xl sm:text-5xl lg:text-6xl font-bold tracking-tight text-on-surface leading-[1.1] font-headline">
-              Boarding House &amp; Rental Management <span class="text-primary">Made Simple</span>
+            <h1 class="text-3xl sm:text-5xl lg:text-[54px] font-bold tracking-tight text-on-surface leading-[1.08] font-headline">
+              Collect Rent &amp; Manage Tenants <span class="text-primary">Without Paperwork</span>
             </h1>
 
-            <p class="text-base sm:text-lg text-on-surface-variant leading-relaxed max-w-2xl">
-              Ditch handwritten counter books and chaotic WhatsApp groups. Manage multi-bed boarding houses or standalone flats and houses — automate MTN MoMo, Airtel Money &amp; Zamtel rent collection, QR receipts, and tenant portals from one dashboard.
+            <p class="text-sm sm:text-base text-on-surface-variant leading-relaxed max-w-xl">
+              One Zambian platform for <strong class="text-on-surface">student boarding houses</strong> and <strong class="text-on-surface">standalone rental houses &amp; flats</strong>. Automate MTN MoMo, Airtel Money &amp; Zamtel receipts, overdue reminders, and tenant portals.
             </p>
 
+            <!-- Scannable Quick-Proof Pills -->
+            <div class="flex flex-wrap items-center gap-2 text-xs font-semibold text-on-surface">
+              <span class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-surface border border-border-card">
+                <span class="material-symbols-outlined text-[15px] text-primary">bolt</span>
+                5-Min Setup
+              </span>
+              <span class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-surface border border-border-card">
+                <span class="material-symbols-outlined text-[15px] text-primary">qr_code_2</span>
+                Live QR Receipts
+              </span>
+              <span class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-surface border border-border-card">
+                <span class="material-symbols-outlined text-[15px] text-primary">payments</span>
+                From K120/mo
+              </span>
+            </div>
+
             <!-- Action Pill Buttons -->
-            <div class="flex flex-wrap items-center gap-3 pt-2">
+            <div class="flex flex-wrap items-center gap-3 pt-1">
               <button
-                @click="handlePortalClick('landlord')"
+                @click="openAuth('landlord')"
                 class="btn-pill-primary text-sm py-3 px-6 shadow-sm cursor-pointer"
               >
                 <span class="material-symbols-outlined text-[18px]">rocket_launch</span>
-                <span>Launch Landlord Portal</span>
+                <span>Start Free First Month</span>
               </button>
 
               <a
-                href="#how-it-works"
-                class="btn-pill-outline text-sm py-3 px-6"
+                href="#pricing"
+                class="btn-pill-outline text-sm py-3 px-5"
               >
-                <span class="material-symbols-outlined text-[18px]">arrow_downward</span>
-                <span>See How It Works</span>
+                <span class="material-symbols-outlined text-[18px]">sell</span>
+                <span>View ZMW Plans</span>
               </a>
-
-              <button
-                @click="openAuth('landlord')"
-                class="btn-pill-outline text-sm py-3 px-5 border-dashed cursor-pointer"
-              >
-                <span class="material-symbols-outlined text-[18px]">edit_calendar</span>
-                <span>Join Early Access</span>
-              </button>
-            </div>
-
-            <!-- Honest Pre-Launch Note -->
-            <div class="pt-4 flex items-center gap-3 text-xs text-on-surface-variant border-t border-border-card max-w-xl">
-              <span class="material-symbols-outlined text-primary text-[18px] shrink-0">verified</span>
-              <span>Engineered specifically for local student rentals — multi-occupancy rooms, termly leases, NRC verification, and Mobile Money.</span>
             </div>
           </div>
 
-          <!-- Right Column: Tactile Bento Dashboard Preview Widget -->
-          <div class="lg:col-span-5 animate-bento-in animate-delay-2">
-            <div class="card-bento p-5 border border-border-card shadow-sm space-y-4 bg-surface">
-              <!-- Widget Header -->
-              <div class="flex items-center justify-between pb-3 border-b border-border-card">
-                <div>
-                  <span class="text-[10px] font-bold uppercase tracking-wider text-on-surface-muted block">Demo Property</span>
-                  <h3 class="font-bold text-on-surface text-base">Mukuba House</h3>
-                  <p class="text-[11px] text-on-surface-variant">Northmead, Lusaka &bull; Active Term 1</p>
+          <!-- Right Column: Interactive Boarding House <-> Standalone Houses Preview -->
+          <div class="lg:col-span-6 animate-bento-in animate-delay-2">
+            <div class="card-bento p-4 sm:p-5 border border-border-card shadow-md space-y-4 bg-surface">
+              <!-- Mode Switcher Inside Preview -->
+              <div class="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-border-card">
+                <div class="inline-flex p-1 rounded-full bg-surface-dim border border-border-card text-xs font-semibold">
+                  <button
+                    type="button"
+                    @click="heroPreviewMode = 'boarding_house'"
+                    class="px-3 py-1.5 rounded-full transition-all flex items-center gap-1.5 cursor-pointer"
+                    :class="heroPreviewMode === 'boarding_house' ? 'bg-primary text-white shadow-xs' : 'text-on-surface-variant hover:text-on-surface'"
+                  >
+                    <span class="material-symbols-outlined text-[15px]">bed</span>
+                    <span>Boarding House</span>
+                  </button>
+                  <button
+                    type="button"
+                    @click="heroPreviewMode = 'residential'"
+                    class="px-3 py-1.5 rounded-full transition-all flex items-center gap-1.5 cursor-pointer"
+                    :class="heroPreviewMode === 'residential' ? 'bg-primary text-white shadow-xs' : 'text-on-surface-variant hover:text-on-surface'"
+                  >
+                    <span class="material-symbols-outlined text-[15px]">home</span>
+                    <span>Houses &amp; Flats</span>
+                  </button>
                 </div>
+
                 <span class="badge-pill bg-primary-container text-primary text-[10px]">
                   <span class="w-1.5 h-1.5 rounded-full bg-primary-accent animate-pulse"></span>
-                  Live Preview
+                  Live Workspace Preview
                 </span>
               </div>
 
-              <!-- Mini Bento Metric Row -->
-              <div class="grid grid-cols-3 gap-2">
-                <!-- Occupancy Mini Card -->
-                <div class="p-2.5 sm:p-3 rounded-xl bg-surface-container border border-border-card min-w-0">
-                  <span class="text-[9px] font-bold uppercase tracking-wider text-on-surface-muted block truncate">Occupancy</span>
-                  <div class="flex items-baseline gap-0.5 mt-1">
-                    <span class="font-data-mono font-bold text-sm sm:text-base text-on-surface">18</span>
-                    <span class="text-[10px] sm:text-[11px] text-on-surface-muted">/20</span>
+              <!-- Boarding House Preview Mode -->
+              <template v-if="heroPreviewMode === 'boarding_house'">
+                <div class="flex items-center justify-between">
+                  <div>
+                    <h3 class="font-bold text-on-surface text-base">Greenview Boarding House</h3>
+                    <p class="text-[11px] text-on-surface-variant">Bed-Space Occupancy &bull; Monthly / Term Billing</p>
                   </div>
-                  <div class="w-full bg-border-card h-1.5 rounded-full mt-2 overflow-hidden">
-                    <div class="bg-primary-accent h-full rounded-full" style="width: 90%;"></div>
-                  </div>
+                  <span class="font-data-mono text-xs font-bold text-primary">90% Full</span>
                 </div>
 
-                <!-- Collected Mini Card -->
-                <div class="p-2.5 sm:p-3 rounded-xl bg-primary-container/40 border border-primary/15 min-w-0">
-                  <span class="text-[9px] font-bold uppercase tracking-wider text-primary block truncate">Collected</span>
-                  <div class="mt-1">
-                    <span class="font-data-mono font-bold text-sm sm:text-base text-primary">K14,400</span>
+                <div class="grid grid-cols-3 gap-2">
+                  <div class="p-2.5 rounded-xl bg-surface-container border border-border-card min-w-0">
+                    <span class="text-[9px] font-bold uppercase tracking-wider text-on-surface-muted block truncate">Occupancy</span>
+                    <div class="font-data-mono font-bold text-sm sm:text-base text-on-surface mt-0.5">18<span class="text-xs text-on-surface-muted">/20 beds</span></div>
                   </div>
-                  <span class="text-[10px] text-primary-accent font-semibold block mt-1 truncate">100% MoMo</span>
-                </div>
-
-                <!-- Overdue Mini Card -->
-                <div class="p-2.5 sm:p-3 rounded-xl bg-error-container/30 border border-error/15 min-w-0">
-                  <span class="text-[9px] font-bold uppercase tracking-wider text-error block truncate">Overdue</span>
-                  <div class="mt-1">
-                    <span class="font-data-mono font-bold text-sm sm:text-base text-error">K3,200</span>
+                  <div class="p-2.5 rounded-xl bg-primary-container/40 border border-primary/15 min-w-0">
+                    <span class="text-[9px] font-bold uppercase tracking-wider text-primary block truncate">Collected</span>
+                    <div class="font-data-mono font-bold text-sm sm:text-base text-primary mt-0.5">K27,000</div>
                   </div>
-                  <span class="text-[10px] text-on-surface-variant font-medium block mt-1 truncate">2 Pending</span>
-                </div>
-              </div>
-
-              <!-- Architectural Bed Grid Preview -->
-              <div class="space-y-2 pt-1">
-                <div class="flex items-center justify-between text-[11px] text-on-surface-variant">
-                  <span class="font-semibold text-on-surface">Bed-Space Inventory Preview</span>
-                  <span class="font-data-mono text-[10px]">4 / 10 Rooms</span>
+                  <div class="p-2.5 rounded-xl bg-error-container/30 border border-error/15 min-w-0">
+                    <span class="text-[9px] font-bold uppercase tracking-wider text-error block truncate">Overdue</span>
+                    <div class="font-data-mono font-bold text-sm sm:text-base text-error mt-0.5">K3,000</div>
+                  </div>
                 </div>
 
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   <div
-                    v-for="room in demoRooms"
+                    v-for="room in boardingPreviewRooms"
                     :key="room.num"
                     class="p-2.5 rounded-xl bg-surface-container border border-border-card text-xs flex items-center justify-between"
                   >
@@ -463,7 +623,7 @@ const getBedPreviewClass = (status) => {
                       <div
                         v-for="(bed, bi) in room.beds"
                         :key="bi"
-                        class="w-4 h-5 rounded-xs border flex items-center justify-center text-[8px] font-bold"
+                        class="w-5 h-6 rounded-xs border flex items-center justify-center text-[9px] font-bold"
                         :class="getBedPreviewClass(bed.status)"
                         :title="bed.label"
                       >
@@ -472,17 +632,66 @@ const getBedPreviewClass = (status) => {
                     </div>
                   </div>
                 </div>
-              </div>
+              </template>
 
-              <!-- Widget Footer Link to Dashboard -->
-              <div class="pt-2">
-                <router-link
-                  to="/app"
-                  class="w-full flex items-center justify-between p-2.5 rounded-xl bg-surface-container-high hover:bg-surface-dim border border-border-card transition-colors text-xs font-semibold text-primary"
+              <!-- Standalone Houses & Flats Preview Mode -->
+              <template v-else>
+                <div class="flex items-center justify-between">
+                  <div>
+                    <h3 class="font-bold text-on-surface text-base">Kabulonga Executive Houses</h3>
+                    <p class="text-[11px] text-on-surface-variant">Whole Houses &amp; Flats &bull; Lease &amp; Deposit Ledger</p>
+                  </div>
+                  <span class="font-data-mono text-xs font-bold text-primary">3 / 4 Leased</span>
+                </div>
+
+                <div class="grid grid-cols-3 gap-2">
+                  <div class="p-2.5 rounded-xl bg-surface-container border border-border-card min-w-0">
+                    <span class="text-[9px] font-bold uppercase tracking-wider text-on-surface-muted block truncate">Units</span>
+                    <div class="font-data-mono font-bold text-sm sm:text-base text-on-surface mt-0.5">3<span class="text-xs text-on-surface-muted">/4 doors</span></div>
+                  </div>
+                  <div class="p-2.5 rounded-xl bg-primary-container/40 border border-primary/15 min-w-0">
+                    <span class="text-[9px] font-bold uppercase tracking-wider text-primary block truncate">Collected</span>
+                    <div class="font-data-mono font-bold text-sm sm:text-base text-primary mt-0.5">K15,000</div>
+                  </div>
+                  <div class="p-2.5 rounded-xl bg-error-container/30 border border-error/15 min-w-0">
+                    <span class="text-[9px] font-bold uppercase tracking-wider text-error block truncate">Overdue</span>
+                    <div class="font-data-mono font-bold text-sm sm:text-base text-error mt-0.5">K5,200</div>
+                  </div>
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <div
+                    v-for="unit in residentialPreviewUnits"
+                    :key="unit.name"
+                    class="p-2.5 rounded-xl bg-surface-container border border-border-card text-xs flex items-center justify-between gap-2"
+                  >
+                    <div class="min-w-0">
+                      <span class="font-bold text-on-surface block truncate">{{ unit.name }}</span>
+                      <p class="text-[10px] text-on-surface-variant truncate">{{ unit.specs }} &bull; {{ unit.rent }}</p>
+                    </div>
+                    <span
+                      class="badge-pill text-[10px] font-bold shrink-0"
+                      :class="{
+                        'bg-primary-container text-primary': unit.status === 'occupied',
+                        'bg-error-container text-error': unit.status === 'overdue',
+                        'bg-surface-dim text-on-surface-muted border border-border-card': unit.status === 'vacant'
+                      }"
+                    >
+                      {{ unit.badge }}
+                    </span>
+                  </div>
+                </div>
+              </template>
+
+              <div class="pt-1">
+                <button
+                  type="button"
+                  @click="handlePortalClick('landlord')"
+                  class="w-full flex items-center justify-between p-2.5 rounded-xl bg-surface-container-high hover:bg-surface-dim border border-border-card transition-colors text-xs font-semibold text-primary cursor-pointer"
                 >
-                  <span>Explore Full Interactive Dashboard</span>
+                  <span>Open Landlord Portal (Month 1 Free)</span>
                   <span class="material-symbols-outlined text-[16px]">arrow_forward</span>
-                </router-link>
+                </button>
               </div>
             </div>
           </div>
@@ -490,77 +699,157 @@ const getBedPreviewClass = (status) => {
       </div>
     </section>
 
-    <!-- ─── FEATURES SECTION (BENTO GRID) ─── -->
-    <section id="features" class="py-16 sm:py-20 lg:py-24 px-4 sm:px-6 lg:px-12 bg-surface border-y border-border-card">
+    <!-- ─── DUAL-PORTAL VALUE SPLIT (LANDLORDS vs TENANTS — EVENLY DISTRIBUTED) ─── -->
+    <section id="who-its-for" class="py-14 sm:py-18 px-4 sm:px-6 lg:px-12 bg-surface border-y border-border-card">
       <div class="max-w-7xl mx-auto">
-        <div class="max-w-2xl mx-auto text-center mb-16">
-          <span class="badge-pill bg-primary-container text-primary text-xs uppercase tracking-widest mb-3">Core Capabilities</span>
-          <h2 class="text-3xl sm:text-4xl font-bold text-on-surface font-headline tracking-tight">Built for how Zambia rents</h2>
-          <p class="text-on-surface-variant text-base sm:text-lg mt-3 leading-relaxed">
-            Every tool a student hostel landlord needs — from MoMo collection to maintenance tracking, in one place.
+        <div class="max-w-2xl mx-auto text-center mb-10">
+          <span class="badge-pill bg-primary-container text-primary text-xs uppercase tracking-widest mb-2.5">Two Dedicated Portals</span>
+          <h2 class="text-2xl sm:text-4xl font-bold text-on-surface font-headline tracking-tight">
+            Built for Landlords &amp; Tenants Alike
+          </h2>
+          <p class="text-on-surface-variant text-sm sm:text-base mt-2">
+            No more chaotic WhatsApp screenshots — everyone gets a clean, live view of rent, receipts, and repairs.
           </p>
         </div>
 
-        <!-- Six Real Features in Bento Grid -->
-        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <!-- For Landlords -->
+          <div class="card-bento-hero bg-topo-dark p-6 sm:p-7 text-white flex flex-col justify-between space-y-5">
+            <div class="space-y-4">
+              <div class="flex items-center justify-between gap-2">
+                <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-primary-accent/20 border border-primary-accent/40 text-primary-accent text-xs font-bold">
+                  <span class="material-symbols-outlined text-[15px]">real_estate_agent</span>
+                  For Landlords &amp; Caretakers
+                </span>
+                <span class="text-xs font-data-mono text-white/60">Web &amp; Mobile</span>
+              </div>
+              <h3 class="text-xl sm:text-2xl font-bold font-headline">Full Control Over Every Kwacha &amp; Space</h3>
+
+              <div class="space-y-3 pt-1">
+                <div
+                  v-for="item in landlordBenefits"
+                  :key="item.label"
+                  class="flex items-start gap-3 p-3 rounded-2xl bg-white/8 border border-white/10"
+                >
+                  <span class="material-symbols-outlined text-[20px] text-primary-accent shrink-0 mt-0.5">{{ item.icon }}</span>
+                  <div>
+                    <p class="text-sm font-bold text-white">{{ item.label }}</p>
+                    <p class="text-xs text-white/75 mt-0.5">{{ item.detail }}</p>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              @click="handlePortalClick('landlord')"
+              class="w-full py-2.5 px-5 rounded-full bg-white text-[#0B2416] hover:bg-emerald-50 font-bold text-xs sm:text-sm inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
+            >
+              <span class="material-symbols-outlined text-[17px]">rocket_launch</span>
+              <span>Launch Landlord Portal</span>
+            </button>
+          </div>
+
+          <!-- For Tenants & Students -->
+          <div class="card-bento p-6 sm:p-7 bg-background border border-border-card flex flex-col justify-between space-y-5">
+            <div class="space-y-4">
+              <div class="flex items-center justify-between gap-2">
+                <span class="badge-pill bg-primary-container text-primary text-xs font-bold">
+                  <span class="material-symbols-outlined text-[15px]">person</span>
+                  For Tenants &amp; Students
+                </span>
+                <span class="text-xs font-data-mono text-on-surface-muted">Zero Extra Cost</span>
+              </div>
+              <h3 class="text-xl sm:text-2xl font-bold font-headline text-on-surface">Transparent Rent, Instant Proof of Payment</h3>
+
+              <div class="space-y-3 pt-1">
+                <div
+                  v-for="item in tenantBenefits"
+                  :key="item.label"
+                  class="flex items-start gap-3 p-3 rounded-2xl bg-surface border border-border-card"
+                >
+                  <span class="material-symbols-outlined text-[20px] text-primary shrink-0 mt-0.5">{{ item.icon }}</span>
+                  <div>
+                    <p class="text-sm font-bold text-on-surface">{{ item.label }}</p>
+                    <p class="text-xs text-on-surface-variant mt-0.5">{{ item.detail }}</p>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              @click="handlePortalClick('tenant')"
+              class="w-full btn-pill-primary py-2.5 px-5 text-xs sm:text-sm justify-center cursor-pointer"
+            >
+              <span class="material-symbols-outlined text-[17px]">login</span>
+              <span>Open Tenant Portal</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ─── CORE CAPABILITIES (COMPACT 6-CARD BENTO GRID) ─── -->
+    <section id="features" class="py-14 sm:py-18 px-4 sm:px-6 lg:px-12 bg-background">
+      <div class="max-w-7xl mx-auto">
+        <div class="max-w-2xl mx-auto text-center mb-10">
+          <span class="badge-pill bg-primary-container text-primary text-xs uppercase tracking-widest mb-2.5">Everything Included</span>
+          <h2 class="text-2xl sm:text-4xl font-bold text-on-surface font-headline tracking-tight">Built for How Zambia Rents</h2>
+          <p class="text-on-surface-variant text-sm sm:text-base mt-2">
+            Purpose-built tools replacing notebooks, Excel sheets, and lost paper receipts.
+          </p>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
           <div
             v-for="feature in features"
             :key="feature.title"
-            class="card-bento p-6 flex flex-col justify-between hover:border-primary/40 group bg-surface"
+            class="card-bento p-5 hover:border-primary/40 group bg-surface space-y-3"
           >
-            <div>
-              <div class="flex items-center justify-between mb-4">
-                <div class="w-12 h-12 rounded-2xl bg-primary-container flex items-center justify-center text-primary group-hover:bg-primary group-hover:text-white transition-colors duration-200">
-                  <span class="material-symbols-outlined text-[24px]">{{ feature.icon }}</span>
-                </div>
-                <span class="badge-pill text-[10px]" :class="feature.badgeClass">
-                  {{ feature.badge }}
-                </span>
+            <div class="flex items-center justify-between">
+              <div class="w-11 h-11 rounded-2xl bg-primary-container flex items-center justify-center text-primary group-hover:bg-primary group-hover:text-white transition-colors duration-200">
+                <span class="material-symbols-outlined text-[22px]">{{ feature.icon }}</span>
               </div>
-
-              <h3 class="text-lg font-bold text-on-surface font-headline mb-2">{{ feature.title }}</h3>
-              <p class="text-on-surface-variant text-sm leading-relaxed">{{ feature.desc }}</p>
+              <span class="badge-pill text-[10px]" :class="feature.badgeClass">
+                {{ feature.badge }}
+              </span>
             </div>
-
-            <div class="pt-5 mt-4 border-t border-border-card flex items-center justify-between text-xs text-primary font-semibold">
-              <span>Purpose-built module</span>
-              <span class="material-symbols-outlined text-[16px] transform group-hover:translate-x-1 transition-transform">arrow_forward</span>
+            <div>
+              <h3 class="text-base font-bold text-on-surface font-headline">{{ feature.title }}</h3>
+              <p class="text-on-surface-variant text-xs sm:text-sm leading-relaxed mt-1">{{ feature.desc }}</p>
             </div>
           </div>
         </div>
       </div>
     </section>
 
-    <!-- ─── HOW IT WORKS (FOUR STEPS) ─── -->
-    <section id="how-it-works" class="py-16 sm:py-20 lg:py-24 px-4 sm:px-6 lg:px-12 bg-background">
+    <!-- ─── HOW IT WORKS (4 COMPACT STEPS) ─── -->
+    <section id="how-it-works" class="py-14 sm:py-18 px-4 sm:px-6 lg:px-12 bg-surface border-t border-border-card">
       <div class="max-w-7xl mx-auto">
-        <div class="max-w-2xl mx-auto text-center mb-16">
-          <span class="badge-pill bg-primary-container text-primary text-xs uppercase tracking-widest mb-3">Simple Workflow</span>
-          <h2 class="text-3xl sm:text-4xl font-bold text-on-surface font-headline tracking-tight">How It Works</h2>
-          <p class="text-on-surface-variant text-base sm:text-lg mt-3 leading-relaxed">
-            Set up your student hostel in minutes without changing your daily operations.
-          </p>
+        <div class="max-w-2xl mx-auto text-center mb-10">
+          <span class="badge-pill bg-primary-container text-primary text-xs uppercase tracking-widest mb-2.5">Fast Onboarding</span>
+          <h2 class="text-2xl sm:text-4xl font-bold text-on-surface font-headline tracking-tight">Go Live in 4 Steps</h2>
         </div>
 
-        <!-- 4 Bento Step Cards -->
-        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
           <div
             v-for="step in steps"
             :key="step.step"
-            class="card-bento p-6 flex flex-col justify-between bg-surface"
+            class="card-bento p-5 flex flex-col justify-between bg-background"
           >
             <div>
-              <div class="flex items-center justify-between mb-5">
-                <span class="text-2xl font-bold font-data-mono text-primary">{{ step.step }}</span>
-                <div class="w-10 h-10 rounded-xl bg-surface-container flex items-center justify-center text-on-surface-variant">
-                  <span class="material-symbols-outlined text-[20px]">{{ step.icon }}</span>
+              <div class="flex items-center justify-between mb-4">
+                <span class="text-xl font-bold font-data-mono text-primary">{{ step.step }}</span>
+                <div class="w-9 h-9 rounded-xl bg-surface flex items-center justify-center text-primary border border-border-card">
+                  <span class="material-symbols-outlined text-[19px]">{{ step.icon }}</span>
                 </div>
               </div>
-              <h3 class="text-base font-bold text-on-surface font-headline mb-2">{{ step.title }}</h3>
+              <h3 class="text-sm sm:text-base font-bold text-on-surface font-headline mb-1.5">{{ step.title }}</h3>
               <p class="text-on-surface-variant text-xs leading-relaxed">{{ step.desc }}</p>
             </div>
 
-            <div class="mt-6 pt-3 border-t border-border-card">
+            <div class="mt-5 pt-3 border-t border-border-card">
               <div class="w-full bg-border-card h-1 rounded-full overflow-hidden">
                 <div class="bg-primary h-full" :style="{ width: `${parseInt(step.step) * 25}%` }"></div>
               </div>
@@ -570,41 +859,62 @@ const getBedPreviewClass = (status) => {
       </div>
     </section>
 
-    <!-- ─── PRICING SECTION (BENTO TIERS) ─── -->
-    <section id="pricing" class="py-16 sm:py-20 lg:py-24 px-4 sm:px-6 lg:px-12 bg-surface border-t border-border-card">
-      <div class="max-w-7xl mx-auto space-y-12">
-        <!-- Section Header -->
-        <div class="max-w-3xl mx-auto text-center space-y-3">
+    <!-- ─── DUAL-TIER PRICING SECTION (BOARDING HOUSES <-> RENTAL HOUSES & FLATS) ─── -->
+    <section id="pricing" class="py-14 sm:py-20 px-4 sm:px-6 lg:px-12 bg-background border-t border-border-card">
+      <div class="max-w-7xl mx-auto space-y-8">
+        <!-- Section Header + Interactive Mode Toggle -->
+        <div class="max-w-3xl mx-auto text-center space-y-4">
           <span class="badge-pill bg-primary-container text-primary text-xs uppercase tracking-widest">
             Transparent ZMW Pricing
           </span>
-          <h2 class="text-3xl sm:text-4xl font-bold text-on-surface font-headline tracking-tight">
-            Simple Monthly Plans Priced by Bed Capacity
+          <h2 class="text-2xl sm:text-4xl font-bold text-on-surface font-headline tracking-tight">
+            Simple Monthly Plans Sized to Your Property
           </h2>
-          <p class="text-on-surface-variant text-base sm:text-lg leading-relaxed">
-            Predictable monthly software plans for Zambian boarding houses — sized to your bed capacity.
+          <p class="text-on-surface-variant text-sm sm:text-base">
+            Switch below to compare <strong class="text-on-surface">Boarding Houses (Beds)</strong> and <strong class="text-on-surface">Rental Houses &amp; Flats (Units/Doors)</strong>.
           </p>
+
+          <!-- Interactive Property Category Switcher -->
+          <div class="inline-flex flex-wrap justify-center p-1.5 rounded-full bg-surface border border-border-card shadow-xs gap-1">
+            <button
+              type="button"
+              @click="pricingMode = 'boarding_house'"
+              class="px-4 sm:px-5 py-2 rounded-full text-xs sm:text-sm font-bold transition-all flex items-center gap-1.5 cursor-pointer"
+              :class="pricingMode === 'boarding_house' ? 'bg-primary text-white shadow-sm' : 'text-on-surface-variant hover:text-on-surface'"
+            >
+              <span class="material-symbols-outlined text-[17px]">bed</span>
+              <span>Boarding Houses (K120–K500)</span>
+            </button>
+            <button
+              type="button"
+              @click="pricingMode = 'residential'"
+              class="px-4 sm:px-5 py-2 rounded-full text-xs sm:text-sm font-bold transition-all flex items-center gap-1.5 cursor-pointer"
+              :class="pricingMode === 'residential' ? 'bg-primary text-white shadow-sm' : 'text-on-surface-variant hover:text-on-surface'"
+            >
+              <span class="material-symbols-outlined text-[17px]">home</span>
+              <span>Rental Houses &amp; Flats (K180–K750)</span>
+            </button>
+          </div>
         </div>
 
-        <!-- First Month Free Promo Ribbon -->
-        <div class="card-bento-hero bg-topo-dark p-6 md:p-7 text-white flex flex-col md:flex-row md:items-center justify-between gap-5">
-          <div class="space-y-1.5 max-w-2xl">
+        <!-- First Month Free Promo Ribbon (High-Contrast Buttons!) -->
+        <div class="card-bento-hero bg-topo-dark p-5 sm:p-6 text-white flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div class="space-y-1 max-w-2xl">
             <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-primary-accent/20 border border-primary-accent/40 text-primary-accent text-[11px] font-bold uppercase tracking-wider">
               <span class="w-2 h-2 rounded-full bg-primary-accent animate-pulse"></span>
               <span>{{ LAUNCH_OFFER.badge }}</span>
             </div>
-            <h3 class="text-xl sm:text-2xl font-bold font-headline tracking-tight text-white">
+            <h3 class="text-lg sm:text-xl font-bold font-headline tracking-tight text-white">
               {{ LAUNCH_OFFER.headline }}
             </h3>
-            <p class="text-xs sm:text-sm text-white/75 leading-relaxed">
+            <p class="text-xs sm:text-sm text-white/80 leading-relaxed">
               {{ LAUNCH_OFFER.subtext }}
             </p>
           </div>
           <div class="flex flex-wrap items-center gap-2.5 shrink-0">
             <button
               @click="openAuth('landlord')"
-              class="btn-pill-primary text-xs py-2.5 px-5 bg-surface text-on-surface hover:bg-surface-dim cursor-pointer"
-              style="color: var(--color-hero-dark); background-color: var(--color-surface);"
+              class="inline-flex items-center justify-center gap-2 rounded-full text-xs font-bold py-2.5 px-5 bg-white text-[#0B2416] hover:bg-emerald-50 transition-colors cursor-pointer"
             >
               <span class="material-symbols-outlined text-[16px]">rocket_launch</span>
               <span>Claim Free First Month</span>
@@ -613,7 +923,7 @@ const getBedPreviewClass = (status) => {
               :href="buildWhatsAppUrl()"
               target="_blank"
               rel="noopener noreferrer"
-              class="btn-pill-outline text-xs py-2.5 px-4 text-white border-white/25 hover:bg-white/10"
+              class="inline-flex items-center justify-center gap-2 rounded-full text-xs font-semibold py-2.5 px-4 bg-white/10 hover:bg-white/20 text-white border border-white/30 transition-colors"
             >
               <span class="material-symbols-outlined text-[16px]">chat</span>
               <span>WhatsApp {{ CONTACT_INFO.name.split(' ')[0] }}</span>
@@ -624,24 +934,23 @@ const getBedPreviewClass = (status) => {
         <!-- 4 Pricing Tier Cards -->
         <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-5 items-stretch">
           <div
-            v-for="plan in PRICING_PLANS"
-            :key="plan.id"
+            v-for="plan in activePricingPlans"
+            :key="`${pricingMode}-${plan.id}`"
             class="rounded-3xl p-6 flex flex-col justify-between transition-all duration-200 border relative overflow-hidden"
             :class="
               plan.popular
                 ? 'bg-hero-dark text-white border-primary-accent/40 shadow-xl bg-topo-dark'
-                : 'bg-background text-on-surface border-border-card hover:border-primary/40 shadow-xs'
+                : 'bg-surface text-on-surface border-border-card hover:border-primary/40 shadow-xs'
             "
           >
-            <div class="space-y-5">
-              <!-- Tier Header -->
+            <div class="space-y-4">
               <div class="flex items-start justify-between gap-2">
                 <div>
                   <span
                     class="text-[11px] font-bold uppercase tracking-wider font-data-mono"
                     :class="plan.popular ? 'text-primary-accent' : 'text-primary'"
                   >
-                    {{ plan.bedsLabel }}
+                    {{ plan.capacityLabel }}
                   </span>
                   <h3
                     class="text-2xl font-bold font-headline tracking-tight mt-0.5"
@@ -662,7 +971,6 @@ const getBedPreviewClass = (status) => {
                 </span>
               </div>
 
-              <!-- Price -->
               <div
                 class="pb-4 border-b"
                 :class="plan.popular ? 'border-white/15' : 'border-border-card'"
@@ -696,18 +1004,17 @@ const getBedPreviewClass = (status) => {
                 </p>
                 <p
                   class="text-xs mt-2 leading-relaxed"
-                  :class="plan.popular ? 'text-white/75' : 'text-on-surface-variant'"
+                  :class="plan.popular ? 'text-white/80' : 'text-on-surface-variant'"
                 >
                   {{ plan.summary }}
                 </p>
               </div>
 
-              <!-- Feature List -->
-              <ul class="space-y-2.5 text-xs">
+              <ul class="space-y-2 text-xs">
                 <li
                   v-for="feat in plan.features"
                   :key="feat"
-                  class="flex items-start gap-2.5 leading-relaxed"
+                  class="flex items-start gap-2 leading-relaxed"
                 >
                   <span
                     class="material-symbols-outlined text-[16px] shrink-0 mt-0.5"
@@ -722,33 +1029,27 @@ const getBedPreviewClass = (status) => {
               </ul>
             </div>
 
-            <!-- Card Footer Actions -->
-            <div class="pt-6 mt-6 space-y-2">
+            <div class="pt-5 mt-5 space-y-2">
               <button
                 @click="openAuth('landlord')"
-                class="w-full justify-center text-xs py-2.5 cursor-pointer"
+                class="w-full inline-flex items-center justify-center gap-1.5 rounded-full font-bold text-xs py-2.5 px-4 transition-colors cursor-pointer"
                 :class="
                   plan.popular
-                    ? 'btn-pill-primary bg-surface hover:bg-surface-dim'
-                    : 'btn-pill-primary'
-                "
-                :style="
-                  plan.popular
-                    ? 'color: var(--color-hero-dark); background-color: var(--color-surface);'
-                    : ''
+                    ? 'bg-white text-[#0B2416] hover:bg-emerald-50'
+                    : 'bg-primary text-white hover:bg-primary-hover'
                 "
               >
                 <span>Start Free First Month</span>
                 <span class="material-symbols-outlined text-[15px]">arrow_forward</span>
               </button>
               <a
-                :href="buildPlanWhatsAppUrl(plan)"
+                :href="buildPlanWhatsAppUrl(plan, pricingMode)"
                 target="_blank"
                 rel="noopener noreferrer"
                 class="w-full inline-flex items-center justify-center gap-1.5 py-2 text-[11px] font-semibold rounded-full transition-colors"
                 :class="
                   plan.popular
-                    ? 'text-white/80 hover:text-white hover:bg-white/10'
+                    ? 'text-white/85 hover:text-white hover:bg-white/10'
                     : 'text-on-surface-variant hover:text-primary hover:bg-primary-container/50'
                 "
               >
@@ -759,26 +1060,25 @@ const getBedPreviewClass = (status) => {
           </div>
         </div>
 
-        <!-- Transparent Billing & Direct Contact Strip -->
-        <div class="card-bento p-5 bg-background border border-border-card flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <!-- Direct Onboarding Contact Strip -->
+        <div class="card-bento p-5 bg-surface border border-border-card flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div class="flex items-start gap-3">
             <div class="w-9 h-9 rounded-xl bg-primary-container text-primary flex items-center justify-center shrink-0">
-              <span class="material-symbols-outlined text-[18px]">verified</span>
+              <span class="material-symbols-outlined text-[18px]">support_agent</span>
             </div>
             <div class="text-xs leading-relaxed text-on-surface-variant">
               <p class="font-bold text-on-surface">
-                Built for Zambian Mobile Money — MTN MoMo, Airtel Money &amp; Zamtel supported.
+                Need a quick 5-minute walkthrough or help picking a tier?
               </p>
               <p class="mt-0.5">
-                Standard Mobile Money network fees apply at checkout. Need a quick walkthrough or help choosing a plan? Reach <strong class="text-on-surface">{{ CONTACT_INFO.name }}</strong> directly on <span class="font-data-mono font-semibold text-primary">{{ CONTACT_INFO.phoneDisplay }}</span>.
+                Reach <strong class="text-on-surface">{{ CONTACT_INFO.name }}</strong> directly on
+                <span class="font-data-mono font-semibold text-primary">{{ CONTACT_INFO.phoneDisplay }}</span>
+                or <span class="font-data-mono text-on-surface">{{ CONTACT_INFO.supportEmail }}</span>.
               </p>
             </div>
           </div>
-          <div class="flex items-center gap-2 shrink-0">
-            <a
-              :href="CONTACT_INFO.telHref"
-              class="btn-pill-outline text-xs py-2 px-3.5"
-            >
+          <div class="flex flex-wrap items-center gap-2 shrink-0">
+            <a :href="CONTACT_INFO.telHref" class="btn-pill-outline text-xs py-2 px-3.5">
               <span class="material-symbols-outlined text-[15px]">call</span>
               <span>Call Now</span>
             </a>
@@ -796,145 +1096,80 @@ const getBedPreviewClass = (status) => {
       </div>
     </section>
 
-    <!-- ─── HONEST POSITIONING SECTION (REPLACES FAKE STATS & FAKE TESTIMONIALS) ─── -->
-    <section id="why-pandastays" class="py-16 sm:py-20 lg:py-24 px-4 sm:px-6 lg:px-12 bg-surface border-t border-border-card">
-      <div class="max-w-7xl mx-auto space-y-12">
-        <div class="max-w-2xl mx-auto text-center">
-          <span class="badge-pill bg-tertiary-container text-tertiary text-xs uppercase tracking-widest mb-3">Pre-Launch &bull; Origin Note</span>
-          <h2 class="text-3xl sm:text-4xl font-bold text-on-surface font-headline tracking-tight">The Reality of Student Housing in Zambia</h2>
-          <p class="text-on-surface-variant text-base sm:text-lg mt-3 leading-relaxed">
-            Why we are building PandaStays from the ground up for Zambian landlords, caretakers, and student residents.
-          </p>
-        </div>
-
-        <!-- 3-Pillar Bento Grid -->
-        <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          <!-- Card 1: Problem Framing -->
-          <div class="card-bento p-6 flex flex-col justify-between bg-surface">
-            <div class="space-y-4">
-              <div class="w-10 h-10 rounded-xl bg-error-container text-error flex items-center justify-center">
-                <span class="material-symbols-outlined text-[22px]">edit_note</span>
-              </div>
-              <h3 class="text-lg font-bold text-on-surface font-headline">The Paper & WhatsApp Problem</h3>
-              <p class="text-sm text-on-surface-variant leading-relaxed">
-                Most Zambian boarding houses still track rent on paper notebooks or cluttered WhatsApp chats. Rent lands across multiple SIM cards, receipts are scribbled on slips of paper, and knowing who paid for Bed 2-B takes hours of manual checking.
-              </p>
-            </div>
-            <div class="mt-6 pt-4 border-t border-border-card">
-              <span class="badge-pill bg-surface-container text-on-surface-variant text-[11px]">
-                Zero spreadsheets. Zero manual reconciliation.
-              </span>
-            </div>
-          </div>
-
-          <!-- Card 2: Real Conversations & Origin -->
-          <div class="card-bento p-6 flex flex-col justify-between bg-surface">
-            <div class="space-y-4">
-              <div class="w-10 h-10 rounded-xl bg-primary-container text-primary flex items-center justify-center">
-                <span class="material-symbols-outlined text-[22px]">handshake</span>
-              </div>
-              <h3 class="text-lg font-bold text-on-surface font-headline">Built From Real Conversations</h3>
-              <p class="text-sm text-on-surface-variant leading-relaxed">
-                PandaStays was born out of discussions with landlords managing boarding houses and student hostels across Zambia. We saw how much time was lost chasing late rent, handling deposit deductions at move-out, and coordinating maintenance repairs.
-              </p>
-            </div>
-            <div class="mt-6 pt-4 border-t border-border-card">
-              <span class="badge-pill bg-primary-container text-primary text-[11px]">
-                Tailored to multi-occupancy student rooms.
-              </span>
-            </div>
-          </div>
-
-          <!-- Card 3: Early Access & Pioneer Cohort -->
-          <div class="card-bento p-6 flex flex-col justify-between bg-surface-container-low border-primary/20">
-            <div class="space-y-4">
-              <div class="w-10 h-10 rounded-xl bg-primary text-white flex items-center justify-center">
-                <span class="material-symbols-outlined text-[22px]">flag</span>
-              </div>
-              <h3 class="text-lg font-bold text-on-surface font-headline">Join Our Pioneer Cohort</h3>
-              <p class="text-sm text-on-surface-variant leading-relaxed">
-                We are onboarding our first cohort of student housing operators for the upcoming academic semester. No inflated numbers or false claims — just software built specifically for how Zambia rents.
-              </p>
-            </div>
-
-            <div class="mt-6 pt-4 border-t border-border-card space-y-3">
-              <div v-if="!earlyAccessSubmitted" class="space-y-2">
-                <div class="flex flex-col sm:flex-row gap-2">
-                  <input
-                    v-model="earlyAccessEmail"
-                    type="text"
-                    placeholder="Enter email or phone..."
-                    class="flex-1 min-w-0 px-3 py-2 text-xs rounded-full border border-border-card bg-surface text-on-surface focus:outline-none focus:border-primary"
-                    @keyup.enter="handleEarlyAccessSubmit"
-                  />
-                  <button
-                    @click="handleEarlyAccessSubmit"
-                    class="btn-pill-primary justify-center text-xs shrink-0 cursor-pointer"
-                  >
-                    Request Access
-                  </button>
-                </div>
-                <p class="text-[10px] text-on-surface-muted">We will reach out to schedule an onboarding walkthrough.</p>
-              </div>
-              <div v-else class="p-2.5 rounded-xl bg-primary-container text-primary text-xs flex items-center gap-2">
-                <span class="material-symbols-outlined text-[18px]">check_circle</span>
-                <span>Thank you! We'll be in touch shortly.</span>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- ─── FINAL CTA BAND (DARK HERO SECTION) ─── -->
-    <section class="py-20 px-6 md:px-12 bg-hero-dark text-white relative overflow-hidden bg-topo-dark">
-      <!-- Subtle diagonal hatch overlay -->
+    <!-- ─── FINAL CTA BAND (DARK HERO SECTION — FIXED HIGH-CONTRAST BUTTONS) ─── -->
+    <section class="py-16 sm:py-20 px-4 sm:px-6 lg:px-12 bg-hero-dark text-white relative overflow-hidden bg-topo-dark">
       <div class="absolute inset-0 bg-hatch-diagonal-dark opacity-10 pointer-events-none"></div>
 
-      <div class="max-w-4xl mx-auto text-center relative space-y-6">
-        <div class="w-14 h-14 rounded-2xl bg-white/10 border border-white/20 flex items-center justify-center mx-auto text-white">
-          <span class="material-symbols-outlined text-[28px]">real_estate_agent</span>
+      <div class="max-w-4xl mx-auto text-center relative space-y-5">
+        <div class="w-13 h-13 rounded-2xl bg-white/10 border border-white/20 flex items-center justify-center mx-auto text-white">
+          <span class="material-symbols-outlined text-[26px]">real_estate_agent</span>
         </div>
 
-        <h2 class="text-3xl sm:text-5xl font-bold font-headline tracking-tight text-white leading-tight">
-          Ready to modernise your hostel?
+        <h2 class="text-2xl sm:text-4xl lg:text-5xl font-bold font-headline tracking-tight text-white leading-tight">
+          Ready to modernise your property?
         </h2>
 
-        <p class="text-white/70 text-base sm:text-lg max-w-2xl mx-auto leading-relaxed">
-          Explore the live interactive demo right now, or request early access to be among our first pilot landlords for the upcoming semester.
+        <p class="text-white/80 text-sm sm:text-base max-w-xl mx-auto leading-relaxed">
+          Start your free first month today — whether you manage a 20-bed boarding house or a portfolio of standalone flats and houses.
         </p>
 
-        <div class="flex flex-wrap items-center justify-center gap-3 pt-4">
-          <router-link
-            to="/app"
-            class="btn-pill-primary text-sm py-3 px-6 bg-surface text-on-surface hover:bg-surface-dim"
-            style="color: var(--color-hero-dark); background-color: var(--color-surface);"
+        <div class="flex flex-wrap items-center justify-center gap-3 pt-2">
+          <button
+            type="button"
+            @click="handlePortalClick('landlord')"
+            class="inline-flex items-center justify-center gap-2 rounded-full text-sm font-bold py-3 px-6 bg-white text-[#0B2416] hover:bg-emerald-50 shadow-md transition-colors cursor-pointer"
           >
             <span class="material-symbols-outlined text-[18px]">rocket_launch</span>
             <span>Launch Landlord Portal</span>
-          </router-link>
-
-          <router-link
-            to="/tenant/portal"
-            class="btn-pill-outline text-sm py-3 px-6 text-white border-white/30 hover:bg-white/10"
-          >
-            <span class="material-symbols-outlined text-[18px]">school</span>
-            <span>View Resident Portal</span>
-          </router-link>
+          </button>
 
           <button
+            type="button"
+            @click="handlePortalClick('tenant')"
+            class="inline-flex items-center justify-center gap-2 rounded-full text-sm font-semibold py-3 px-6 bg-white/12 hover:bg-white/22 text-white border border-white/35 transition-colors cursor-pointer"
+          >
+            <span class="material-symbols-outlined text-[18px]">person</span>
+            <span>View Tenant Portal</span>
+          </button>
+
+          <button
+            type="button"
             @click="openAuth('landlord')"
-            class="btn-pill-outline text-sm py-3 px-5 text-white/90 border-white/20 hover:bg-white/10 cursor-pointer"
+            class="inline-flex items-center justify-center gap-2 rounded-full text-sm font-semibold py-3 px-5 bg-white/10 hover:bg-white/20 text-white border border-white/30 transition-colors cursor-pointer"
           >
             <span class="material-symbols-outlined text-[18px]">edit_calendar</span>
             <span>Join Early Access</span>
           </button>
         </div>
+
+        <!-- Inline Quick Early Access Input -->
+        <div class="max-w-md mx-auto pt-3">
+          <div v-if="!earlyAccessSubmitted" class="flex flex-col sm:flex-row gap-2">
+            <input
+              v-model="earlyAccessEmail"
+              type="text"
+              placeholder="Enter email or phone for a guided walkthrough..."
+              class="flex-1 min-w-0 px-4 py-2.5 text-xs rounded-full border border-white/25 bg-white/10 text-white placeholder:text-white/55 focus:outline-none focus:border-primary-accent"
+              @keyup.enter="handleEarlyAccessSubmit"
+            />
+            <button
+              type="button"
+              @click="handleEarlyAccessSubmit"
+              class="px-5 py-2.5 rounded-full bg-primary-accent text-[#0B2416] font-bold text-xs hover:opacity-90 transition-opacity shrink-0 cursor-pointer"
+            >
+              Request Setup
+            </button>
+          </div>
+          <div v-else class="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-primary-accent/20 border border-primary-accent/40 text-primary-accent text-xs font-semibold">
+            <span class="material-symbols-outlined text-[16px]">check_circle</span>
+            <span>Got it! Opening your account setup now...</span>
+          </div>
+        </div>
       </div>
     </section>
 
     <!-- ─── FOOTER ─── -->
-    <footer class="border-t border-border-card py-10 px-6 md:px-12 bg-background">
+    <footer class="border-t border-border-card py-10 px-4 sm:px-6 lg:px-12 bg-background">
       <div class="max-w-7xl mx-auto flex flex-col md:flex-row items-center justify-between gap-6">
         <div class="flex items-center gap-3">
           <div class="w-8 h-8 rounded-xl bg-primary flex items-center justify-center text-white">
@@ -942,16 +1177,15 @@ const getBedPreviewClass = (status) => {
           </div>
           <div>
             <span class="text-on-surface font-bold text-base tracking-tight font-headline">PandaStays</span>
-            <p class="text-on-surface-variant text-xs">Built for Zambian student housing & hostels.</p>
+            <p class="text-on-surface-variant text-xs">Boarding Houses, Flats &amp; Rental Management &bull; Zambia.</p>
           </div>
         </div>
 
-        <div class="flex flex-wrap items-center gap-6 text-xs text-on-surface-variant font-medium">
+        <div class="flex flex-wrap items-center justify-center gap-5 text-xs text-on-surface-variant font-medium">
+          <a href="#who-its-for" class="hover:text-primary transition-colors">Portals</a>
           <a href="#features" class="hover:text-primary transition-colors">Features</a>
-          <a href="#how-it-works" class="hover:text-primary transition-colors">How It Works</a>
           <a href="#pricing" class="hover:text-primary transition-colors">Pricing</a>
-          <a href="#why-pandastays" class="hover:text-primary transition-colors">Why PandaStays</a>
-          <button @click="handlePortalClick('tenant')" class="hover:text-primary transition-colors cursor-pointer">Resident Portal</button>
+          <button @click="handlePortalClick('tenant')" class="hover:text-primary transition-colors cursor-pointer">Tenant Portal</button>
           <button @click="handlePortalClick('landlord')" class="hover:text-primary transition-colors cursor-pointer">Landlord Portal</button>
           <router-link to="/privacy" class="hover:text-primary transition-colors">Privacy</router-link>
           <router-link to="/terms" class="hover:text-primary transition-colors">Terms</router-link>

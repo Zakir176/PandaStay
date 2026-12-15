@@ -93,11 +93,27 @@ function buildEnrichedLandlords({ landlords, properties, rooms, bedSpaces, tenan
 
   return landlords.map(l => {
     const lProps = propsByLandlord.get(l.id) || []
-    const lRooms = lProps.flatMap(p => roomsByProperty.get(p.id) || [])
-    const lBeds = lRooms.flatMap(r => bedsByRoom.get(r.id) || [])
+    const boardingProps = lProps.filter((p) => (p.property_type || 'boarding_house') !== 'residential')
+    const residentialProps = lProps.filter((p) => p.property_type === 'residential')
+    const boardingRooms = boardingProps.flatMap((p) => roomsByProperty.get(p.id) || [])
+    const residentialRooms = residentialProps.flatMap((p) => roomsByProperty.get(p.id) || [])
+    const boardingBeds = boardingRooms.flatMap((r) => bedsByRoom.get(r.id) || [])
+    const residentialUnits = residentialRooms.flatMap((r) => bedsByRoom.get(r.id) || [])
+
+    const lRooms = [...boardingRooms, ...residentialRooms]
+    const lBeds = [...boardingBeds, ...residentialUnits]
     const lTenancies = lBeds.flatMap(b => tenanciesByBed.get(b.id) || [])
     const activeTenancies = lTenancies.filter(tc => tc.status === 'active')
     const lPayments = lTenancies.flatMap(tc => paymentsByTenancy.get(tc.id) || [])
+
+    const portfolioMode =
+      boardingProps.length > 0 && residentialProps.length > 0
+        ? 'mixed'
+        : residentialProps.length > 0
+          ? 'residential'
+          : boardingProps.length > 0
+            ? 'boarding_house'
+            : 'none'
 
     const studentGmvTotal = lPayments
       .filter(p => p.status === 'success')
@@ -128,6 +144,7 @@ function buildEnrichedLandlords({ landlords, properties, rooms, bedSpaces, tenan
       name: l.name,
       email: l.email,
       phone: l.phone || '',
+      referred_by_code: l.referred_by_code || null,
       lenco_subaccount_id: l.lenco_subaccount_id || null,
       account_status: accountStatus,
       hold_reason: l.hold_reason || null,
@@ -138,10 +155,17 @@ function buildEnrichedLandlords({ landlords, properties, rooms, bedSpaces, tenan
       paid_this_month_amount: paidThisMonthAmount,
       is_paid_for_current_month: Boolean(isPaidForCurrentMonth),
       subscription_overdue: Boolean(isPaidPlan && !isPaidForCurrentMonth),
+      portfolio_mode: portfolioMode,
       properties_count: lProps.length,
+      boarding_properties_count: boardingProps.length,
+      residential_properties_count: residentialProps.length,
       property_names: lProps.map(p => p.name),
       rooms_count: lRooms.length,
       bed_spaces_count: lBeds.length,
+      boarding_beds_count: boardingBeds.length,
+      boarding_beds_occupied: boardingBeds.filter(b => b.status === 'occupied').length,
+      residential_units_count: residentialUnits.length,
+      residential_units_occupied: residentialUnits.filter(b => b.status === 'occupied').length,
       beds_occupied: lBeds.filter(b => b.status === 'occupied').length,
       beds_vacant: lBeds.filter(b => b.status === 'vacant').length,
       beds_reserved: lBeds.filter(b => b.status === 'reserved').length,
@@ -207,10 +231,38 @@ router.get('/overview', async (req, res) => {
     const bedsReserved = bedSpaces.filter(b => b.status === 'reserved').length
     const occupancyPercent = bedSpaces.length > 0 ? Math.round((bedsOccupied / bedSpaces.length) * 100) : 0
 
+    // Split Boarding Houses vs Standalone Rental Units
+    const propTypeById = new Map(properties.map((p) => [p.id, p.property_type === 'residential' ? 'residential' : 'boarding_house']))
+    const roomTypeById = new Map(rooms.map((r) => [r.id, propTypeById.get(r.property_id) || 'boarding_house']))
+    const bedTypeById = new Map(bedSpaces.map((b) => [b.id, roomTypeById.get(b.room_id) || 'boarding_house']))
+    const tenancyTypeById = new Map(tenancies.map((tc) => [tc.id, bedTypeById.get(tc.bed_space_id) || 'boarding_house']))
+
+    const boardingProps = properties.filter((p) => (p.property_type || 'boarding_house') !== 'residential')
+    const residentialProps = properties.filter((p) => p.property_type === 'residential')
+    const boardingRooms = rooms.filter((r) => roomTypeById.get(r.id) !== 'residential')
+    const boardingBeds = bedSpaces.filter((b) => bedTypeById.get(b.id) !== 'residential')
+    const residentialUnits = bedSpaces.filter((b) => bedTypeById.get(b.id) === 'residential')
+
+    const boardingOccupied = boardingBeds.filter((b) => b.status === 'occupied').length
+    const residentialOccupied = residentialUnits.filter((b) => b.status === 'occupied').length
+
     const verifiedStudentPayments = payments.filter(p => p.status === 'success')
     const studentRentAllTime = verifiedStudentPayments.reduce((sum, p) => sum + Number(p.amount || 0), 0)
     const studentRentThisMonth = verifiedStudentPayments
       .filter(p => String(p.paid_at || '').startsWith(currentMonthPrefix))
+      .reduce((sum, p) => sum + Number(p.amount || 0), 0)
+
+    const boardingGmvAllTime = verifiedStudentPayments
+      .filter((p) => tenancyTypeById.get(p.tenancy_id) !== 'residential')
+      .reduce((sum, p) => sum + Number(p.amount || 0), 0)
+    const residentialGmvAllTime = verifiedStudentPayments
+      .filter((p) => tenancyTypeById.get(p.tenancy_id) === 'residential')
+      .reduce((sum, p) => sum + Number(p.amount || 0), 0)
+    const boardingGmvThisMonth = verifiedStudentPayments
+      .filter((p) => tenancyTypeById.get(p.tenancy_id) !== 'residential' && String(p.paid_at || '').startsWith(currentMonthPrefix))
+      .reduce((sum, p) => sum + Number(p.amount || 0), 0)
+    const residentialGmvThisMonth = verifiedStudentPayments
+      .filter((p) => tenancyTypeById.get(p.tenancy_id) === 'residential' && String(p.paid_at || '').startsWith(currentMonthPrefix))
       .reduce((sum, p) => sum + Number(p.amount || 0), 0)
 
     const needsReviewCount = payments.filter(p => p.status === 'needs_review').length
@@ -219,15 +271,50 @@ router.get('/overview', async (req, res) => {
       l => l.account_status !== 'active' || l.subscription_overdue
     )
 
+    // Founder SaaS Analytics (ARPU, Trial->Paid %, MRR Collection %, Portfolio & Tier Breakdown)
+    const paidLandlordsCount = enrichedLandlords.filter(l => l.subscription_plan !== 'pilot_free' && l.account_status === 'active').length
+    const pilotLandlordsCount = enrichedLandlords.filter(l => l.subscription_plan === 'pilot_free' && l.account_status === 'active').length
+    const activeLandlordsTotal = paidLandlordsCount + pilotLandlordsCount
+    const arpu = paidLandlordsCount > 0 ? Math.round(expectedMrr / paidLandlordsCount) : 0
+    const trialToPaidPercent = activeLandlordsTotal > 0 ? Math.round((paidLandlordsCount / activeLandlordsTotal) * 100) : 0
+    const mrrCollectionRatePercent = expectedMrr > 0 ? Math.min(100, Math.round((collectedThisMonth / expectedMrr) * 100)) : 100
+
+    const referredLandlords = enrichedLandlords.filter((l) => Boolean(l.referred_by_code))
+    const estimatedAgentCommissionThisMonth = Math.round(
+      referredLandlords
+        .filter((l) => l.subscription_plan !== 'pilot_free' && l.account_status === 'active')
+        .reduce((sum, l) => sum + Number(l.monthly_subscription_fee || 0) * AGENT_COMMISSION_RATE, 0)
+    )
+
+    const tierBreakdown = ['pilot_free', 'bronze', 'silver', 'gold', 'platinum'].map((tier) => {
+      const matching = enrichedLandlords.filter((l) => l.subscription_plan === tier && l.account_status !== 'suspended')
+      return {
+        tier,
+        count: matching.length,
+        mrr: matching.reduce((sum, l) => sum + Number(l.monthly_subscription_fee || 0), 0)
+      }
+    })
+
     res.json({
       currentMonth,
       revenue: {
         collectedThisMonth,
         expectedMrr,
         totalCollectedAllTime,
-        paidLandlordsCount: enrichedLandlords.filter(l => l.subscription_plan !== 'pilot_free' && l.account_status === 'active').length,
-        pilotLandlordsCount: enrichedLandlords.filter(l => l.subscription_plan === 'pilot_free' && l.account_status === 'active').length,
+        paidLandlordsCount,
+        pilotLandlordsCount,
         unpaidDueCount: enrichedLandlords.filter(l => l.subscription_overdue).length
+      },
+      analytics: {
+        arpu,
+        trialToPaidPercent,
+        mrrCollectionRatePercent,
+        referredLandlordsCount: referredLandlords.length,
+        estimatedAgentCommissionThisMonth,
+        boardingLandlordsCount: enrichedLandlords.filter((l) => l.portfolio_mode === 'boarding_house').length,
+        residentialLandlordsCount: enrichedLandlords.filter((l) => l.portfolio_mode === 'residential').length,
+        mixedLandlordsCount: enrichedLandlords.filter((l) => l.portfolio_mode === 'mixed').length,
+        tierBreakdown
       },
       users: {
         totalUsers: landlords.length + tenants.length,
@@ -247,11 +334,32 @@ router.get('/overview', async (req, res) => {
         bedsOccupied,
         bedsVacant,
         bedsReserved,
-        occupancyPercent
+        occupancyPercent,
+        boarding: {
+          properties: boardingProps.length,
+          rooms: boardingRooms.length,
+          beds: boardingBeds.length,
+          occupied: boardingOccupied,
+          vacant: boardingBeds.filter((b) => b.status === 'vacant').length,
+          reserved: boardingBeds.filter((b) => b.status === 'reserved').length,
+          occupancyPercent: boardingBeds.length > 0 ? Math.round((boardingOccupied / boardingBeds.length) * 100) : 0
+        },
+        residential: {
+          properties: residentialProps.length,
+          units: residentialUnits.length,
+          occupied: residentialOccupied,
+          vacant: residentialUnits.filter((b) => b.status === 'vacant').length,
+          reserved: residentialUnits.filter((b) => b.status === 'reserved').length,
+          occupancyPercent: residentialUnits.length > 0 ? Math.round((residentialOccupied / residentialUnits.length) * 100) : 0
+        }
       },
       gmv: {
         studentRentThisMonth,
         studentRentAllTime,
+        boardingThisMonth: boardingGmvThisMonth,
+        boardingAllTime: boardingGmvAllTime,
+        residentialThisMonth: residentialGmvThisMonth,
+        residentialAllTime: residentialGmvAllTime,
         verifiedTransactionsCount: verifiedStudentPayments.length,
         needsReviewCount
       },

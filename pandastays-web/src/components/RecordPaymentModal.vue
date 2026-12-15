@@ -1,6 +1,6 @@
 <script setup>
 import { ref, computed } from 'vue'
-import { useStore } from '../lib/store'
+import { useStore, parseAmountInput } from '../lib/store'
 import { paymentService } from '../services/paymentService'
 
 const props = defineProps({
@@ -67,6 +67,13 @@ const submitPayment = async () => {
       zamtel: 'Zamtel Kwacha'
     }
 
+    const parsedAmount = parseAmountInput(paymentForm.value.amount, 0)
+    if (parsedAmount <= 0) {
+      statusMessage.value = 'Please enter a valid payment amount greater than 0.'
+      isError.value = true
+      return
+    }
+
     // Trigger Mobile Money STK push through backend service
     let refNum = `PS-MOMO-${Date.now().toString(36)}`
     if (tenant?.tenancy_id) {
@@ -74,7 +81,7 @@ const submitPayment = async () => {
         const pushRes = await paymentService.triggerMoMoPush({
           tenancyId: tenant.tenancy_id,
           phone: paymentForm.value.phoneNumber,
-          amount: Number(paymentForm.value.amount),
+          amount: parsedAmount,
           operator: paymentForm.value.operator
         })
         if (pushRes?.reference) {
@@ -91,7 +98,7 @@ const submitPayment = async () => {
       tenantId: tenant?.id,
       tenantName: tenant.name,
       bedLabel: tenant.bed_label || 'Assigned Bed',
-      amount: Number(paymentForm.value.amount),
+      amount: parsedAmount,
       paymentMethod: paymentForm.value.paymentMethod,
       paymentMethodLabel: operatorLabels[paymentForm.value.operator] || 'Mobile Money',
       reference: refNum
@@ -183,8 +190,9 @@ const submitPayment = async () => {
             <span class="absolute left-3 top-2.5 font-data-mono text-xs font-semibold text-on-surface-variant">ZMW</span>
             <input 
               v-model="paymentForm.amount"
-              type="number" 
-              step="50"
+              type="text"
+              inputmode="decimal"
+              placeholder="e.g. 1,500"
               class="w-full h-10 pl-14 pr-3 bg-surface-container-low border border-outline rounded-sm text-on-surface font-data-mono font-bold text-sm focus:border-primary focus:outline-none"
             />
           </div>
@@ -248,7 +256,7 @@ const submitPayment = async () => {
           </div>
           <div class="flex justify-between font-bold text-primary pt-1 border-t border-outline-variant/60">
             <span>Total:</span>
-            <span>ZMW {{ Number(paymentForm.amount || 0).toLocaleString() }}</span>
+            <span>ZMW {{ parseAmountInput(paymentForm.amount, 0).toLocaleString() }}</span>
           </div>
         </div>
       </div>

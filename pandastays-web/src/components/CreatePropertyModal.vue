@@ -1,7 +1,13 @@
 <script setup>
-import { ref, watch } from 'vue'
+import { ref, computed, watch } from 'vue'
 import { useStore } from '../lib/store'
 import { PROPERTY_TYPES } from '../lib/propertyTerminology'
+import {
+  ZAMBIA_PROVINCES,
+  OTHER_CITY_VALUE,
+  getCitiesForProvince,
+  formatZambianPropertyAddress
+} from '../lib/zambiaLocations'
 
 const props = defineProps({
   isOpen: {
@@ -19,12 +25,25 @@ const { createProperty } = useStore()
 
 const name = ref('')
 const address = ref('')
+const province = ref('Lusaka')
 const city = ref('Lusaka')
+const customCity = ref('')
 const propertyType = ref('boarding_house')
 const isSubmitting = ref(false)
 const errorMessage = ref('')
 
-const zambianCities = ['Lusaka', 'Kitwe', 'Ndola', 'Livingstone', 'Kabwe', 'Chingola', 'Mufulira', 'Solwezi', 'Chipata', 'Other']
+const availableCities = computed(() => getCitiesForProvince(province.value))
+const isOtherCity = computed(() => city.value === OTHER_CITY_VALUE)
+
+watch(province, (nextProvince) => {
+  const cities = getCitiesForProvince(nextProvince)
+  if (!cities.includes(city.value)) {
+    city.value = cities[0] || OTHER_CITY_VALUE
+  }
+  if (city.value !== OTHER_CITY_VALUE) {
+    customCity.value = ''
+  }
+})
 
 watch(() => props.isOpen, (open) => {
   if (open) {
@@ -41,6 +60,7 @@ const handleSubmit = async () => {
   errorMessage.value = ''
   const trimmedName = name.value.trim()
   const trimmedAddress = address.value.trim()
+  const trimmedCustomCity = customCity.value.trim()
 
   if (!trimmedName) {
     errorMessage.value = 'Please enter your boarding house or property name.'
@@ -50,11 +70,17 @@ const handleSubmit = async () => {
     errorMessage.value = 'Please enter the street address or area.'
     return
   }
+  if (isOtherCity.value && !trimmedCustomCity) {
+    errorMessage.value = 'Please enter the town or area name since "Other" is selected.'
+    return
+  }
 
-  const fullAddress =
-    city.value && city.value !== 'Other' && !trimmedAddress.toLowerCase().includes(city.value.toLowerCase())
-      ? `${trimmedAddress}, ${city.value}, Zambia`
-      : trimmedAddress
+  const fullAddress = formatZambianPropertyAddress({
+    streetAddress: trimmedAddress,
+    province: province.value,
+    city: city.value,
+    customCity: trimmedCustomCity
+  })
 
   isSubmitting.value = true
   try {
@@ -65,6 +91,7 @@ const handleSubmit = async () => {
     })
     name.value = ''
     address.value = ''
+    customCity.value = ''
     propertyType.value = 'boarding_house'
     emit('created', created)
     emit('close')
@@ -109,8 +136,9 @@ const handleSubmit = async () => {
             </div>
             <button
               v-if="!required"
+              type="button"
               @click="handleClose"
-              class="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center transition-colors"
+              class="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center transition-colors cursor-pointer"
               title="Close"
             >
               <span class="material-symbols-outlined text-[18px]">close</span>
@@ -175,36 +203,67 @@ const handleSubmit = async () => {
               v-model="name"
               type="text"
               required
-              :placeholder="propertyType === 'residential' ? 'e.g. Kabulonga Executive Flats' : 'e.g. Greenview Boarding House'"
+              :placeholder="propertyType === 'residential' ? 'e.g. Kabulonga Executive Houses' : 'e.g. Greenview Boarding House'"
               class="w-full px-3.5 py-2.5 rounded-xl bg-surface-dim border border-border-card text-sm text-on-surface placeholder:text-on-surface-muted focus:outline-none focus:border-primary focus:bg-surface transition-colors"
             />
           </div>
 
-          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div class="sm:col-span-2 space-y-1.5">
+          <!-- Cascading Province -> City / Town Picker -->
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div class="space-y-1.5">
               <label class="block text-xs font-bold uppercase tracking-wider text-on-surface-variant">
-                Street Address / Plot <span class="text-error">*</span>
+                Province <span class="text-error">*</span>
               </label>
-              <input
-                v-model="address"
-                type="text"
-                required
-                placeholder="e.g. Plot 14, Independence Avenue, Lusaka"
-                class="w-full px-3.5 py-2.5 rounded-xl bg-surface-dim border border-border-card text-sm text-on-surface placeholder:text-on-surface-muted focus:outline-none focus:border-primary focus:bg-surface transition-colors"
-              />
+              <select
+                v-model="province"
+                class="w-full px-3 py-2.5 rounded-xl bg-surface-dim border border-border-card text-sm text-on-surface focus:outline-none focus:border-primary focus:bg-surface transition-colors"
+              >
+                <option v-for="p in ZAMBIA_PROVINCES" :key="p.name" :value="p.name">
+                  {{ p.name }} Province
+                </option>
+              </select>
             </div>
 
             <div class="space-y-1.5">
               <label class="block text-xs font-bold uppercase tracking-wider text-on-surface-variant">
-                City / Town
+                City / Town <span class="text-error">*</span>
               </label>
               <select
                 v-model="city"
                 class="w-full px-3 py-2.5 rounded-xl bg-surface-dim border border-border-card text-sm text-on-surface focus:outline-none focus:border-primary focus:bg-surface transition-colors"
               >
-                <option v-for="c in zambianCities" :key="c" :value="c">{{ c }}</option>
+                <option v-for="c in availableCities" :key="c" :value="c">
+                  {{ c === OTHER_CITY_VALUE ? 'Other (Enter manually)' : c }}
+                </option>
               </select>
             </div>
+          </div>
+
+          <!-- Custom Town Input when "Other" is selected -->
+          <div v-if="isOtherCity" class="space-y-1.5">
+            <label class="block text-xs font-bold uppercase tracking-wider text-on-surface-variant">
+              Enter Your Town / Area <span class="text-error">*</span>
+            </label>
+            <input
+              v-model="customCity"
+              type="text"
+              required
+              :placeholder="`e.g. Town or district in ${province} Province`"
+              class="w-full px-3.5 py-2.5 rounded-xl bg-surface-dim border border-primary/50 text-sm text-on-surface placeholder:text-on-surface-muted focus:outline-none focus:border-primary focus:bg-surface transition-colors"
+            />
+          </div>
+
+          <div class="space-y-1.5">
+            <label class="block text-xs font-bold uppercase tracking-wider text-on-surface-variant">
+              Street Address / Plot / Area <span class="text-error">*</span>
+            </label>
+            <input
+              v-model="address"
+              type="text"
+              required
+              placeholder="e.g. Plot 14, Independence Avenue, Woodlands"
+              class="w-full px-3.5 py-2.5 rounded-xl bg-surface-dim border border-border-card text-sm text-on-surface placeholder:text-on-surface-muted focus:outline-none focus:border-primary focus:bg-surface transition-colors"
+            />
           </div>
 
           <div class="pt-2 flex items-center justify-end gap-2.5">
@@ -212,14 +271,14 @@ const handleSubmit = async () => {
               v-if="!required"
               type="button"
               @click="handleClose"
-              class="px-4 py-2 rounded-full border border-border-card text-xs font-semibold text-on-surface-variant hover:bg-surface-dim transition-colors"
+              class="px-4 py-2 rounded-full border border-border-card text-xs font-semibold text-on-surface-variant hover:bg-surface-dim transition-colors cursor-pointer"
             >
               Cancel
             </button>
             <button
               type="submit"
               :disabled="isSubmitting"
-              class="btn-pill-primary px-5 py-2.5 text-xs font-semibold disabled:opacity-60"
+              class="btn-pill-primary px-5 py-2.5 text-xs font-semibold disabled:opacity-60 cursor-pointer"
             >
               <span class="material-symbols-outlined text-[16px]">
                 {{ isSubmitting ? 'progress_activity' : 'check_circle' }}

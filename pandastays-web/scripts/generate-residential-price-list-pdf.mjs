@@ -9,7 +9,12 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import QRCode from 'qrcode'
-import { CONTACT_INFO, LAUNCH_OFFER, buildWhatsAppUrl } from '../src/lib/pricingPlans.js'
+import {
+  CONTACT_INFO,
+  LAUNCH_OFFER,
+  RESIDENTIAL_PRICING_PLANS,
+  buildWhatsAppUrl
+} from '../src/lib/pricingPlans.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const webRoot = path.resolve(__dirname, '..')
@@ -19,76 +24,7 @@ const outPdfPath = path.join(repoRoot, 'PandaStays-Residential-Price-List.pdf')
 const previewArgIdx = process.argv.indexOf('--preview')
 const previewPngPath = previewArgIdx !== -1 ? process.argv[previewArgIdx + 1] : null
 
-const RESIDENTIAL_PLANS = [
-  {
-    id: 'bronze',
-    name: 'Bronze',
-    unitsLabel: '1–5 houses / units',
-    priceZmw: 120,
-    priceFormatted: 'K120',
-    period: '/mo',
-    badge: 'Starter',
-    popular: false,
-    summary: 'Clean digital rent register for landlords managing a handful of standalone houses or flats.',
-    features: [
-      'Property & unit occupancy dashboard',
-      'Bank Transfer, Cash, MTN MoMo, Airtel & Zamtel ledger',
-      'Cryptographic QR-verified rent receipts',
-      'Dedicated Tenant Portal for rent & repair requests'
-    ]
-  },
-  {
-    id: 'silver',
-    name: 'Silver',
-    unitsLabel: '6–15 houses / units',
-    priceZmw: 200,
-    priceFormatted: 'K200',
-    period: '/mo',
-    badge: 'Most Popular',
-    popular: true,
-    summary: 'Full audit trail, automated rent follow-ups, deposit escrow, and monthly statements.',
-    features: [
-      'Everything in Bronze',
-      'Automated WhatsApp overdue rent reminders',
-      'Security deposit escrow & inspection deduction log',
-      'One-click CSV & PDF financial ledger statements'
-    ]
-  },
-  {
-    id: 'gold',
-    name: 'Gold',
-    unitsLabel: '16–35 houses / units',
-    priceZmw: 320,
-    priceFormatted: 'K320',
-    period: '/mo',
-    badge: 'Multi-Property',
-    popular: false,
-    summary: 'Built for landlords managing houses, apartments, and boarding houses under one login.',
-    features: [
-      'Everything in Silver',
-      'Multi-property switching (houses, flats & boarding houses)',
-      'Caretaker & manager sub-accounts with scoped access',
-      'Portfolio-wide rent roll, arrears & renewal radar'
-    ]
-  },
-  {
-    id: 'platinum',
-    name: 'Platinum',
-    unitsLabel: '36+ houses / units',
-    priceZmw: 500,
-    priceFormatted: 'K500',
-    period: '/mo',
-    badge: 'Portfolio Scale',
-    popular: false,
-    summary: 'Unlimited residential estates and mixed rental portfolios with priority onboarding.',
-    features: [
-      'Everything in Gold',
-      'Unlimited standalone houses, flats & boarding properties',
-      'Priority hands-on onboarding & tenant migration',
-      'Custom 6-month & annual lease agreement templates'
-    ]
-  }
-]
+const RESIDENTIAL_PLANS = RESIDENTIAL_PRICING_PLANS
 
 async function loadPlaywright() {
   const candidates = [

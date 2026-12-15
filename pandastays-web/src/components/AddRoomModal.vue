@@ -1,6 +1,6 @@
 <script setup>
 import { ref, computed } from 'vue'
-import { useStore } from '../lib/store'
+import { useStore, parseAmountInput } from '../lib/store'
 import { getPropertyTerms } from '../lib/propertyTerminology'
 
 const props = defineProps({
@@ -34,7 +34,7 @@ const createRoom = async () => {
     const room = await addRoomWithBeds({
       roomNumber: newRoomNumber.value.trim(),
       capacity: terms.value.isResidential ? 1 : newRoomCapacity.value,
-      bedRent: newRoomBedRent.value
+      bedRent: parseAmountInput(newRoomBedRent.value, 0)
     })
     emit('roomCreated', room)
     handleClose()
@@ -88,8 +88,9 @@ const createRoom = async () => {
             <label class="block text-[11px] font-bold text-on-surface-variant uppercase mb-1">{{ terms.rentInputLabel }}</label>
             <input 
               v-model="newRoomBedRent"
-              type="number" 
-              step="50"
+              type="text" 
+              inputmode="decimal"
+              placeholder="e.g. 1500"
               class="w-full px-3.5 py-2 text-sm rounded-xl border border-outline-variant bg-surface-container-low text-on-surface focus:border-primary focus:outline-none font-data-mono transition-all"
             />
           </div>

@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed, watch, onMounted } from 'vue'
+import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { useAuth } from '../lib/auth'
 import { normalizeReferralCode } from '../lib/referralEngine'
@@ -67,6 +67,32 @@ watch(() => props.isOpen, (open) => {
 })
 
 const successMessage = ref('')
+const cooldownSeconds = ref(0)
+let cooldownTimer = null
+
+const startCooldown = (seconds) => {
+  const secs = Math.max(0, Math.ceil(Number(seconds) || 0))
+  if (secs <= 0) return
+  cooldownSeconds.value = secs
+  if (cooldownTimer) clearInterval(cooldownTimer)
+  cooldownTimer = setInterval(() => {
+    cooldownSeconds.value = Math.max(0, cooldownSeconds.value - 1)
+    if (cooldownSeconds.value <= 0 && cooldownTimer) {
+      clearInterval(cooldownTimer)
+      cooldownTimer = null
+    }
+  }, 1000)
+}
+
+const formattedCooldown = computed(() => {
+  const m = Math.floor(cooldownSeconds.value / 60)
+  const s = String(cooldownSeconds.value % 60).padStart(2, '0')
+  return `${m}:${s}`
+})
+
+onUnmounted(() => {
+  if (cooldownTimer) clearInterval(cooldownTimer)
+})
 
 const handleClose = () => {
   successMessage.value = ''
@@ -80,10 +106,12 @@ watch([authMode, activeRole, authMethod], () => {
 })
 
 const handleSubmit = async () => {
+  if (cooldownSeconds.value > 0) return
   successMessage.value = ''
 
   if (authMethod.value === 'reset') {
     const res = await requestPasswordReset(form.value.email)
+    if (res.rateLimitSeconds) startCooldown(res.rateLimitSeconds)
     if (res.success) {
       successMessage.value = res.message || 'Check your inbox for your password reset link!'
     }
@@ -92,6 +120,7 @@ const handleSubmit = async () => {
 
   if (authMethod.value === 'magiclink') {
     const res = await signInWithMagicLink(form.value.email)
+    if (res.rateLimitSeconds) startCooldown(res.rateLimitSeconds)
     if (res.success) {
       successMessage.value = res.message || 'Check your email for the magic sign-in link!'
     }
@@ -100,6 +129,7 @@ const handleSubmit = async () => {
 
   if (authMode.value === 'signin') {
     const res = await signInWithPassword(form.value.email, form.value.password)
+    if (res.rateLimitSeconds) startCooldown(res.rateLimitSeconds)
     if (res.success) {
       // Determine destination strictly by verified profile role, falling back to selected tab
       const targetRole = currentRole.value || res.user?.user_metadata?.role || activeRole.value
@@ -132,6 +162,7 @@ const handleSubmit = async () => {
       role: activeRole.value,
       referralCode: activeRole.value === 'landlord' ? form.value.referralCode : ''
     })
+    if (res.rateLimitSeconds) startCooldown(res.rateLimitSeconds)
 
     if (res.success) {
       if (res.requiresEmailConfirmation) {
@@ -352,11 +383,14 @@ const handleSubmit = async () => {
           <!-- Submit Button -->
           <button 
             type="submit"
-            :disabled="isLoading"
+            :disabled="isLoading || cooldownSeconds > 0"
             class="w-full py-2.5 bg-primary text-on-primary font-semibold rounded-sm hover:bg-primary/90 transition-colors shadow-xs disabled:opacity-50 flex items-center justify-center gap-2 mt-4 cursor-pointer"
           >
             <span v-if="isLoading" class="material-symbols-outlined animate-spin text-[16px]">sync</span>
-            <span v-if="!isLoading">
+            <span v-else-if="cooldownSeconds > 0" class="font-data-mono">
+              Please wait {{ formattedCooldown }} before trying again
+            </span>
+            <span v-else>
               {{
                 authMethod === 'reset'
                   ? 'Send Password Reset Link'

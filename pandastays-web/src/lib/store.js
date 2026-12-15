@@ -45,24 +45,42 @@ const state = reactive({
   reminderLogs: []
 })
 
-// Async synchronization with Supabase
-export const syncWithSupabase = async () => {
-  state.isLoading = true
-  try {
-    const { data: { user } } = await supabase.auth.getUser()
+export const parseAmountInput = (raw, fallback = 0) => {
+  if (typeof raw === 'number') return Number.isFinite(raw) ? raw : fallback
+  const cleaned = String(raw ?? '')
+    .replace(/zmw|k/gi, '')
+    .replace(/[\s,]/g, '')
+    .trim()
+  if (!cleaned) return fallback
+  const num = Number(cleaned)
+  return Number.isFinite(num) ? num : fallback
+}
 
-    // Reset collections before loading user-scoped data from live DB
-    state.rooms = []
-    state.bedSpaces = []
-    state.tenants = []
-    state.tenancies = []
-    state.payments = []
-    state.rentCharges = []
-    state.tenancyBilling = {}
-    state.reports = []
+let syncInFlight = null
+
+// Async synchronization with Supabase (parallelized + deduplicated so tab switches never reload UI)
+export const syncWithSupabase = async ({ silent = false } = {}) => {
+  if (syncInFlight) return syncInFlight
+  const shouldShowSpinner = !silent && !state.hasSynced
+  if (shouldShowSpinner) {
+    state.isLoading = true
+  }
+
+  syncInFlight = (async () => {
+  try {
+    const { data: { session } } = await supabase.auth.getSession()
+    const user = session?.user || null
 
     // Do not query authenticated-only tables/views while signed out (prevents 401 console spam)
     if (!user) {
+      state.rooms = []
+      state.bedSpaces = []
+      state.tenants = []
+      state.tenancies = []
+      state.payments = []
+      state.rentCharges = []
+      state.tenancyBilling = {}
+      state.reports = []
       state.properties = []
       state.currentProperty = null
       state.currentLandlord = null
@@ -70,19 +88,16 @@ export const syncWithSupabase = async () => {
       return
     }
 
-    // 1. Fetch Landlord & Properties (strictly scoped to signed-in user)
-    let { data: ownLandlord } = await supabase
-      .from('landlords')
-      .select('*')
-      .eq('id', user.id)
-      .maybeSingle()
+    // 1. Fetch Landlord & Properties in parallel (strictly scoped to signed-in user)
+    const [{ data: ownLandlord }, { data: allProps }] = await Promise.all([
+      supabase.from('landlords').select('*').eq('id', user.id).maybeSingle(),
+      supabase.from('properties').select('*').order('created_at', { ascending: true })
+    ])
 
-    const propertiesQuery = ownLandlord
-      ? supabase.from('properties').select('*').eq('landlord_id', user.id).order('created_at', { ascending: true })
-      : supabase.from('properties').select('*').order('created_at', { ascending: true })
-
-    const { data: properties } = await propertiesQuery
-    state.properties = properties || []
+    const properties = ownLandlord
+      ? (allProps || []).filter(p => p.landlord_id === user.id)
+      : (allProps || [])
+    state.properties = properties
 
     if (state.properties.length > 0) {
       const selectedProperty =
@@ -115,6 +130,14 @@ export const syncWithSupabase = async () => {
       if (ownLandlord) {
         state.currentLandlord = ownLandlord
         state.isLiveDbConnected = true
+        state.rooms = []
+        state.bedSpaces = []
+        state.tenants = []
+        state.tenancies = []
+        state.payments = []
+        state.rentCharges = []
+        state.tenancyBilling = {}
+        state.reports = []
         state.reminderLogs = []
         // Brand-new landlord with zero properties: stop cleanly so onboarding modal opens on an empty workspace
         return
@@ -123,26 +146,43 @@ export const syncWithSupabase = async () => {
 
     const activePropId = state.currentProperty?.id || null
 
-    // 2. Fetch Rooms (scoped to active property for multi-property landlords)
+    // 2. Fetch ALL workspace tables in parallel (cuts 8 sequential round-trips down to 1!)
     let roomsQuery = supabase.from('rooms').select('*').order('room_number', { ascending: true })
-    if (activePropId) {
-      roomsQuery = roomsQuery.eq('property_id', activePropId)
-    }
-    const { data: dbRooms } = await roomsQuery
-    if (dbRooms) {
-      state.rooms = dbRooms.map(r => ({
-        id: r.id,
-        property_id: r.property_id,
-        room_number: r.room_number,
-        capacity: r.capacity,
-        status: 'Active'
-      }))
-    }
+    if (activePropId) roomsQuery = roomsQuery.eq('property_id', activePropId)
+
+    let reportsQuery = supabase.from('reports').select('*').order('priority_rank', { ascending: true })
+    if (activePropId) reportsQuery = reportsQuery.eq('property_id', activePropId)
+
+    const [
+      { data: dbRooms },
+      { data: dbBeds },
+      { data: dbTenants },
+      { data: dbTenancies },
+      { data: dbPayments },
+      billingRes,
+      dbReminders,
+      { data: dbReports }
+    ] = await Promise.all([
+      roomsQuery,
+      supabase.from('bed_spaces').select('*'),
+      supabase.from('tenants').select('*'),
+      supabase.from('tenancies').select('*'),
+      supabase.from('payments').select('*').order('paid_at', { ascending: false }),
+      billingService.getRentChargeBalances(),
+      billingService.getReminderLogs(),
+      reportsQuery
+    ])
+
+    state.rooms = (dbRooms || []).map(r => ({
+      id: r.id,
+      property_id: r.property_id,
+      room_number: r.room_number,
+      capacity: r.capacity,
+      status: 'Active'
+    }))
 
     const activeRoomIds = new Set(state.rooms.map(r => r.id))
 
-    // 3. Fetch Bed Spaces
-    const { data: dbBeds } = await supabase.from('bed_spaces').select('*')
     if (dbBeds) {
       let savedReservations = {}
       try {
@@ -177,13 +217,12 @@ export const syncWithSupabase = async () => {
           nextDueDate: null
         }
       })
+    } else {
+      state.bedSpaces = []
     }
 
     const activeBedIds = new Set(state.bedSpaces.map(b => b.id))
 
-    // 4. Fetch Tenants & Tenancies
-    const { data: dbTenants } = await supabase.from('tenants').select('*')
-    const { data: dbTenancies } = await supabase.from('tenancies').select('*')
     const scopedTenancies = activePropId
       ? (dbTenancies || []).filter(tc => activeBedIds.has(tc.bed_space_id))
       : (dbTenancies || [])
@@ -275,8 +314,7 @@ export const syncWithSupabase = async () => {
 
     const activeTenancyIds = new Set(scopedTenancies.map(tc => tc.id))
 
-    // 5. Fetch Payments
-    const { data: dbPayments } = await supabase.from('payments').select('*').order('paid_at', { ascending: false })
+    // 5. Hydrate Payments (fetched in parallel above)
     if (dbPayments) {
       const scopedPayments = activePropId
         ? dbPayments.filter(p => activeTenancyIds.has(p.tenancy_id))
@@ -319,8 +357,9 @@ export const syncWithSupabase = async () => {
     }
 
     // 5b. Monthly Billing Engine (FIFO allocation against rent_charges or synthesized monthly schedule)
-    const { charges: dbCharges, supported: billingSupported } = await billingService.getRentChargeBalances()
+    const { charges: dbCharges, supported: billingSupported } = billingRes || { charges: [], supported: false }
     state.billingSupported = billingSupported
+    state.tenancyBilling = {}
     const scopedCharges = activePropId
       ? dbCharges.filter(c => activeTenancyIds.has(c.tenancy_id))
       : dbCharges
@@ -362,8 +401,7 @@ export const syncWithSupabase = async () => {
     }
     state.rentCharges = allEvaluatedCharges
 
-    // 5c. Hydrate persisted reminder logs from Supabase
-    const dbReminders = await billingService.getReminderLogs()
+    // 5c. Hydrate persisted reminder logs (fetched in parallel above)
     if (dbReminders && dbReminders.length > 0) {
       const scopedReminders = activePropId
         ? dbReminders.filter(r => activeTenancyIds.has(r.tenancy_id))
@@ -386,12 +424,7 @@ export const syncWithSupabase = async () => {
       })
     }
 
-    // 6. Fetch Reports
-    let reportsQuery = supabase.from('reports').select('*').order('priority_rank', { ascending: true })
-    if (activePropId) {
-      reportsQuery = reportsQuery.eq('property_id', activePropId)
-    }
-    const { data: dbReports } = await reportsQuery
+    // 6. Hydrate Reports (fetched in parallel above)
     if (dbReports) {
       state.reports = dbReports.map(r => {
         const matchedTenant = state.tenants.find(t => t.id === r.tenant_id)
@@ -408,13 +441,19 @@ export const syncWithSupabase = async () => {
           created_at: r.created_at?.substring(0, 16).replace('T', ' ') || ''
         }
       })
+    } else {
+      state.reports = []
     }
   } catch (err) {
     console.warn('Supabase sync note:', err)
   } finally {
     state.isLoading = false
     state.hasSynced = true
+    syncInFlight = null
   }
+  })()
+
+  return syncInFlight
 }
 
 // Auto-trigger sync on load
@@ -574,13 +613,12 @@ export const useStore = () => {
       status: 'Vacant'
     })
 
-    // Generate rentable space(s): 1 whole unit in residential mode, or N labeled beds in boarding house mode
+    // Generate rentable space(s) at the exact rent entered by the landlord (no hidden surcharge)
+    const exactRent = parseAmountInput(roomData.bedRent, 0)
     for (let i = 0; i < effectiveCapacity; i++) {
       const label = formatNewSpaceLabel(roomData.roomNumber, i, state.currentProperty)
       const shortLabel = formatNewSpaceShortLabel(roomData.roomNumber, i, state.currentProperty)
-      const rentAmount = residential
-        ? Number(roomData.bedRent || 0)
-        : Number(roomData.bedRent || 2500) + (i === 0 ? 100 : 0)
+      const rentAmount = exactRent
 
       const { data: dbBed } = await supabase.from('bed_spaces').insert({
         room_id: roomId,
@@ -1155,6 +1193,80 @@ export const useStore = () => {
     return result
   }
 
+  // Update a tenant's profile fields (Name, Email, Phone, NRC, Emergency Contact)
+  const updateTenantProfile = async (tenantId, payload) => {
+    const updated = await tenantService.updateTenant(tenantId, payload)
+    const idx = state.tenants.findIndex((t) => t.id === tenantId)
+    if (idx !== -1 && updated) {
+      state.tenants[idx] = {
+        ...state.tenants[idx],
+        name: updated.name,
+        email: updated.email,
+        phone: updated.phone,
+        id_number: updated.id_number,
+        emergency_contact_name: updated.emergency_contact_name,
+        emergency_contact_phone: updated.emergency_contact_phone
+      }
+    }
+    state.bedSpaces.forEach((b) => {
+      if (b.tenantId === tenantId && updated) {
+        b.tenantName = updated.name
+        b.tenantPhone = updated.phone
+        b.tenantInitials = updated.name
+          .split(' ')
+          .map((n) => n[0])
+          .join('')
+          .substring(0, 2)
+          .toUpperCase()
+      }
+    })
+    await syncWithSupabase({ silent: true })
+    return updated
+  }
+
+  // Vacate a tenant from their current bed/unit cleanly (ends active tenancy + releases bed/unit)
+  const vacateTenant = async ({ tenancyId, bedSpaceId, tenantId, endDate = new Date().toISOString().slice(0, 10) } = {}) => {
+    let resolvedTenancyId = tenancyId
+    let resolvedBedId = bedSpaceId
+
+    if (!resolvedTenancyId && tenantId) {
+      const activeTc = state.tenancies.find((tc) => tc.tenant_id === tenantId && tc.status === 'active')
+      if (activeTc) {
+        resolvedTenancyId = activeTc.id
+        resolvedBedId = resolvedBedId || activeTc.bed_space_id
+      }
+    }
+    if (!resolvedTenancyId && resolvedBedId) {
+      const activeTc = state.tenancies.find((tc) => tc.bed_space_id === resolvedBedId && tc.status === 'active')
+      if (activeTc) {
+        resolvedTenancyId = activeTc.id
+      }
+    }
+
+    if (resolvedTenancyId) {
+      await tenantService.endTenancy(resolvedTenancyId, resolvedBedId, { endDate })
+    } else if (resolvedBedId) {
+      await tenantService.releaseBed(resolvedBedId)
+    } else {
+      throw new Error('Could not find an active tenancy or occupied unit to vacate.')
+    }
+
+    await syncWithSupabase({ silent: true })
+    return { success: true, tenancyId: resolvedTenancyId, bedSpaceId: resolvedBedId }
+  }
+
+  // Delete an erroneous/unassigned tenant profile (no active tenancy or payment history)
+  const deleteTenantProfile = async (tenantId) => {
+    const hasActiveTenancy = state.tenancies.some((tc) => tc.tenant_id === tenantId && tc.status === 'active')
+    if (hasActiveTenancy) {
+      throw new Error('This tenant still occupies a unit. Vacate them first before deleting the profile.')
+    }
+    await tenantService.deleteTenant(tenantId)
+    state.tenants = state.tenants.filter((t) => t.id !== tenantId)
+    await syncWithSupabase({ silent: true })
+    return { success: true }
+  }
+
   return {
     state,
     roomsWithBeds,
@@ -1168,6 +1280,9 @@ export const useStore = () => {
     updateRoom,
     deleteRoom,
     onboardTenant,
+    updateTenantProfile,
+    vacateTenant,
+    deleteTenantProfile,
     reserveBedSpace,
     releaseBedSpace,
     syncWithSupabase,

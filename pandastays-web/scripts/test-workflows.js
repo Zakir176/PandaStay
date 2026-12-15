@@ -381,6 +381,114 @@ test('unified production baseline migration adds property_type, sales_agents (se
   assert.match(sql, /ADD COLUMN IF NOT EXISTS charge_type/)
   assert.match(sql, /WHERE voided_at IS NULL AND charge_type = 'rent'/)
   assert.match(sql, /security_invoker = true/)
+  assert.match(sql, /tenants_landlord_update/)
+  assert.match(sql, /tenants_landlord_delete/)
+})
+
+// --- 7. Pitch-Readiness 16-Item Sprint Regressions ---
+const {
+  ZAMBIA_PROVINCES,
+  OTHER_CITY_VALUE,
+  getCitiesForProvince,
+  formatZambianPropertyAddress
+} = await import('../src/lib/zambiaLocations.js')
+const {
+  PRICING_PLANS,
+  RESIDENTIAL_PRICING_PLANS,
+  getDefaultFeeForPlan
+} = await import('../src/lib/pricingPlans.js')
+
+test('zambiaLocations covers all 10 provinces, cascades cities, and handles custom Other towns', () => {
+  assert.equal(ZAMBIA_PROVINCES.length, 10)
+  const copperbeltCities = getCitiesForProvince('Copperbelt')
+  assert.equal(copperbeltCities.includes('Kitwe'), true)
+  assert.equal(copperbeltCities.includes('Ndola'), true)
+  assert.equal(copperbeltCities[copperbeltCities.length - 1], OTHER_CITY_VALUE)
+
+  const formattedStandard = formatZambianPropertyAddress({
+    streetAddress: 'Plot 14, Independence Ave',
+    province: 'Lusaka',
+    city: 'Lusaka'
+  })
+  assert.equal(formattedStandard, 'Plot 14, Independence Ave, Lusaka, Zambia')
+
+  const formattedCustom = formatZambianPropertyAddress({
+    streetAddress: 'Plot 7, Main Road',
+    province: 'Southern',
+    city: OTHER_CITY_VALUE,
+    customCity: 'Gwembe'
+  })
+  assert.equal(formattedCustom, 'Plot 7, Main Road, Gwembe, Southern Province, Zambia')
+})
+
+test('Dual-Tier Pricing Matrix matches Boarding (K120-K500) and Rental (K180-K750) tiers', () => {
+  assert.deepEqual(
+    PRICING_PLANS.map((p) => p.priceZmw),
+    [120, 200, 320, 500]
+  )
+  assert.deepEqual(
+    RESIDENTIAL_PRICING_PLANS.map((p) => p.priceZmw),
+    [180, 300, 480, 750]
+  )
+  assert.equal(getDefaultFeeForPlan('bronze', 'boarding_house'), 120)
+  assert.equal(getDefaultFeeForPlan('bronze', 'residential'), 180)
+  assert.equal(getDefaultFeeForPlan('silver', 'residential'), 300)
+  assert.equal(getDefaultFeeForPlan('gold', 'residential'), 480)
+  assert.equal(getDefaultFeeForPlan('platinum', 'residential'), 750)
+})
+
+test('store.js removes sneaky +100 surcharge, parses comma amounts, and exposes tenant CRUD & vacate', () => {
+  const storeSrc = fs.readFileSync(path.join(rootDir, 'src/lib/store.js'), 'utf8')
+  assert.equal(storeSrc.includes('i === 0 ? 100 : 0'), false)
+  assert.match(storeSrc, /export const parseAmountInput/)
+  assert.match(storeSrc, /Promise\.all\(/)
+  assert.match(storeSrc, /updateTenantProfile/)
+  assert.match(storeSrc, /vacateTenant/)
+  assert.match(storeSrc, /deleteTenantProfile/)
+})
+
+test('auth.js rate-limit parser, non-reloading tab switch, and ?verified=1 redirect are wired', () => {
+  const authSrc = fs.readFileSync(path.join(rootDir, 'src/lib/auth.js'), 'utf8')
+  assert.match(authSrc, /export function parseRateLimitCooldownSeconds/)
+  assert.match(authSrc, /export function formatCooldownDuration/)
+  assert.match(authSrc, /rateLimitSeconds/)
+  assert.match(authSrc, /\?verified=1/)
+  assert.match(authSrc, /TOKEN_REFRESHED/)
+
+  const modalSrc = fs.readFileSync(path.join(rootDir, 'src/components/AuthModal.vue'), 'utf8')
+  assert.match(modalSrc, /formattedCooldown/)
+  assert.match(modalSrc, /startCooldown/)
+})
+
+test('theme.js non-persisting landing preview and LandingPage auth callback + high-contrast CTA are wired', () => {
+  const themeSrc = fs.readFileSync(path.join(rootDir, 'src/lib/theme.js'), 'utf8')
+  assert.match(themeSrc, /options\?\.persist !== false/)
+  assert.match(themeSrc, /export const restoreSavedTheme/)
+
+  const landingSrc = fs.readFileSync(path.join(rootDir, 'src/views/LandingPage.vue'), 'utf8')
+  assert.match(landingSrc, /applyTheme\('Forest', null, \{ persist: false \}\)/)
+  assert.match(landingSrc, /restoreSavedTheme\(\)/)
+  assert.match(landingSrc, /handleEmailAuthCallback/)
+  assert.match(landingSrc, /RESIDENTIAL_PRICING_PLANS/)
+  // Ensure no invisible white-on-white btn-pill-outline text-white regressions remain
+  assert.equal(/btn-pill-outline[^"]*text-white/.test(landingSrc), false)
+})
+
+test('PublicVerification.vue renders distinct Live Registry Certificate & Admin splits Boarding vs Residential', () => {
+  const verifySrc = fs.readFileSync(path.join(rootDir, 'src/views/PublicVerification.vue'), 'utf8')
+  assert.match(verifySrc, /LIVE SERVER AUDIT PASSED/)
+  assert.match(verifySrc, /Automated Ledger Checks Passed/)
+
+  const adminApiSrc = fs.readFileSync(path.join(rootDir, 'server/routes/admin.js'), 'utf8')
+  assert.match(adminApiSrc, /portfolio_mode/)
+  assert.match(adminApiSrc, /trialToPaidPercent/)
+  assert.match(adminApiSrc, /boardingThisMonth/)
+  assert.match(adminApiSrc, /residentialThisMonth/)
+
+  const adminDashSrc = fs.readFileSync(path.join(rootDir, 'src/views/AdminDashboard.vue'), 'utf8')
+  assert.match(adminDashSrc, /Boarding Houses/)
+  assert.match(adminDashSrc, /Rental Houses &amp; Flats/)
+  assert.match(adminDashSrc, /ARPU/)
 })
 
 console.log(`\nResult: ${passed} passed, ${failed} failed\n`)

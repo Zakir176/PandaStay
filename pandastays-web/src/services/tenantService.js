@@ -335,5 +335,50 @@ export const tenantService = {
       throw error
     }
     return { tenancy: data, ...validated }
+  },
+
+  /**
+   * Update a tenant's profile details (name, email, phone, NRC/ID, emergency contact).
+   */
+  async updateTenant(tenantId, input) {
+    if (!tenantId) throw new Error('A tenant ID is required to update a profile.')
+    const fields = this.normalizeTenantInput(input)
+
+    const { data, error } = await supabase
+      .from('tenants')
+      .update(fields)
+      .eq('id', tenantId)
+      .select()
+      .single()
+
+    if (error) {
+      if (error.code === '42501') {
+        throw new Error('Tenant profile update requires applying the latest Supabase baseline SQL (20261212_production_baseline.sql).')
+      }
+      throw error
+    }
+    return data
+  },
+
+  /**
+   * Delete a tenant record that has no active tenancy or payment history (e.g. accidental entry).
+   */
+  async deleteTenant(tenantId) {
+    if (!tenantId) throw new Error('A tenant ID is required to delete a profile.')
+    const { error } = await supabase
+      .from('tenants')
+      .delete()
+      .eq('id', tenantId)
+
+    if (error) {
+      if (error.code === '23503') {
+        throw new Error('Cannot delete a tenant with existing lease or payment history. Vacate their unit instead so receipts remain auditable.')
+      }
+      if (error.code === '42501') {
+        throw new Error('Only unassigned or ended tenant profiles can be deleted. Vacate their active unit first.')
+      }
+      throw error
+    }
+    return true
   }
 }
