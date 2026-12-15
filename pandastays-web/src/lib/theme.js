@@ -263,31 +263,45 @@ const getInitialCustomColor = () => {
 export const currentAccent = ref(getInitialTheme())
 export const customColor = ref(getInitialCustomColor())
 
-export const applyTheme = (themeName, hexOverride = null) => {
+export const applyTheme = (themeName, hexOverride = null, options = {}) => {
+  const persist = options?.persist !== false
   let theme
   if (themeName === 'Custom') {
     const hex = hexOverride || customColor.value
-    customColor.value = hex
+    if (persist) {
+      customColor.value = hex
+      try {
+        localStorage.setItem(STORAGE_CUSTOM_KEY, hex)
+      } catch (e) {}
+    }
     theme = generateCustomTheme(hex)
-    try {
-      localStorage.setItem(STORAGE_CUSTOM_KEY, hex)
-    } catch (e) {}
   } else {
     theme = ACCENT_THEMES.find(t => t.name === themeName) || ACCENT_THEMES[0]
   }
 
-  currentAccent.value = theme.name
+  if (persist) {
+    currentAccent.value = theme.name
+    try {
+      localStorage.setItem(STORAGE_THEME_KEY, theme.name)
+    } catch (e) {}
+  }
 
-  try {
-    localStorage.setItem(STORAGE_THEME_KEY, theme.name)
-  } catch (e) {}
-
-  const root = document.documentElement
-  for (const [key, value] of Object.entries(theme.vars)) {
-    root.style.setProperty(key, value)
+  if (typeof document !== 'undefined') {
+    const root = document.documentElement
+    for (const [key, value] of Object.entries(theme.vars)) {
+      root.style.setProperty(key, value)
+    }
   }
 }
 
+export const restoreSavedTheme = () => {
+  const saved = getInitialTheme()
+  const savedHex = getInitialCustomColor()
+  currentAccent.value = saved
+  customColor.value = savedHex
+  applyTheme(saved, saved === 'Custom' ? savedHex : null, { persist: false })
+}
+
 export const initTheme = () => {
-  applyTheme(currentAccent.value)
+  restoreSavedTheme()
 }
