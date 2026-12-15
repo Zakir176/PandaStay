@@ -373,6 +373,29 @@ CREATE POLICY "tenants_landlord_select" ON tenants FOR SELECT
 CREATE POLICY "tenants_landlord_insert" ON tenants FOR INSERT
   WITH CHECK (EXISTS (SELECT 1 FROM landlords WHERE id = auth.uid()));
 
+CREATE POLICY "tenants_landlord_update" ON tenants FOR UPDATE
+  USING (EXISTS (
+    SELECT 1 FROM tenancies t
+    JOIN bed_spaces bs ON bs.id = t.bed_space_id
+    JOIN rooms r ON r.id = bs.room_id
+    JOIN properties p ON p.id = r.property_id
+    WHERE t.tenant_id = tenants.id AND p.landlord_id = auth.uid()
+  ));
+
+CREATE POLICY "tenants_landlord_delete" ON tenants FOR DELETE
+  USING (
+    EXISTS (
+      SELECT 1 FROM tenancies t
+      JOIN bed_spaces bs ON bs.id = t.bed_space_id
+      JOIN rooms r ON r.id = bs.room_id
+      JOIN properties p ON p.id = r.property_id
+      WHERE t.tenant_id = tenants.id AND p.landlord_id = auth.uid()
+    )
+    AND NOT EXISTS (
+      SELECT 1 FROM tenancies t WHERE t.tenant_id = tenants.id AND t.status = 'active'
+    )
+  );
+
 -- 7. Tenancies: Landlord full access via property chain; tenant read-only for their own
 CREATE POLICY "tenancies_landlord_all" ON tenancies FOR ALL
   USING (EXISTS (
@@ -665,7 +688,10 @@ REVOKE UPDATE ON landlords FROM anon, authenticated;
 GRANT UPDATE (name, phone, whatsapp_reminder_days_before) ON landlords TO authenticated;
 
 REVOKE UPDATE ON tenants FROM anon, authenticated;
+REVOKE DELETE ON tenants FROM anon, authenticated;
+GRANT SELECT, INSERT, DELETE ON tenants TO authenticated;
 GRANT UPDATE (name, phone, id_number, date_of_birth, emergency_contact_name, emergency_contact_phone) ON tenants TO authenticated;
+GRANT UPDATE (email) ON tenants TO authenticated;
 
 -- Helper callable by authenticated tenant on login to link any newly added tenant records
 CREATE OR REPLACE FUNCTION public.link_tenant_profile()
