@@ -1,5 +1,6 @@
 <script setup>
 import { ref, computed } from 'vue'
+import { useRouter } from 'vue-router'
 import { useStore, roomsWithBeds, occupancyStats } from '../lib/store'
 import { getPropertyTerms } from '../lib/propertyTerminology'
 import { 
@@ -11,14 +12,42 @@ import {
   AnimatedNumber,
   BentoSkeleton
 } from '../components'
+import EditTenantModal from '../components/EditTenantModal.vue'
 
-const { state, deleteRoom } = useStore()
+const router = useRouter()
+const { state, deleteRoom, vacateTenant } = useStore()
 const terms = computed(() => getPropertyTerms(state.currentProperty))
 
 const selectedBed = ref(null)
 const selectedRoom = ref(null)
 const isAssignModalOpen = ref(false)
 const isAddRoomModalOpen = ref(false)
+
+// Occupied Bed / Unit Action Modal (View Profile, Edit Tenant, Vacate)
+const occupiedActionBed = ref(null)
+const occupiedActionRoom = ref(null)
+const isVacatingBed = ref(false)
+const vacateBedError = ref('')
+const editingTenantRecord = ref(null)
+const roomToast = ref('')
+
+const showRoomToast = (msg) => {
+  roomToast.value = msg
+  setTimeout(() => {
+    roomToast.value = ''
+  }, 3600)
+}
+
+const occupiedTenantRecord = computed(() => {
+  if (!occupiedActionBed.value) return null
+  return (
+    state.tenants.find(
+      (t) =>
+        t.id === occupiedActionBed.value.tenantId ||
+        (occupiedActionBed.value.tenantName && t.name === occupiedActionBed.value.tenantName)
+    ) || null
+  )
+})
 
 // Edit & Delete Room Modals State
 const selectedRoomToEdit = ref(null)
@@ -100,6 +129,32 @@ const handleSelectBed = ({ bed, room }) => {
   selectedRoom.value = room
   if (bed.status === 'vacant' || bed.status === 'reserved') {
     isAssignModalOpen.value = true
+  } else if (bed.status === 'occupied') {
+    vacateBedError.value = ''
+    occupiedActionBed.value = bed
+    occupiedActionRoom.value = room
+  }
+}
+
+const confirmVacateSelectedBed = async () => {
+  if (!occupiedActionBed.value) return
+  isVacatingBed.value = true
+  vacateBedError.value = ''
+  try {
+    const bed = occupiedActionBed.value
+    const tenantRec = occupiedTenantRecord.value
+    await vacateTenant({
+      tenancyId: tenantRec?.tenancy_id,
+      bedSpaceId: bed.id,
+      tenantId: bed.tenantId || tenantRec?.id
+    })
+    showRoomToast(`${bed.tenantName || 'Tenant'} vacated — ${bed.label} is now vacant.`)
+    occupiedActionBed.value = null
+    occupiedActionRoom.value = null
+  } catch (err) {
+    vacateBedError.value = err?.message || 'Failed to vacate this space.'
+  } finally {
+    isVacatingBed.value = false
   }
 }
 
@@ -594,21 +649,25 @@ const handleRoomDeleted = (deletedRoom) => {
                     <span class="material-symbols-outlined text-[14px]">lock_clock</span>
                     <span>Manage</span>
                   </button>
-                  <router-link
-                    v-else-if="bed.tenantId"
-                    :to="`/app/tenants/${bed.tenantId}`"
-                    class="btn-pill-outline py-1 px-3 text-xs inline-flex items-center gap-1"
-                  >
-                    <span>View Tenancy</span>
-                    <span class="material-symbols-outlined text-[14px]">arrow_forward</span>
-                  </router-link>
-                  <button 
-                    v-else
-                    type="button"
-                    class="btn-pill-outline py-1 px-3 text-xs"
-                  >
-                    View Tenancy
-                  </button>
+                  <div v-else class="inline-flex items-center justify-end gap-1.5">
+                    <router-link
+                      v-if="bed.tenantId"
+                      :to="`/app/tenants/${bed.tenantId}`"
+                      class="btn-pill-outline py-1 px-3 text-xs inline-flex items-center gap-1"
+                    >
+                      <span>Profile</span>
+                      <span class="material-symbols-outlined text-[14px]">arrow_forward</span>
+                    </router-link>
+                    <button
+                      @click="handleSelectBed({ bed, room })"
+                      type="button"
+                      class="btn-pill-outline py-1 px-2.5 text-xs text-error border-error/40 hover:bg-error/10 inline-flex items-center gap-1 cursor-pointer"
+                      :title="`Vacate ${terms.unitSingular}`"
+                    >
+                      <span class="material-symbols-outlined text-[14px]">logout</span>
+                      <span>Vacate</span>
+                    </button>
+                  </div>
                 </td>
               </tr>
             </tbody>
@@ -695,6 +754,109 @@ const handleRoomDeleted = (deletedRoom) => {
     <AddRoomModal
       :is-open="isAddRoomModalOpen"
       @close="isAddRoomModalOpen = false"
+    />
+
+    <!-- Live Toast -->
+    <div
+      v-if="roomToast"
+      class="fixed top-20 right-4 sm:right-6 z-50 flex items-center gap-2.5 px-4 py-3 bg-primary text-on-primary rounded-xl shadow-lg text-xs font-medium max-w-sm"
+    >
+      <span class="material-symbols-outlined text-[18px]">check_circle</span>
+      <span>{{ roomToast }}</span>
+    </div>
+
+    <!-- Modal: Occupied Bed / Unit Management (View, Edit, Vacate) -->
+    <div
+      v-if="occupiedActionBed"
+      class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-hero-dark/60 backdrop-blur-xs"
+      @click.self="occupiedActionBed = null"
+    >
+      <div class="card-bento w-full max-w-md p-6 bg-surface shadow-2xl space-y-4 border border-border-card">
+        <div class="flex items-start justify-between gap-3 border-b border-border-card pb-3">
+          <div>
+            <span class="badge-pill bg-primary/15 text-primary text-[10px] font-bold">Occupied {{ terms.unitSingular }}</span>
+            <h3 class="font-bold text-lg text-on-surface mt-1">{{ occupiedActionBed.label }}</h3>
+            <p class="text-xs text-on-surface-variant">
+              {{ occupiedActionRoom?.room_number ? (terms.isResidential ? occupiedActionRoom.room_number : `Room ${occupiedActionRoom.room_number}`) : '' }}
+              &bull; ZMW {{ Number(occupiedActionBed.rent_amount || 0).toLocaleString() }}/mo
+            </p>
+          </div>
+          <button
+            type="button"
+            @click="occupiedActionBed = null"
+            class="w-8 h-8 rounded-full flex items-center justify-center text-on-surface-variant hover:bg-surface-dim cursor-pointer"
+          >
+            <span class="material-symbols-outlined text-[18px]">close</span>
+          </button>
+        </div>
+
+        <div class="p-3.5 rounded-xl bg-surface-dim/60 border border-border-card space-y-1.5 text-xs">
+          <div class="flex items-center justify-between">
+            <span class="text-on-surface-variant">Current {{ terms.occupantSingular }}</span>
+            <span class="font-bold text-on-surface">{{ occupiedActionBed.tenantName || 'Assigned Tenant' }}</span>
+          </div>
+          <div v-if="occupiedTenantRecord?.phone || occupiedActionBed.tenantPhone" class="flex items-center justify-between">
+            <span class="text-on-surface-variant">Phone</span>
+            <span class="font-data-mono text-on-surface">{{ occupiedTenantRecord?.phone || occupiedActionBed.tenantPhone }}</span>
+          </div>
+          <div v-if="occupiedTenantRecord?.email" class="flex items-center justify-between">
+            <span class="text-on-surface-variant">Email</span>
+            <span class="text-on-surface truncate max-w-52">{{ occupiedTenantRecord.email }}</span>
+          </div>
+        </div>
+
+        <div v-if="vacateBedError" class="p-3 rounded-xl bg-error/10 border border-error/25 text-error text-xs font-medium">
+          {{ vacateBedError }}
+        </div>
+
+        <div class="grid grid-cols-2 gap-2">
+          <button
+            v-if="occupiedActionBed.tenantId || occupiedTenantRecord?.id"
+            type="button"
+            @click="router.push(`/app/tenants/${occupiedActionBed.tenantId || occupiedTenantRecord.id}`); occupiedActionBed = null"
+            class="btn-pill-outline text-xs justify-center cursor-pointer"
+          >
+            <span class="material-symbols-outlined text-[15px]">person</span>
+            <span>View Profile</span>
+          </button>
+          <button
+            v-if="occupiedTenantRecord"
+            type="button"
+            @click="editingTenantRecord = occupiedTenantRecord; occupiedActionBed = null"
+            class="btn-pill-outline text-xs justify-center cursor-pointer"
+          >
+            <span class="material-symbols-outlined text-[15px]">edit</span>
+            <span>Edit Tenant</span>
+          </button>
+        </div>
+
+        <div class="p-3.5 rounded-xl border border-error/25 bg-error/5 space-y-2.5">
+          <p class="text-xs font-bold text-error flex items-center gap-1.5">
+            <span class="material-symbols-outlined text-[16px]">logout</span>
+            Vacate {{ terms.unitSingular }}
+          </p>
+          <p class="text-[11px] text-on-surface-variant">
+            Ends the active lease today and immediately releases <strong>{{ occupiedActionBed.label }}</strong> back to <strong>Vacant</strong> for the next tenant.
+          </p>
+          <button
+            type="button"
+            @click="confirmVacateSelectedBed"
+            :disabled="isVacatingBed"
+            class="w-full btn-pill-primary text-xs bg-error hover:bg-error/90 text-white justify-center cursor-pointer disabled:opacity-50"
+          >
+            <span v-if="isVacatingBed" class="material-symbols-outlined animate-spin text-[15px]">sync</span>
+            <span v-else class="material-symbols-outlined text-[15px]">logout</span>
+            <span>{{ isVacatingBed ? 'Vacating...' : `Vacate ${occupiedActionBed.label} Now` }}</span>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <EditTenantModal
+      :is-open="Boolean(editingTenantRecord)"
+      :tenant="editingTenantRecord"
+      @close="editingTenantRecord = null"
+      @saved="showRoomToast('Tenant details updated successfully.')"
     />
   </div>
 </template>
