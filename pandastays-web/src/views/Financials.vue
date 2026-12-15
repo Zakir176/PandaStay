@@ -21,7 +21,12 @@ const billingToast = ref('')
 
 const filteredPayments = computed(() => {
   if (methodFilter.value === 'All') return state.payments
-  return state.payments.filter(p => p.method?.includes(methodFilter.value.toLowerCase()))
+  const key = methodFilter.value.toLowerCase()
+  return state.payments.filter((p) => {
+    const m = String(p.method || '').toLowerCase()
+    const lbl = String(p.method_label || '').toLowerCase()
+    return m.includes(key) || lbl.includes(key)
+  })
 })
 
 const monthlyChargesRows = computed(() => {
@@ -426,7 +431,7 @@ const handleExportPdf = () => {
       <div class="flex flex-wrap items-center gap-1.5">
         <span class="text-xs font-bold text-on-surface-muted uppercase tracking-wider mr-1">Method:</span>
         <button 
-          v-for="m in ['All', 'MTN', 'Airtel', 'Zamtel']" 
+          v-for="m in ['All', 'Cash', 'Bank', 'MTN', 'Airtel', 'Zamtel']" 
           :key="m"
           @click="methodFilter = m"
           class="badge-pill text-xs py-1.5 px-3 transition-colors cursor-pointer"
