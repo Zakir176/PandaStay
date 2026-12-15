@@ -17,6 +17,7 @@ CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
 -- ------------------------------------------------------------------------------
 -- CLEAN SLATE RESET (Drops legacy & existing tables/types cleanly)
 -- ------------------------------------------------------------------------------
+DROP TABLE IF EXISTS sales_agents CASCADE;
 DROP TABLE IF EXISTS admin_audit_log CASCADE;
 DROP TABLE IF EXISTS landlord_subscription_payments CASCADE;
 DROP TABLE IF EXISTS platform_admins CASCADE;
