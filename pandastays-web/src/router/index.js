@@ -15,6 +15,7 @@ const ContactPage = () => import('../views/ContactPage.vue')
 const AccountPending = () => import('../views/AccountPending.vue')
 const AccountHeld = () => import('../views/AccountHeld.vue')
 const ResetPassword = () => import('../views/ResetPassword.vue')
+const InteractivePlayground = () => import('../views/InteractivePlayground.vue')
 
 const AdminDashboard = () => import('../views/AdminDashboard.vue')
 const AdminLandlords = () => import('../views/AdminLandlords.vue')
@@ -44,6 +45,13 @@ const routes = [
     path: '/',
     name: 'Landing',
     component: LandingPage
+  },
+
+  // ─── Public Full-Site Interactive Playground & Live Theme Studio (Zero Auth Required) ───
+  {
+    path: '/playground',
+    name: 'InteractivePlayground',
+    component: InteractivePlayground
   },
 
   // ─── Public Scannable Verification Route (Zero Auth Required) ───

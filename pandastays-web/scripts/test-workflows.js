@@ -491,5 +491,104 @@ test('PublicVerification.vue renders distinct Live Registry Certificate & Admin 
   assert.match(adminDashSrc, /ARPU/)
 })
 
+// --- 8. Interactive Playground & Live Theme Studio ---
+const {
+  STUDIO_PRESETS,
+  buildStudioThemeVars,
+  getContrastRatio,
+  encodeStudioRecipe,
+  decodeStudioRecipe
+} = await import('../src/lib/theme.js')
+const {
+  createInitialPlaygroundData,
+  addPlaygroundSpace,
+  assignPlaygroundTenant,
+  vacatePlaygroundSpace,
+  recordPlaygroundPayment,
+  logPlaygroundTicket,
+  cyclePlaygroundTicketStatus,
+  refundPlaygroundDeposit
+} = await import('../src/lib/playgroundEngine.js')
+
+test('theme.js studio engine generates full surface tokens, contrast ratios, and URL round-trips', () => {
+  assert.equal(STUDIO_PRESETS.length >= 6, true)
+  const darkPreset = STUDIO_PRESETS.find((p) => p.id === 'obsidian-gold')
+  assert.ok(darkPreset)
+
+  const vars = buildStudioThemeVars(darkPreset.recipe)
+  assert.equal(vars['--color-primary'], '#D97706')
+  assert.equal(vars['--color-background'], '#0B0E11')
+  assert.equal(vars['--color-surface'], '#141920')
+  assert.equal(vars['--color-on-primary'], '#09090B')
+
+  assert.equal(getContrastRatio('#000000', '#FFFFFF'), 21)
+  assert.equal(getContrastRatio('#144D2F', '#FFFFFF') >= 7, true)
+
+  const encoded = encodeStudioRecipe(darkPreset.recipe)
+  const decoded = decodeStudioRecipe(encoded)
+  assert.equal(decoded.primary, '#D97706')
+  assert.equal(decoded.background, '#0B0E11')
+  assert.equal(decoded.darkMode, true)
+})
+
+test('playgroundEngine supports full zero-DB CRUD lifecycle across Boarding & Residential modes', () => {
+  const data = createInitialPlaygroundData()
+  assert.equal(data.properties.length, 2)
+
+  const added = addPlaygroundSpace(data, {
+    propertyId: 'pg-prop-residential',
+    roomNumber: 'Villa 5E',
+    capacity: 1,
+    rentAmount: 9500,
+    isResidential: true
+  })
+  assert.equal(added.length, 1)
+  assert.equal(added[0].label, 'Villa 5E')
+
+  assignPlaygroundTenant(data, {
+    spaceId: added[0].id,
+    name: 'Test Prospect',
+    phone: '+260 977 123 456',
+    depositAmount: 9500
+  })
+  assert.equal(added[0].status, 'occupied')
+  assert.equal(added[0].balance_due, 9500)
+
+  const pay = recordPlaygroundPayment(data, {
+    spaceId: added[0].id,
+    amount: 9500,
+    method: 'cash'
+  })
+  assert.equal(pay.method, 'cash')
+  assert.equal(added[0].balance_due, 0)
+
+  const tk = logPlaygroundTicket(data, {
+    propertyId: 'pg-prop-residential',
+    tenantName: 'Test Prospect',
+    spaceLabel: 'Villa 5E',
+    category: 'Plumbing',
+    description: 'Garden tap loose'
+  })
+  assert.equal(tk.status, 'open')
+  cyclePlaygroundTicketStatus(data, tk.id)
+  assert.equal(tk.status, 'in_progress')
+
+  refundPlaygroundDeposit(data, { spaceId: added[0].id, deduction: 500 })
+  assert.equal(added[0].tenant.deposit_status, 'partially_refunded')
+
+  vacatePlaygroundSpace(data, added[0].id)
+  assert.equal(added[0].status, 'vacant')
+  assert.equal(added[0].tenant, null)
+})
+
+test('/playground route is publicly registered and linked from LandingPage.vue', () => {
+  const routerSrc = fs.readFileSync(path.join(rootDir, 'src/router/index.js'), 'utf8')
+  assert.match(routerSrc, /path:\s*'\/playground'/)
+  assert.match(routerSrc, /InteractivePlayground/)
+
+  const landingSrc = fs.readFileSync(path.join(rootDir, 'src/views/LandingPage.vue'), 'utf8')
+  assert.match(landingSrc, /to="\/playground"/)
+})
+
 console.log(`\nResult: ${passed} passed, ${failed} failed\n`)
 if (failed > 0) process.exit(1)
