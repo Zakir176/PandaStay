@@ -90,37 +90,37 @@ body {
 @layer components {
 /* Standard Bento Card */
 .card-bento {
-  border-radius: 1rem; /* 16px */
-  border: 1px solid #E2E7E2;
-  background-color: #FFFFFF;
+  border-radius: var(--radius-card, 1rem); /* 16px */
+  border: 1px solid var(--color-border-card, #E2E7E2);
+  background-color: var(--color-surface, #FFFFFF);
   box-shadow: 0 2px 10px rgba(12, 26, 18, 0.03);
   position: relative;
   overflow: hidden;
-  transition: box-shadow 0.2s ease, border-color 0.2s ease, transform 0.15s ease, background-color 0.25s ease;
+  transition: box-shadow 0.2s ease, border-color 0.2s ease, transform 0.15s ease, background-color 0.25s ease, border-radius 0.2s ease;
 }
 
 .card-bento:hover {
-  border-color: #D1D9D2;
+  border-color: var(--color-outline, #D1D9D2);
   box-shadow: 0 6px 18px rgba(12, 26, 18, 0.06);
 }
 
 /* Inverted Dark Bento Card (Hero KPI & Widgets) */
 .card-bento-hero {
-  border-radius: 1rem;
+  border-radius: var(--radius-card, 1rem);
   background-color: var(--color-hero-dark, #0B2416);
   color: #FFFFFF;
   border: 1px solid rgba(255, 255, 255, 0.12);
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.2);
   position: relative;
   overflow: hidden;
-  transition: background-color 0.3s ease, border-color 0.3s ease, box-shadow 0.3s ease;
+  transition: background-color 0.3s ease, border-color 0.3s ease, box-shadow 0.3s ease, border-radius 0.2s ease;
 }
 
 /* Backward-compatible card-tight class mapped to soft Bento curves */
 .card-tight {
-  border-radius: 1rem;
-  border: 1px solid #E2E7E2;
-  background-color: #FFFFFF;
+  border-radius: var(--radius-card, 1rem);
+  border: 1px solid var(--color-border-card, #E2E7E2);
+  background-color: var(--color-surface, #FFFFFF);
   box-shadow: 0 2px 10px rgba(12, 26, 18, 0.03);
   position: relative;
   overflow: hidden;
@@ -145,9 +145,9 @@ body {
 
 /* Capsule Buttons */
 .btn-pill-primary {
-  border-radius: 9999px;
+  border-radius: var(--radius-button, 9999px);
   background-color: var(--color-primary, #144D2F);
-  color: #FFFFFF;
+  color: var(--color-on-primary, #FFFFFF);
   font-weight: 600;
   font-size: 0.875rem;
   line-height: 1.25rem;
@@ -166,10 +166,10 @@ body {
 }
 
 .btn-pill-outline {
-  border-radius: 9999px;
-  border: 1px solid #E2E7E2;
-  background-color: #FFFFFF;
-  color: #0C1A12;
+  border-radius: var(--radius-button, 9999px);
+  border: 1px solid var(--color-border-card, #E2E7E2);
+  background-color: var(--color-surface, #FFFFFF);
+  color: var(--color-on-surface, #0C1A12);
   font-weight: 600;
   font-size: 0.875rem;
   line-height: 1.25rem;
@@ -182,8 +182,8 @@ body {
 }
 
 .btn-pill-outline:hover {
-  background-color: #F4F6F4;
-  border-color: #D0D8D0;
+  background-color: var(--color-surface-dim, #F4F6F4);
+  border-color: var(--color-outline, #D0D8D0);
 }
 
 /* Full Capsule Status Badges */
