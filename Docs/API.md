@@ -1,6 +1,6 @@
 # PandaStays API & Webhook Specification
 
-**API Version:** 2.1.0  
+**API Version:** 3.0.0  
 **Production Base URL:** `https://pandastays.net` *(Vercel Full-Stack Serverless `/api/index.js`)*  
 **Local Base URL:** `http://localhost:3001` *(Standalone `npm run server`, proxied via Vite `/api`)*  
 **Runtime:** Node.js `22.x` + Express 5  
@@ -24,6 +24,7 @@ Authorization: Bearer <supabase_jwt_access_token>
 | :--- | :--- | :--- |
 | `requireUser` | Verifies Supabase JWT via `supabaseAuthClient.auth.getUser(token)`. Attaches `req.userId` and `req.userEmail`. | `401 Unauthorized` |
 | `requireLandlord` | Calls `requireUser`, verifies caller exists in `public.landlords`, and checks `account_status`. Rejects held/suspended landlords with `code: "ACCOUNT_ON_HOLD"`. | `403 Forbidden` |
+| `requirePropertyAccess` | Calls `requireUser` and resolves whether caller is the owning landlord OR an active `public.property_staff` member (`receptionist` \| `manager`) for the target property (enforcing owner's `account_status !== 'on_hold'`). Sets `req.staffRole` (`'owner' \| 'manager' \| 'receptionist'`) & `req.propertyId`. | `403 Forbidden` |
 | `requireSuperAdmin` | Calls `requireUser` and verifies caller exists in `public.platform_admins` (never trusted from editable `user_metadata`). | `403 Forbidden` |
 
 ### 1.2 Startup Fail-Closed Guard & `PAYMENTS_ENABLED` Mode
@@ -80,11 +81,12 @@ Secret-guarded reconciliation trigger for serverless cron jobs (Vercel Cron or `
 ### 3.1 `POST /api/payments/momo`
 Initiates a Mobile Money STK/USSD Push via Lenco API v2 (`POST /collections/mobile-money`) with `country: "zm"` and `bearer: process.env.LENCO_FEE_BEARER || "customer"`.
 
-- **Auth:** `requireUser` (caller must be the active tenant of `tenancy_id` OR the owning landlord)
+- **Auth:** `requireUser` (caller must be the active tenant of `tenancy_id`, owning landlord, OR active `property_staff` for `stay_id`)
 - **Rate Limit:** 5 requests / minute per IP
 - **When `PAYMENTS_ENABLED=false`:** Returns `503` `{ "success": false, "code": "PAYMENTS_DISABLED", "error": "..." }`
 
 #### Request Body
+Supply **exactly one** of `tenancy_id` (Basic Suite) or `stay_id` (Executive Suite Lodge POS):
 ```json
 {
   "tenancy_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
@@ -96,7 +98,7 @@ Initiates a Mobile Money STK/USSD Push via Lenco API v2 (`POST /collections/mobi
 
 | Field | Type | Required | Rules |
 | :--- | :--- | :--- | :--- |
-| `tenancy_id` | UUID | Yes | Must be an active tenancy owned by or assigned to the caller. |
+| `tenancy_id` / `stay_id` | UUID | Exactly one | Must be an active tenancy or lodge stay owned by / accessible to the caller. |
 | `phone_number` | string | Yes | Valid Zambian mobile number (`095/096/097/75/76/77`), normalized to `260XXXXXXXXX`. |
 | `amount` | number | Yes | Must be `> 0` and `<= tenancy.rent_amount`. |
 | `operator` | string | Yes | `mtn`, `airtel`, or `zamtel`. |
@@ -145,26 +147,45 @@ Production webhook URL: `https://pandastays.net/api/webhooks/lenco`
 ## 5. Public Digital Receipt Verification (`/api/receipts`)
 
 ### 5.1 `GET /api/receipts/verify/:token`
-Zero-auth cryptographic verification endpoint backing scannable QR codes (`https://pandastays.net/verify/:token`).
+Zero-auth cryptographic verification endpoint backing scannable QR codes (`https://pandastays.net/verify/:token`) for **both** Basic Suite tenancy receipts and Executive Suite lodge stay receipts.
 
 - **Auth:** Public (Rate limited: 30 req/min per IP)
-- **Privacy Guarantee:** Masks tenant full names strictly to initials (e.g., `Kasongo Mwansa Banda` -> `K. M. B.`) and never returns phone numbers, emails, or NRC numbers.
+- **Privacy Guarantee:** Masks tenant or guest full names strictly to initials (e.g., `Chanda Mulenga` -> `C. M.`) and never returns phone numbers, emails, or NRC/passport numbers.
 
 ```json
 {
   "verified": true,
-  "receipt": {
-    "receipt_number": "REC-2026-000042",
-    "status": "success",
-    "amount": 2500,
-    "paid_at": "2026-12-12T10:15:00.000Z",
-    "method": "momo_mtn",
-    "payer": "N. Z.",
-    "bed": "Bed 101-A (Window)",
-    "property": "Greenview Boarding House"
-  }
+  "receipt_type": "stay",
+  "receipt_number": "REC-2026-000202",
+  "amount": 1600,
+  "currency": "ZMW",
+  "paid_at": "2026-12-20T11:00:00.000Z",
+  "method": "cash",
+  "property": "Zambezi Palms Lodge",
+  "bed": "Room 104 (Deluxe)",
+  "room_number": "104",
+  "check_in_date": "2026-12-20",
+  "check_out_date": "2026-12-22",
+  "nights": 2,
+  "payer": "C. M."
 }
 ```
+
+---
+
+## 5B. Executive Suite — Lodge POS & Staff API (`/api/stays`)
+
+All endpoints under `/api/stays/*` use `requirePropertyAccess` (allowing both the owning landlord and active `property_staff` members while rejecting held landlord accounts).
+
+| Method & Path | Access | Purpose |
+| :--- | :--- | :--- |
+| `POST /api/stays/check-in` | Owner / Manager / Receptionist | Validates room ownership & date-overlap (returns `409 DATE_OVERLAP` on conflict), enforces receptionist rack-rate floor, creates `stays` row (`checked_in_by = req.userId`), marks room `occupied`, optionally inserts immediate payment (`cash`/`card`/`bank_transfer`/manual MoMo with `recorded_by = req.userId`), and returns `{ stay, payment, receipt_number, verification_token }`. |
+| `POST /api/stays/:id/payment` | Owner / Manager / Receptionist | Records balance settlement (`cash`, `card`, `bank_transfer`, manual MoMo — active even when `PAYMENTS_ENABLED=false`) OR triggers live Lenco MoMo STK push when `use_momo_stk: true` and `PAYMENTS_ENABLED !== 'false'`. |
+| `POST /api/stays/:id/check-out` | Owner / Manager / Receptionist | Marks stay `checked_out`, sets `checked_out_at`, and flips room `housekeeping_status = 'dirty'`. |
+| `PATCH /api/stays/rooms/:roomId/housekeeping` | Owner / Manager / Receptionist | Updates room `housekeeping_status` (`clean`, `occupied`, `dirty`, `maintenance`). |
+| `GET /api/stays/cash-up?property_id=...&date=YYYY-MM-DD` | Owner / Manager / Receptionist | Returns daily shift cash-up totals broken down by payment channel (`by_method`) and staff member (`by_staff`), plus `occupancy_rate`, `adr`, `revpar`, `check_ins_today`, and `check_outs_today`. |
+| `GET / POST /api/stays/staff` | **Owner Only** (`403` for staff) | Lists or adds authorized receptionists/managers in `public.property_staff`. |
+| `PATCH / DELETE /api/stays/staff/:staffId` | **Owner Only** (`403` for staff) | Suspends/reactivates, updates role, or removes a staff account. |
 
 ---
 
@@ -175,12 +196,11 @@ Every endpoint under `/api/admin/*` is protected by `requireSuperAdmin` (verifie
 | Method & Path | Purpose |
 | :--- | :--- |
 | `GET /api/admin/me` | Verifies current user is a platform superadmin. |
-| `GET /api/admin/overview` | Returns founder revenue (`collectedThisMonth`, `expectedMrr`, `totalCollectedAllTime`), user breakdown (`landlords`, `tenants`), tracked inventory (`properties`, `rooms`, `bed_spaces`, occupancy %), platform student GMV, gateway mode, `needs_review` count, and landlords needing action. |
-| `GET /api/admin/landlords` | Enriched directory of all landlords with per-landlord property/bed/tenant counts, GMV, subscription plan, monthly fee, paid-until date, `lenco_subaccount_id`, and `account_status`. |
+| `GET /api/admin/overview` | Returns founder revenue (`collectedThisMonth`, `expectedMrr`, `totalCollectedAllTime`), founder unit economics (ARPU, Trial→Paid %, MRR collection %, 15% agent commissions), 3-way portfolio split (`boarding`, `residential`, `hospitality` rooms/stays/staff/GMV), users, gateway mode, `needs_review` count, and landlords needing action. |
+| `GET /api/admin/landlords` | Enriched directory of all landlords with per-landlord Boarding/Residential/Hospitality counts, active stays, staff count, GMV, subscription plan, monthly fee, `lenco_subaccount_id`, and `account_status`. |
 | `PATCH /api/admin/landlords/:id/status` | Sets `account_status` (`active`, `on_hold`, `suspended`, `pending_approval`) and `hold_reason`. Immediately enforces `/account-held` & API hold blocking. |
-| `PATCH /api/admin/landlords/:id/subscription` | Updates `subscription_plan` (`pilot_free`, `bronze`, `silver`, `gold`, `platinum`, plus legacy `starter`, `growth`, `enterprise`), `monthly_subscription_fee`, `subscription_paid_until`, and verified `lenco_subaccount_id`. |
-| `GET /api/admin/subscriptions/payments` | Lists all landlord-to-PandaStays subscription payment receipts. |
-| `POST /api/admin/subscriptions/payments` | Records a landlord monthly subscription payment (`momo_mtn`, `momo_airtel`, `momo_zamtel`, `bank_transfer`, `cash`, `card`). With `auto_unlock: true` (default), immediately sets `account_status = 'active'` and extends `subscription_paid_until` to the end of the billed month. |
-| `GET /api/admin/reviews` | Cross-platform `needs_review` payment radar across all boarding houses. |
-| `PATCH /api/admin/reviews/:paymentId` | Resolves a flagged payment (`decision: "approve"` -> `success`, `"reject"` -> `failed`) with an audit note. |
+| `PATCH /api/admin/landlords/:id/subscription` | Updates `subscription_plan` (`pilot_free`, `bronze`, `silver`, `gold`, `platinum`), `monthly_subscription_fee`, `subscription_paid_until`, and verified `lenco_subaccount_id`. |
+| `GET / POST /api/admin/subscriptions/payments` | Lists or records landlord monthly subscription payments with `auto_unlock: true` default. |
+| `GET / POST / PATCH /api/admin/referrals` | Manages Sales Agents (`sales_agents`) and computes 15% × 3-paid-month commission payouts. |
+| `GET / PATCH /api/admin/reviews` | Cross-platform `needs_review` payment radar and resolution audit. |
 | `GET /api/admin/audit-log` | Returns the latest 100 entries from `public.admin_audit_log`. |
