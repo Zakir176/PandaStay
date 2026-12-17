@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed } from 'vue'
+import { ref, computed, defineAsyncComponent } from 'vue'
 import { useRouter } from 'vue-router'
 import { useStore, roomsWithBeds, occupancyStats } from '../lib/store'
 import { getPropertyTerms } from '../lib/propertyTerminology'
@@ -13,6 +13,8 @@ import {
   BentoSkeleton
 } from '../components'
 import EditTenantModal from '../components/EditTenantModal.vue'
+
+const LodgeRoomsBoard = defineAsyncComponent(() => import('./LodgeRoomsBoard.vue'))
 
 const router = useRouter()
 const { state, deleteRoom, vacateTenant } = useStore()
@@ -205,7 +207,8 @@ const handleRoomDeleted = (deletedRoom) => {
 </script>
 
 <template>
-  <BentoSkeleton v-if="state.isLoading" variant="grid" />
+  <LodgeRoomsBoard v-if="!state.isLoading && terms.isHospitality" />
+  <BentoSkeleton v-else-if="state.isLoading" variant="grid" />
   <div v-else class="space-y-6">
     <!-- Page Header -->
     <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-2 animate-bento-in">

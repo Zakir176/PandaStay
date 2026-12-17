@@ -1,13 +1,17 @@
 /**
  * Universal Property Mode Terminology & Formatting Helpers
- * Supports both:
- *  - 'boarding_house': Multi-bed student rooms, bed-level inventory, semester/monthly leases
- *  - 'residential': Whole units (flats, apartments, standalone houses, cottages, shops)
+ * Supports:
+ *  - Basic Suite:
+ *    - 'boarding_house': Multi-bed student rooms, bed-level inventory, semester/monthly leases
+ *    - 'residential': Whole units (flats, apartments, standalone houses, cottages, shops)
+ *  - Executive Suite:
+ *    - 'hospitality': Lodges, Guest Houses & Serviced Apartments (Nightly POS, Housekeeping, Staff Cash-Up)
  */
 
 export const PROPERTY_TYPES = [
   {
     id: 'boarding_house',
+    suite: 'Basic Suite',
     label: 'Boarding House',
     shortBadge: 'Boarding',
     icon: 'bed',
@@ -15,10 +19,19 @@ export const PROPERTY_TYPES = [
   },
   {
     id: 'residential',
+    suite: 'Basic Suite',
     label: 'Residential / Units',
     shortBadge: 'Residential',
     icon: 'apartment',
     description: 'Whole flats, apartments, standalone houses, cottages, or commercial rental units.'
+  },
+  {
+    id: 'hospitality',
+    suite: 'Executive Suite',
+    label: 'Lodge / Guest House',
+    shortBadge: 'Executive • Lodge POS',
+    icon: 'hotel',
+    description: 'Nightly rooms, walk-in Front Office POS, housekeeping board, receptionist cash-up & QR receipts.'
   }
 ]
 
@@ -27,18 +40,24 @@ export const normalizePropertyType = (propertyOrType) => {
     typeof propertyOrType === 'string'
       ? propertyOrType
       : propertyOrType?.property_type || propertyOrType?.propertyType || ''
-  return String(raw).toLowerCase().trim() === 'residential' ? 'residential' : 'boarding_house'
+  const clean = String(raw).toLowerCase().trim()
+  if (clean === 'residential') return 'residential'
+  if (clean === 'hospitality') return 'hospitality'
+  return 'boarding_house'
 }
 
 export const isResidentialProperty = (propertyOrType) =>
   normalizePropertyType(propertyOrType) === 'residential'
+
+export const isHospitalityProperty = (propertyOrType) =>
+  normalizePropertyType(propertyOrType) === 'hospitality'
 
 /**
  * Formats the display label of a newly generated rentable space (bed or whole unit).
  */
 export const formatNewSpaceLabel = (roomNumber, index = 0, propertyOrType = 'boarding_house') => {
   const cleanName = String(roomNumber ?? '').trim()
-  if (isResidentialProperty(propertyOrType)) {
+  if (isResidentialProperty(propertyOrType) || isHospitalityProperty(propertyOrType)) {
     return cleanName || `Unit ${index + 1}`
   }
   const letter = String.fromCharCode(65 + index)
@@ -47,7 +66,7 @@ export const formatNewSpaceLabel = (roomNumber, index = 0, propertyOrType = 'boa
 
 export const formatNewSpaceShortLabel = (roomNumber, index = 0, propertyOrType = 'boarding_house') => {
   const cleanName = String(roomNumber ?? '').trim()
-  if (isResidentialProperty(propertyOrType)) {
+  if (isResidentialProperty(propertyOrType) || isHospitalityProperty(propertyOrType)) {
     return cleanName || `U${index + 1}`
   }
   const letter = String.fromCharCode(65 + index)
@@ -58,11 +77,48 @@ export const formatNewSpaceShortLabel = (roomNumber, index = 0, propertyOrType =
  * Returns adaptive UI labels for the active property's operating mode.
  */
 export const getPropertyTerms = (propertyOrType) => {
-  const residential = isResidentialProperty(propertyOrType)
+  const type = normalizePropertyType(propertyOrType)
 
-  if (residential) {
+  if (type === 'hospitality') {
+    return {
+      isResidential: false,
+      isHospitality: true,
+      propertyType: 'hospitality',
+      propertyTypeLabel: 'Lodge / Guest House',
+      shortBadge: 'Executive • Lodge POS',
+      portalSubtitle: 'Executive • Lodge POS',
+      inventoryNavLabel: 'Room Status Board',
+      leasesNavLabel: 'Stays & Check-ins',
+      unitSingular: 'Room',
+      unitPlural: 'Rooms',
+      containerSingular: 'Room',
+      containerPlural: 'Rooms',
+      residentSingular: 'Guest',
+      residentPlural: 'Guests',
+      occupantSingular: 'Guest',
+      occupantPlural: 'Guests',
+      navUnitsLabel: 'Room Status Board',
+      tenantPortalBadge: 'Guest',
+      tenantNavHome: 'My Stay',
+      tenantActiveTag: 'Active Stay',
+      tenantTermSubline: 'Nightly Hospitality Stay',
+      tenantAllocatedBadge: 'Your Assigned Room',
+      leaseAgreementTitle: 'Guest Registration Folio',
+      addUnitTitle: 'Add Lodge Room',
+      addUnitSubtitle: 'Register a nightly room or chalet with category and rack rate.',
+      unitNameLabel: 'Room Number / Name',
+      unitNamePlaceholder: 'e.g. 101, Chalet 4, or Executive Suite A',
+      rentInputLabel: 'Nightly Rate (ZMW)',
+      createUnitCta: 'Create Room',
+      floorplanHeading: 'Live Room Status & Housekeeping Board',
+      floorplanSubheading: 'Real-time check-in availability, checkout status & housekeeping toggles'
+    }
+  }
+
+  if (type === 'residential') {
     return {
       isResidential: true,
+      isHospitality: false,
       propertyType: 'residential',
       propertyTypeLabel: 'Residential Property',
       shortBadge: 'Residential',
@@ -97,6 +153,7 @@ export const getPropertyTerms = (propertyOrType) => {
 
   return {
     isResidential: false,
+    isHospitality: false,
     propertyType: 'boarding_house',
     propertyTypeLabel: 'Boarding House',
     shortBadge: 'Boarding',

@@ -136,15 +136,19 @@ const handleSubmit = async () => {
       const destinationLabel =
         targetRole === 'superadmin'
           ? 'Superadmin Command Center'
-          : targetRole === 'tenant'
-            ? 'Tenant Portal'
-            : 'Landlord Dashboard'
+          : targetRole === 'staff'
+            ? 'Front Office POS Desk'
+            : targetRole === 'tenant'
+              ? 'Tenant Portal'
+              : 'Landlord Dashboard'
       successMessage.value = `Welcome back! Redirecting to ${destinationLabel}...`
       setTimeout(() => {
         emit('authSuccess', res.user)
         handleClose()
         if (targetRole === 'superadmin') {
           router.push('/admin')
+        } else if (targetRole === 'staff') {
+          router.push('/app/pos')
         } else if (targetRole === 'tenant') {
           router.push('/tenant/portal')
         } else {

@@ -5,7 +5,9 @@ import { normalizeReferralCode } from './referralEngine.js'
 
 // Global Auth State
 const currentUser = ref(null)
-const currentRole = ref(null) // 'superadmin' | 'landlord' | 'tenant' | null
+const currentRole = ref(null) // 'superadmin' | 'landlord' | 'staff' | 'tenant' | null
+const staffRole = ref(null) // 'receptionist' | 'manager' | null
+const staffPropertyId = ref(null)
 const accountStatus = ref('active') // 'active' | 'on_hold' | 'suspended' | 'pending_approval'
 const userProfile = ref(null)
 const isLoading = ref(false)
@@ -14,14 +16,19 @@ const authError = ref(null)
 let authInitPromise = null
 let lastSyncedUserId = null
 
-// Load profile from platform_admins, landlords, or tenants table (strict role verification from DB)
+// Load profile from platform_admins, landlords, property_staff, or tenants table (strict role verification from DB)
 const loadProfile = async (user) => {
   if (!user) {
     userProfile.value = null
     currentRole.value = null
+    staffRole.value = null
+    staffPropertyId.value = null
     accountStatus.value = 'active'
     return
   }
+
+  staffRole.value = null
+  staffPropertyId.value = null
 
   try {
     const metaRole = user.user_metadata?.role
@@ -128,6 +135,51 @@ const loadProfile = async (user) => {
       userProfile.value = { ...landlord, role: 'landlord' }
       return
     }
+
+    // 2b. Check if user is an invited lodge receptionist / manager in public.property_staff
+    try {
+      let { data: staffRow } = await supabase
+        .from('property_staff')
+        .select('*')
+        .eq('auth_user_id', user.id)
+        .maybeSingle()
+
+      if (!staffRow && user.email) {
+        try {
+          await supabase.rpc('link_staff_profile')
+        } catch {}
+
+        const { data: linkedStaff } = await supabase
+          .from('property_staff')
+          .select('*')
+          .eq('auth_user_id', user.id)
+          .maybeSingle()
+
+        if (linkedStaff) {
+          staffRow = linkedStaff
+        } else {
+          const { data: staffByEmail } = await supabase
+            .from('property_staff')
+            .select('*')
+            .ilike('email', user.email)
+            .maybeSingle()
+          if (staffByEmail) staffRow = staffByEmail
+        }
+      }
+
+      if (staffRow) {
+        currentRole.value = 'staff'
+        staffRole.value = staffRow.role || 'receptionist'
+        staffPropertyId.value = staffRow.property_id
+        accountStatus.value = staffRow.status === 'suspended' ? 'suspended' : 'active'
+        userProfile.value = {
+          ...staffRow,
+          role: 'staff',
+          staffRole: staffRow.role || 'receptionist'
+        }
+        return
+      }
+    } catch {}
 
     // 3. Next check if user is linked to one or more tenant records
     if (user.email) {
@@ -536,6 +588,8 @@ export const useAuth = () => {
     // Clear in-memory auth state immediately for instant UI response
     currentUser.value = null
     currentRole.value = null
+    staffRole.value = null
+    staffPropertyId.value = null
     accountStatus.value = 'active'
     userProfile.value = null
     isLoading.value = true
@@ -557,6 +611,8 @@ export const useAuth = () => {
   return {
     currentUser,
     currentRole,
+    staffRole,
+    staffPropertyId,
     accountStatus,
     userProfile,
     isLoading,

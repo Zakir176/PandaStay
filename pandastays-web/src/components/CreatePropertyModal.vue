@@ -147,8 +147,8 @@ const handleSubmit = async () => {
           <p class="text-xs text-white/75 mt-3 leading-relaxed">
             {{
               required
-                ? 'Choose Boarding House (beds per room) or Residential Property (whole flats, houses & cottages) to tailor your workspace.'
-                : 'Each property gets its own units/beds, tenants, financial ledger, and maintenance queue under one login.'
+                ? 'Choose Basic Suite (Boarding House or Residential Units) or Executive Suite (Lodge / Guest House POS) to tailor your workspace.'
+                : 'Each property gets its own inventory, ledger, receipts, and operations under one login.'
             }}
           </p>
         </div>
@@ -165,7 +165,7 @@ const handleSubmit = async () => {
             <label class="block text-xs font-bold uppercase tracking-wider text-on-surface-variant">
               Property Type <span class="text-error">*</span>
             </label>
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div class="grid grid-cols-1 gap-2.5">
               <button
                 v-for="pt in PROPERTY_TYPES"
                 :key="pt.id"
@@ -182,6 +182,12 @@ const handleSubmit = async () => {
                   <span class="flex items-center gap-1.5 text-xs font-bold text-on-surface">
                     <span class="material-symbols-outlined text-[17px] text-primary">{{ pt.icon }}</span>
                     <span>{{ pt.label }}</span>
+                    <span
+                      class="text-[9px] font-extrabold uppercase tracking-wider px-1.5 py-0.5 rounded-full"
+                      :class="pt.id === 'hospitality' ? 'bg-hero-dark text-primary-accent' : 'bg-surface border border-border-card text-on-surface-muted'"
+                    >
+                      {{ pt.suite }}
+                    </span>
                   </span>
                   <span
                     v-if="propertyType === pt.id"
@@ -197,13 +203,13 @@ const handleSubmit = async () => {
 
           <div class="space-y-1.5">
             <label class="block text-xs font-bold uppercase tracking-wider text-on-surface-variant">
-              {{ propertyType === 'residential' ? 'Property / Complex Name' : 'Boarding House / Property Name' }} <span class="text-error">*</span>
+              {{ propertyType === 'hospitality' ? 'Lodge / Guest House Name' : (propertyType === 'residential' ? 'Property / Complex Name' : 'Boarding House / Property Name') }} <span class="text-error">*</span>
             </label>
             <input
               v-model="name"
               type="text"
               required
-              :placeholder="propertyType === 'residential' ? 'e.g. Kabulonga Executive Houses' : 'e.g. Greenview Boarding House'"
+              :placeholder="propertyType === 'hospitality' ? 'e.g. Zambezi Palms Lodge' : (propertyType === 'residential' ? 'e.g. Kabulonga Executive Houses' : 'e.g. Greenview Boarding House')"
               class="w-full px-3.5 py-2.5 rounded-xl bg-surface-dim border border-border-card text-sm text-on-surface placeholder:text-on-surface-muted focus:outline-none focus:border-primary focus:bg-surface transition-colors"
             />
           </div>

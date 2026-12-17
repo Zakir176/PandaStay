@@ -18,6 +18,8 @@ CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
 -- CLEAN SLATE RESET (Drops legacy & existing tables/types cleanly)
 -- ------------------------------------------------------------------------------
 DROP TABLE IF EXISTS sales_agents CASCADE;
+DROP TABLE IF EXISTS property_staff CASCADE;
+DROP TABLE IF EXISTS stays CASCADE;
 DROP TABLE IF EXISTS admin_audit_log CASCADE;
 DROP TABLE IF EXISTS landlord_subscription_payments CASCADE;
 DROP TABLE IF EXISTS platform_admins CASCADE;
@@ -712,7 +714,7 @@ GRANT EXECUTE ON FUNCTION public.link_tenant_profile() TO authenticated;
 -- Universal Property Mode, Sales Agent Referrals & Utility Charge Categories
 ALTER TABLE public.properties
   ADD COLUMN IF NOT EXISTS property_type TEXT NOT NULL DEFAULT 'boarding_house'
-  CHECK (property_type IN ('boarding_house', 'residential'));
+  CHECK (property_type IN ('boarding_house', 'residential', 'hospitality'));
 
 ALTER TABLE public.landlords
   ADD COLUMN IF NOT EXISTS referred_by_code TEXT;
@@ -742,3 +744,59 @@ DROP INDEX IF EXISTS public.idx_rent_charges_active_tenancy_month;
 CREATE UNIQUE INDEX IF NOT EXISTS idx_rent_charges_active_rent_month
   ON public.rent_charges (tenancy_id, billing_month)
   WHERE voided_at IS NULL AND charge_type = 'rent';
+
+-- Executive Suite (Hospitality / Lodge POS): rooms extensions, property_staff, stays, unified payments
+ALTER TABLE public.rooms
+  ADD COLUMN IF NOT EXISTS room_category VARCHAR(50) NOT NULL DEFAULT 'Standard',
+  ADD COLUMN IF NOT EXISTS nightly_rate NUMERIC(12, 2) NOT NULL DEFAULT 0.00 CHECK (nightly_rate >= 0),
+  ADD COLUMN IF NOT EXISTS housekeeping_status VARCHAR(24) NOT NULL DEFAULT 'clean'
+    CHECK (housekeeping_status IN ('clean', 'occupied', 'dirty', 'maintenance'));
+
+CREATE TABLE IF NOT EXISTS public.property_staff (
+  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  property_id UUID NOT NULL REFERENCES public.properties(id) ON DELETE CASCADE,
+  landlord_id UUID NOT NULL REFERENCES public.landlords(id) ON DELETE CASCADE,
+  auth_user_id UUID REFERENCES auth.users(id) ON DELETE SET NULL,
+  name VARCHAR(255) NOT NULL,
+  email VARCHAR(255) NOT NULL,
+  phone VARCHAR(50),
+  role VARCHAR(24) NOT NULL DEFAULT 'receptionist' CHECK (role IN ('receptionist', 'manager')),
+  status VARCHAR(24) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'suspended')),
+  created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW() NOT NULL,
+  CONSTRAINT unique_staff_email_per_property UNIQUE (property_id, email)
+);
+
+CREATE TABLE IF NOT EXISTS public.stays (
+  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  property_id UUID NOT NULL REFERENCES public.properties(id) ON DELETE CASCADE,
+  room_id UUID NOT NULL REFERENCES public.rooms(id) ON DELETE RESTRICT,
+  guest_name VARCHAR(255) NOT NULL,
+  guest_phone VARCHAR(50),
+  guest_id_number VARCHAR(100),
+  check_in_date DATE NOT NULL,
+  check_out_date DATE NOT NULL CHECK (check_out_date > check_in_date),
+  nights INT NOT NULL CHECK (nights >= 1),
+  nightly_rate NUMERIC(12, 2) NOT NULL DEFAULT 0.00 CHECK (nightly_rate >= 0),
+  total_amount NUMERIC(12, 2) NOT NULL DEFAULT 0.00 CHECK (total_amount >= 0),
+  source VARCHAR(24) NOT NULL DEFAULT 'walk_in' CHECK (source IN ('walk_in', 'phone', 'online')),
+  status VARCHAR(24) NOT NULL DEFAULT 'checked_in' CHECK (status IN ('reserved', 'checked_in', 'checked_out', 'cancelled', 'no_show')),
+  checked_in_by UUID REFERENCES auth.users(id) ON DELETE SET NULL,
+  checked_out_at TIMESTAMP WITH TIME ZONE,
+  notes TEXT,
+  created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW() NOT NULL
+);
+
+ALTER TABLE public.payments ALTER COLUMN tenancy_id DROP NOT NULL;
+ALTER TABLE public.payments
+  ADD COLUMN IF NOT EXISTS stay_id UUID REFERENCES public.stays(id) ON DELETE CASCADE,
+  ADD COLUMN IF NOT EXISTS recorded_by UUID REFERENCES auth.users(id) ON DELETE SET NULL;
+ALTER TABLE public.payments
+  ADD CONSTRAINT payments_tenancy_or_stay_xor_check
+  CHECK (((tenancy_id IS NOT NULL)::int + (stay_id IS NOT NULL)::int) = 1);
+
+ALTER TABLE public.property_staff ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.stays ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.property_staff, public.stays FROM anon;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.property_staff, public.stays TO authenticated;
+REVOKE INSERT, UPDATE, DELETE ON public.payments FROM anon, authenticated;
+GRANT SELECT ON public.payments TO authenticated;

@@ -11,7 +11,7 @@ import { searchWorkspace, buildLiveNotifications } from '../lib/workspaceSearchA
 import { getPropertyTerms } from '../lib/propertyTerminology'
 
 const router = useRouter()
-const { userProfile, currentRole, signOut } = useAuth()
+const { userProfile, currentRole, staffRole, signOut } = useAuth()
 const { state, switchProperty } = useStore()
 const gatewayStatus = usePaymentGatewayStatus()
 
@@ -131,20 +131,43 @@ const handleSignOut = async () => {
 }
 
 const propertyTerms = computed(() => getPropertyTerms(state.currentProperty))
+const isStaffUser = computed(() => currentRole.value === 'staff')
 
-const managementNav = computed(() => [
-  { name: 'Dashboard', path: '/app', icon: 'grid_view' },
-  { name: propertyTerms.value.inventoryNavLabel, path: '/app/rooms', icon: propertyTerms.value.isResidential ? 'apartment' : 'bed' },
-  { name: 'Tenant Profiles', path: '/app/tenants', icon: 'group' },
-  { name: 'Financial Ledger', path: '/app/financials', icon: 'receipt_long' }
-])
+const managementNav = computed(() => {
+  if (propertyTerms.value.isHospitality) {
+    return [
+      { name: 'Today at a Glance', path: '/app', icon: 'grid_view' },
+      { name: 'Front Office POS Desk', path: '/app/pos', icon: 'point_of_sale' },
+      { name: 'Room Status Board', path: '/app/rooms', icon: 'meeting_room' },
+      { name: 'Daily Cash-Up & Ledger', path: '/app/financials', icon: 'receipt_long' }
+    ]
+  }
+  return [
+    { name: 'Dashboard', path: '/app', icon: 'grid_view' },
+    { name: propertyTerms.value.inventoryNavLabel, path: '/app/rooms', icon: propertyTerms.value.isResidential ? 'apartment' : 'bed' },
+    { name: 'Tenant Profiles', path: '/app/tenants', icon: 'group' },
+    { name: 'Financial Ledger', path: '/app/financials', icon: 'receipt_long' }
+  ]
+})
 
-const operationsNav = computed(() => [
-  { name: 'Maintenance & Repairs', path: '/app/maintenance', icon: 'handyman' },
-  { name: propertyTerms.value.leasesNavLabel, path: '/app/leases', icon: 'date_range' },
-  { name: 'Security Deposits', path: '/app/deposits', icon: 'shield' },
-  { name: 'Settings & Reminders', path: '/app/settings', icon: 'tune' }
-])
+const operationsNav = computed(() => {
+  if (propertyTerms.value.isHospitality) {
+    const items = [
+      { name: 'Maintenance & Repairs', path: '/app/maintenance', icon: 'handyman' }
+    ]
+    if (!isStaffUser.value) {
+      items.unshift({ name: 'Staff & Receptionists', path: '/app/staff', icon: 'badge' })
+      items.push({ name: 'Settings & Reminders', path: '/app/settings', icon: 'tune' })
+    }
+    return items
+  }
+  return [
+    { name: 'Maintenance & Repairs', path: '/app/maintenance', icon: 'handyman' },
+    { name: propertyTerms.value.leasesNavLabel, path: '/app/leases', icon: 'date_range' },
+    { name: 'Security Deposits', path: '/app/deposits', icon: 'shield' },
+    { name: 'Settings & Reminders', path: '/app/settings', icon: 'tune' }
+  ]
+})
 </script>
 
 <template>
@@ -279,6 +302,7 @@ const operationsNav = computed(() => [
           <div v-if="state.properties.length > 0" class="h-px bg-border-card my-1"></div>
 
           <button
+            v-if="!isStaffUser"
             @click="openAddPropertyModal"
             class="w-full flex items-center gap-2 px-2.5 py-2 rounded-xl text-left text-primary font-semibold hover:bg-primary-container/50 transition-colors"
           >
@@ -371,8 +395,17 @@ const operationsNav = computed(() => [
 
       <!-- Docked Bottom Widget: Topographic Lenco MoMo Gateway -->
       <div class="mt-auto pt-3 border-t border-border-card space-y-2">
-        <!-- Quick Record Payment Button inside mobile drawer -->
+        <!-- Quick Primary CTA inside mobile drawer -->
         <button
+          v-if="propertyTerms.isHospitality"
+          @click="closeMobileMenu(); router.push('/app/pos')"
+          class="md:hidden btn-pill-primary w-full justify-center text-xs py-2"
+        >
+          <span class="material-symbols-outlined text-[16px]">point_of_sale</span>
+          <span>Walk-In POS Desk</span>
+        </button>
+        <button
+          v-else
           @click="closeMobileMenu(); openPaymentModal()"
           class="md:hidden btn-pill-primary w-full justify-center text-xs py-2"
         >
@@ -524,8 +557,17 @@ const operationsNav = computed(() => [
 
         <!-- Right Utility Cluster -->
         <div class="flex items-center gap-1.5 sm:gap-2.5 md:gap-3 shrink-0">
-          <!-- Primary CTA: Record Payment Pill Button -->
-          <button 
+          <!-- Primary CTA: Walk-In POS (Hospitality) or Record Payment (Basic Suite) -->
+          <button
+            v-if="propertyTerms.isHospitality"
+            @click="router.push('/app/pos')"
+            class="btn-pill-primary hidden md:inline-flex text-xs py-1.5 px-3.5"
+          >
+            <span class="material-symbols-outlined text-[16px]">point_of_sale</span>
+            <span>Walk-In POS</span>
+          </button>
+          <button
+            v-else
             @click="openPaymentModal"
             class="btn-pill-primary hidden md:inline-flex text-xs py-1.5 px-3.5"
           >
@@ -706,7 +748,7 @@ const operationsNav = computed(() => [
                 <p class="font-bold text-sm text-on-surface truncate">{{ userProfile?.name || 'Landlord' }}</p>
                 <p class="font-data-mono text-xs text-on-surface-variant truncate">{{ userProfile?.email || '' }}</p>
                 <span class="badge-pill bg-primary-container text-primary text-xs mt-1.5 inline-flex uppercase tracking-wider font-bold">
-                  {{ currentRole || 'landlord' }} Account
+                  {{ isStaffUser ? (staffRole || 'receptionist') : (currentRole || 'landlord') }} Account
                 </span>
               </div>
 
@@ -719,6 +761,7 @@ const operationsNav = computed(() => [
               </button>
 
               <router-link
+                v-if="!isStaffUser"
                 to="/app/settings"
                 @click="isProfileDropdownOpen = false"
                 class="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-left text-on-surface hover:bg-surface-dim transition-colors"

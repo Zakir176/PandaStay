@@ -82,9 +82,28 @@ export async function generateReceiptHtml(record = {}, options = {}) {
     console.error('Error generating QR for print receipt:', err)
   }
 
-  const documentTitle = recordType === 'INVOICE' 
-    ? 'Official Tenancy Invoice' 
-    : (recordType === 'LEASE' ? 'Official Tenancy Lease Allocation' : 'Official Rent Payment Receipt')
+  const documentTitle =
+    recordType === 'STAY'
+      ? 'Official Lodge Stay Receipt'
+      : recordType === 'INVOICE'
+        ? 'Official Tenancy Invoice'
+        : recordType === 'LEASE'
+          ? 'Official Tenancy Lease Allocation'
+          : 'Official Rent Payment Receipt'
+
+  const isStay = recordType === 'STAY' || Boolean(record.check_in_date && record.check_out_date)
+  const stayPeriodTitle = isStay ? 'Stay Dates' : 'Residency Term'
+  const stayPeriodValue = isStay
+    ? `${record.check_in_date || ''} → ${record.check_out_date || ''}`
+    : 'Term 1 2026'
+  const stayPeriodSub = isStay
+    ? `${record.nights || 1} Night${Number(record.nights || 1) === 1 ? '' : 's'} Hospitality Folio`
+    : 'Monthly Lease'
+  const payerFieldLabel = isStay ? 'Checked-In Guest' : 'Resident Tenant'
+  const safeStayPeriodTitle = escapeHtml(stayPeriodTitle)
+  const safeStayPeriodValue = escapeHtml(stayPeriodValue)
+  const safeStayPeriodSub = escapeHtml(stayPeriodSub)
+  const safePayerFieldLabel = escapeHtml(payerFieldLabel)
 
   // Sanitize all dynamic inputs before template interpolation
   const safeRecordId = escapeHtml(recordId)
@@ -625,17 +644,17 @@ export async function generateReceiptHtml(record = {}, options = {}) {
         </div>
         <div class="highlight-divider"></div>
         <div class="highlight-right">
-          <span class="data-label">Residency Term</span>
-          <div class="data-value" style="font-size: 14px; color: #0A6640;">Term 1 2026</div>
-          <div style="font-size: 11.5px; color: #6b7280; margin-top: 2px;">Monthly Lease</div>
+          <span class="data-label">${safeStayPeriodTitle}</span>
+          <div class="data-value" style="font-size: 14px; color: #0A6640;">${safeStayPeriodValue}</div>
+          <div style="font-size: 11.5px; color: #6b7280; margin-top: 2px;">${safeStayPeriodSub}</div>
         </div>
       </div>
 
       <!-- Structured Data -->
-      <div class="section-title">Tenancy & Payment Record</div>
+      <div class="section-title">${isStay ? 'Lodge Stay & Payment Record' : 'Tenancy & Payment Record'}</div>
       <div class="data-grid">
         <div class="data-card">
-          <div class="data-label">Resident Tenant</div>
+          <div class="data-label">${safePayerFieldLabel}</div>
           <div class="data-value">${safeTenantName}</div>
         </div>
         <div class="data-card">
@@ -738,4 +757,41 @@ export async function openPrintReceipt(record = {}, options = {}) {
     console.error('Failed to open printable receipt:', err)
     return { success: false, error: err.message }
   }
+}
+
+/**
+ * Generates and opens a scannable QR receipt for an Executive Suite lodge stay,
+ * pointing to https://pandastays.net/verify/${payment.verification_token}.
+ */
+export async function printStayReceipt(stay = {}, payment = {}, property = {}) {
+  const roomNum = stay.room_number || stay.room?.room_number || ''
+  const roomCat = stay.room_category || stay.room?.room_category || 'Standard'
+  const methodMap = {
+    cash: 'Cash',
+    momo_mtn: 'MTN MoMo',
+    momo_airtel: 'Airtel Money',
+    momo_zamtel: 'Zamtel Kwacha',
+    bank_transfer: 'Bank Transfer',
+    card: 'Card / POS'
+  }
+  const record = {
+    type: 'STAY',
+    receipt_number: payment.receipt_number || `REC-${Date.now().toString().slice(-6)}`,
+    amount: payment.amount ?? stay.total_amount ?? 0,
+    paid_at: payment.paid_at || new Date().toISOString(),
+    status: payment.status || 'success',
+    method_label: payment.method_label || methodMap[payment.method] || payment.method || 'Cash',
+    gateway_reference: payment.gateway_reference || '',
+    verification_token: payment.verification_token || '',
+    tenant_name: stay.guest_name || 'Guest',
+    property_name: property?.name || stay.property_name || 'Lodge',
+    bed_label: roomNum ? `Room ${roomNum} (${roomCat})` : roomCat,
+    check_in_date: stay.check_in_date || '',
+    check_out_date: stay.check_out_date || '',
+    nights: stay.nights || 1
+  }
+  return openPrintReceipt(record, {
+    type: 'STAY',
+    propertyName: record.property_name
+  })
 }

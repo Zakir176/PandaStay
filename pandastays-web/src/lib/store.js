@@ -4,6 +4,7 @@ import { paymentService } from '../services/paymentService.js'
 import { tenantService } from '../services/tenantService.js'
 import { propertyService } from '../services/propertyService.js'
 import { billingService } from '../services/billingService.js'
+import { stayService } from '../services/stayService.js'
 import {
   computeTenancyBilling,
   synthesizeMonthlyChargesForTenancy,
@@ -12,6 +13,7 @@ import {
 import { normalizeDepositState } from './leaseDepositEngine.js'
 import {
   isResidentialProperty,
+  isHospitalityProperty,
   formatNewSpaceLabel,
   formatNewSpaceShortLabel
 } from './propertyTerminology.js'
@@ -38,6 +40,8 @@ const state = reactive({
   tenants: [],
   tenancies: [],
   payments: [],
+  stays: [],
+  propertyStaff: [],
   rentCharges: [],
   tenancyBilling: {},
   billingSupported: false,
@@ -78,6 +82,8 @@ export const syncWithSupabase = async ({ silent = false } = {}) => {
       state.tenants = []
       state.tenancies = []
       state.payments = []
+      state.stays = []
+      state.propertyStaff = []
       state.rentCharges = []
       state.tenancyBilling = {}
       state.reports = []
@@ -135,6 +141,8 @@ export const syncWithSupabase = async ({ silent = false } = {}) => {
         state.tenants = []
         state.tenancies = []
         state.payments = []
+        state.stays = []
+        state.propertyStaff = []
         state.rentCharges = []
         state.tenancyBilling = {}
         state.reports = []
@@ -145,8 +153,9 @@ export const syncWithSupabase = async ({ silent = false } = {}) => {
     }
 
     const activePropId = state.currentProperty?.id || null
+    const isHospitalityMode = isHospitalityProperty(state.currentProperty)
 
-    // 2. Fetch ALL workspace tables in parallel (cuts 8 sequential round-trips down to 1!)
+    // 2. Fetch ALL workspace tables in parallel (cuts sequential round-trips down to 1!)
     let roomsQuery = supabase.from('rooms').select('*').order('room_number', { ascending: true })
     if (activePropId) roomsQuery = roomsQuery.eq('property_id', activePropId)
 
@@ -161,7 +170,9 @@ export const syncWithSupabase = async ({ silent = false } = {}) => {
       { data: dbPayments },
       billingRes,
       dbReminders,
-      { data: dbReports }
+      { data: dbReports },
+      dbStays,
+      dbStaff
     ] = await Promise.all([
       roomsQuery,
       supabase.from('bed_spaces').select('*'),
@@ -170,7 +181,9 @@ export const syncWithSupabase = async ({ silent = false } = {}) => {
       supabase.from('payments').select('*').order('paid_at', { ascending: false }),
       billingService.getRentChargeBalances(),
       billingService.getReminderLogs(),
-      reportsQuery
+      reportsQuery,
+      isHospitalityMode && activePropId ? stayService.getStaysForProperty(activePropId).catch(() => []) : Promise.resolve([]),
+      isHospitalityMode && activePropId ? stayService.getStaffForProperty(activePropId).catch(() => []) : Promise.resolve([])
     ])
 
     state.rooms = (dbRooms || []).map(r => ({
@@ -178,8 +191,23 @@ export const syncWithSupabase = async ({ silent = false } = {}) => {
       property_id: r.property_id,
       room_number: r.room_number,
       capacity: r.capacity,
+      room_category: r.room_category || 'Standard',
+      nightly_rate: Number(r.nightly_rate || 0),
+      housekeeping_status: r.housekeeping_status || 'clean',
       status: 'Active'
     }))
+
+    state.stays = (dbStays || []).map(s => {
+      const room = state.rooms.find(r => r.id === s.room_id)
+      return {
+        ...s,
+        nightly_rate: Number(s.nightly_rate || 0),
+        total_amount: Number(s.total_amount || 0),
+        room_number: room?.room_number || '',
+        room_category: room?.room_category || 'Standard'
+      }
+    })
+    state.propertyStaff = dbStaff || []
 
     const activeRoomIds = new Set(state.rooms.map(r => r.id))
 
@@ -313,11 +341,12 @@ export const syncWithSupabase = async ({ silent = false } = {}) => {
     }
 
     const activeTenancyIds = new Set(scopedTenancies.map(tc => tc.id))
+    const activeStayIds = new Set(state.stays.map(s => s.id))
 
-    // 5. Hydrate Payments (fetched in parallel above)
+    // 5. Hydrate Payments (fetched in parallel above — supports both tenancies and lodge stays)
     if (dbPayments) {
       const scopedPayments = activePropId
-        ? dbPayments.filter(p => activeTenancyIds.has(p.tenancy_id))
+        ? dbPayments.filter(p => (p.tenancy_id && activeTenancyIds.has(p.tenancy_id)) || (p.stay_id && activeStayIds.has(p.stay_id)))
         : dbPayments
 
       // needs_review = customer paid but ledger disagrees: show "Under review",
@@ -325,18 +354,26 @@ export const syncWithSupabase = async ({ silent = false } = {}) => {
       const reviewBedIds = new Set()
       const paidBedIds = new Set()
       state.payments = scopedPayments.map(p => {
-        const tenancy = scopedTenancies.find(tc => tc.id === p.tenancy_id)
-        const tenant = state.tenants.find(t => t.id === tenancy?.tenant_id)
-        const bed = state.bedSpaces.find(b => b.id === tenancy?.bed_space_id)
+        const tenancy = p.tenancy_id ? scopedTenancies.find(tc => tc.id === p.tenancy_id) : null
+        const stay = p.stay_id ? state.stays.find(s => s.id === p.stay_id) : null
+        const tenant = tenancy ? state.tenants.find(t => t.id === tenancy?.tenant_id) : null
+        const bed = tenancy ? state.bedSpaces.find(b => b.id === tenancy?.bed_space_id) : null
         if (bed) {
           if (p.status === 'success') paidBedIds.add(bed.id)
           if (p.status === 'needs_review') reviewBedIds.add(bed.id)
         }
         return {
           id: p.id,
-          tenancy_id: p.tenancy_id,
-          tenant_name: tenant?.name || 'Student Tenant',
-          bed_label: bed?.label || 'Bed Space',
+          tenancy_id: p.tenancy_id || null,
+          stay_id: p.stay_id || null,
+          recorded_by: p.recorded_by || null,
+          tenant_name: stay ? stay.guest_name : (tenant?.name || 'Student Tenant'),
+          bed_label: stay
+            ? `Room ${stay.room_number || ''} (${stay.room_category || 'Standard'})`.trim()
+            : (bed?.label || 'Bed Space'),
+          check_in_date: stay?.check_in_date || null,
+          check_out_date: stay?.check_out_date || null,
+          nights: stay?.nights || null,
           amount: Number(p.amount),
           paid_at: p.paid_at?.substring(0, 16).replace('T', ' ') || '',
           method: p.method,
@@ -1267,6 +1304,78 @@ export const useStore = () => {
     return { success: true }
   }
 
+  // ─── Executive Suite (Hospitality / Lodge POS) Actions ───
+  const checkInGuest = async (payload) => {
+    const propertyId = payload.property_id || state.currentProperty?.id
+    if (!propertyId) throw new Error('No active property selected.')
+    const res = await stayService.checkInGuest({ ...payload, property_id: propertyId })
+    await syncWithSupabase({ silent: true })
+    return res
+  }
+
+  const recordStayPayment = async (stayId, payload) => {
+    const res = await stayService.recordStayPayment(stayId, payload)
+    await syncWithSupabase({ silent: true })
+    return res
+  }
+
+  const checkOutGuest = async (stayId) => {
+    const res = await stayService.checkOutGuest(stayId)
+    await syncWithSupabase({ silent: true })
+    return res
+  }
+
+  const updateRoomHousekeeping = async (roomId, housekeepingStatus) => {
+    const res = await stayService.updateRoomHousekeeping(roomId, housekeepingStatus)
+    const target = state.rooms.find(r => r.id === roomId)
+    if (target) target.housekeeping_status = housekeepingStatus
+    await syncWithSupabase({ silent: true })
+    return res
+  }
+
+  const addLodgeRoom = async ({ room_number, room_category = 'Standard', nightly_rate = 0, capacity = 2 }) => {
+    const propertyId = state.currentProperty?.id
+    if (!propertyId) throw new Error('No active property selected.')
+    const created = await stayService.createLodgeRoom(propertyId, {
+      room_number,
+      room_category,
+      nightly_rate: parseAmountInput(nightly_rate, 0),
+      capacity
+    })
+    await syncWithSupabase({ silent: true })
+    return created
+  }
+
+  const updateLodgeRoom = async (roomId, patch) => {
+    const cleanPatch = { ...patch }
+    if (cleanPatch.nightly_rate !== undefined) {
+      cleanPatch.nightly_rate = parseAmountInput(cleanPatch.nightly_rate, 0)
+    }
+    const updated = await stayService.updateLodgeRoom(roomId, cleanPatch)
+    await syncWithSupabase({ silent: true })
+    return updated
+  }
+
+  const addStaffMember = async ({ name, email, phone = '', role = 'receptionist' }) => {
+    const propertyId = state.currentProperty?.id
+    if (!propertyId) throw new Error('No active property selected.')
+    const res = await stayService.addStaff(propertyId, { name, email, phone, role })
+    await syncWithSupabase({ silent: true })
+    return res.staff
+  }
+
+  const updateStaffMember = async (staffId, patch) => {
+    const res = await stayService.updateStaff(staffId, patch)
+    await syncWithSupabase({ silent: true })
+    return res.staff
+  }
+
+  const deleteStaffMember = async (staffId) => {
+    await stayService.deleteStaff(staffId)
+    await syncWithSupabase({ silent: true })
+    return { success: true }
+  }
+
   return {
     state,
     roomsWithBeds,
@@ -1297,6 +1406,15 @@ export const useStore = () => {
     renewLeaseTenancy,
     endLeaseTenancy,
     recordTenancyDeposit,
-    refundTenancyDeposit
+    refundTenancyDeposit,
+    checkInGuest,
+    recordStayPayment,
+    checkOutGuest,
+    updateRoomHousekeeping,
+    addLodgeRoom,
+    updateLodgeRoom,
+    addStaffMember,
+    updateStaffMember,
+    deleteStaffMember
   }
 }

@@ -26,7 +26,7 @@ const authInitialRole = ref('landlord')
 const isInitialLoading = ref(true)
 const loadingPortal = ref(null)
 
-// Dual-Mode Preview & Pricing Switchers ('boarding_house' | 'residential')
+// 3-Mode Interactive Hero Preview ('boarding_house' | 'residential' | 'hospitality') & Pricing Switcher
 const heroPreviewMode = ref('boarding_house')
 const pricingMode = ref('boarding_house')
 
@@ -50,8 +50,16 @@ const openAuth = (role = 'landlord') => {
 
 const redirectAuthenticatedUser = () => {
   if (!isAuthenticated.value) return false
-  if (currentRole.value === 'platform_admin') {
+  if (currentRole.value === 'superadmin' || currentRole.value === 'platform_admin') {
     router.replace('/admin')
+    return true
+  }
+  if (currentRole.value === 'staff') {
+    if (accountStatus.value === 'on_hold' || accountStatus.value === 'suspended') {
+      router.replace('/account-held')
+      return true
+    }
+    router.replace('/app/pos')
     return true
   }
   if (currentRole.value === 'tenant') {
@@ -77,13 +85,15 @@ const handlePortalClick = (role = 'landlord') => {
   if (isAuthenticated.value) {
     loadingPortal.value = role
     const target =
-      currentRole.value === 'platform_admin'
+      currentRole.value === 'superadmin' || currentRole.value === 'platform_admin'
         ? '/admin'
-        : currentRole.value === 'tenant'
-          ? '/tenant/portal'
-          : role === 'tenant'
+        : currentRole.value === 'staff'
+          ? '/app/pos'
+          : currentRole.value === 'tenant'
             ? '/tenant/portal'
-            : '/app'
+            : role === 'tenant'
+              ? '/tenant/portal'
+              : '/app'
     router.push(target).finally(() => {
       loadingPortal.value = null
     })
@@ -197,47 +207,47 @@ const handleEarlyAccessSubmit = () => {
   }
 }
 
-// Concise, Scannable Core Capabilities (Balanced for Boarding Houses + Rental Houses/Flats)
+// Concise, Scannable Core Capabilities (Boarding Houses + Rental Properties + Lodges POS)
 const features = [
   {
     icon: 'domain',
-    title: 'Boarding & Rental Modes',
-    desc: 'Run bed-by-bed hostels or whole flats and standalone houses from one login.',
-    badge: 'Universal Mode',
+    title: '3-in-1 Property Operating Modes',
+    desc: 'Run student boarding houses, standalone houses & flats, or nightly lodges under one unified account.',
+    badge: 'Basic + Executive',
     badgeClass: 'bg-primary-container text-primary'
   },
   {
+    icon: 'point_of_sale',
+    title: 'Lodge Front Office POS & Cash-Up',
+    desc: 'Check in walk-in guests with date-overlap protection, live housekeeping, and staff shift reconciliation.',
+    badge: 'Anti-Leakage',
+    badgeClass: 'bg-secondary-container text-secondary'
+  },
+  {
     icon: 'payments',
-    title: 'Instant MoMo & Bank Ledger',
-    desc: 'Collect via MTN MoMo, Airtel Money, Zamtel, bank transfer, or cash with auto-FIFO allocation.',
+    title: 'Unified MoMo, Bank & Cash Ledger',
+    desc: 'Record Cash, Bank Transfer, Card, or MTN/Airtel/Zamtel Mobile Money collections with automatic FIFO billing.',
     badge: 'MTN • Airtel • Zamtel',
     badgeClass: 'bg-primary-container text-primary'
   },
   {
     icon: 'qr_code_2',
     title: 'Tamper-Proof QR Receipts',
-    desc: 'Every payment issues a PDF receipt that verifies live against our server registry.',
+    desc: 'Every rent payment or lodge check-in issues a PDF receipt verified live against the PandaStays server.',
     badge: 'Anti-Forgery',
     badgeClass: 'bg-secondary-container text-secondary'
   },
   {
-    icon: 'chat',
-    title: 'One-Tap WhatsApp Chaser',
-    desc: 'Automatic overdue flagging with pre-filled WhatsApp payment reminders in one click.',
-    badge: 'Zero Chasing',
-    badgeClass: 'bg-primary-container text-primary'
-  },
-  {
-    icon: 'account_balance_wallet',
-    title: 'Deposit Escrow & Leases',
-    desc: 'Hold security deposits, log move-out deductions, and renew monthly or term leases.',
-    badge: 'Audit Ready',
+    icon: 'badge',
+    title: 'Controlled Receptionist Logins',
+    desc: 'Give front-desk staff dedicated logins that can check guests in and issue receipts—never delete or alter totals.',
+    badge: 'Role-Locked',
     badgeClass: 'bg-tertiary-container text-tertiary'
   },
   {
-    icon: 'handyman',
-    title: 'Maintenance & Reports',
-    desc: 'Tenants log repair tickets online while you export CSV & PDF financial statements anytime.',
+    icon: 'insights',
+    title: 'Deposits, WhatsApp & Exports',
+    desc: 'Send 1-tap WhatsApp rent reminders, hold security deposits, track repairs, and export CSV/PDF statements.',
     badge: 'CSV & PDF',
     badgeClass: 'bg-tertiary-container text-tertiary'
   }
@@ -245,17 +255,17 @@ const features = [
 
 // Dual-Audience Split (Evenly distributed software info — no text walls)
 const landlordBenefits = [
-  { icon: 'grid_view', label: 'Visual Bed-Grid & House Status', detail: 'Spot occupied, reserved, vacant & overdue spaces in 1 second.' },
-  { icon: 'calendar_add_on', label: '1-Click Monthly Billing', detail: 'Generate monthly rent & optional utility bills (Water, ZESCO, Garbage).' },
-  { icon: 'download', label: 'Accountant-Ready Statements', detail: 'Export filtered financial ledgers to Excel CSV or printable PDF.' },
-  { icon: 'apartment', label: 'Multi-Property Switching', detail: 'Manage boarding houses and standalone flats side-by-side under one login.' }
+  { icon: 'grid_view', label: 'Live Bed-Grid, Unit & Room Boards', detail: 'See occupied, vacant, overdue, or dirty rooms across every property in 1 second.' },
+  { icon: 'shield_lock', label: 'Stop Front-Desk Cash Leakage', detail: 'Every Kwacha collected at reception is stamped with the staff login and a live QR receipt.' },
+  { icon: 'calendar_add_on', label: '1-Click Monthly Rent & Utility Bills', detail: 'Generate monthly rent and optional Water, ZESCO, or Garbage charges with automatic arrears.' },
+  { icon: 'download', label: 'Shift Cash-Ups & Accountant Exports', detail: 'Reconcile daily Cash vs. MoMo totals per receptionist or export filtered CSV & PDF ledgers.' }
 ]
 
 const tenantBenefits = [
-  { icon: 'contactless', label: 'Self-Service Rent Checkout', detail: 'Pay rent directly with MTN MoMo, Airtel Money, or Zamtel STK Push.' },
-  { icon: 'verified', label: 'Instant Digital QR Receipts', detail: 'Download official receipts anytime — verifiable online by parents or sponsors.' },
-  { icon: 'build', label: 'Tracked Maintenance Tickets', detail: 'Report plumbing, electrical, or Wi-Fi issues and watch status updates live.' },
-  { icon: 'description', label: 'Clear Lease & Balance View', detail: 'See exact balance due, deposit held, and lease renewal dates with zero confusion.' }
+  { icon: 'contactless', label: 'Fast Mobile Money Checkout', detail: 'Pay rent cleanly via MTN MoMo, Airtel Money, or Zamtel Kwacha with transparent fee display.' },
+  { icon: 'verified', label: 'Scannable Digital QR Receipts', detail: 'Download official proof of payment verifiable online by parents, sponsors, or employers.' },
+  { icon: 'build', label: 'Online Maintenance Tracking', detail: 'Log plumbing, electrical, or Wi-Fi issues directly from your phone and track resolution live.' },
+  { icon: 'description', label: 'Zero-Confusion Balance & Lease View', detail: 'Check exact balance due, security deposit held, and lease renewal dates anytime.' }
 ]
 
 // Four concise onboarding steps
@@ -263,26 +273,26 @@ const steps = [
   {
     step: '01',
     icon: 'add_home_work',
-    title: 'Create Your Property',
-    desc: 'Pick Boarding House or Rental Property and add your rooms, beds, or houses in 5 minutes.'
+    title: 'Choose Your Suite Mode',
+    desc: 'Pick Boarding House, Rental Units, or Executive Lodge POS and add your beds, flats, or nightly rooms in minutes.'
   },
   {
     step: '02',
-    icon: 'person_add',
-    title: 'Assign Tenants',
-    desc: 'Link each tenant to a bed or house — they get automatic access to their own Resident Portal.'
+    icon: 'group_add',
+    title: 'Add Tenants or Desk Staff',
+    desc: 'Assign residents to beds/units for self-service portal access, or authorize lodge receptionists with anti-leakage roles.'
   },
   {
     step: '03',
-    icon: 'contactless',
-    title: 'Bill & Collect Rent',
-    desc: 'Generate monthly bills, trigger MoMo STK pushes, or log bank/cash payments with instant QR receipts.'
+    icon: 'qr_code_2',
+    title: 'Collect & Issue QR Receipts',
+    desc: 'Bill monthly rent, check in walk-in lodge guests, and record Cash, Bank, or MoMo payments with live QR verification.'
   },
   {
     step: '04',
     icon: 'insights',
-    title: 'Track & Export',
-    desc: 'Monitor arrears, deposits, maintenance, and export clean PDF/CSV reports whenever you need them.'
+    title: 'Reconcile & Scale',
+    desc: 'Audit daily staff cash-ups, Occupancy %, ADR, arrears, and deposits—and export clean PDF/CSV statements anytime.'
   }
 ]
 
@@ -329,6 +339,13 @@ const residentialPreviewUnits = [
   { name: 'Cottage 4D', specs: '1-Bed Garden Flat', rent: 'K3,800/mo', status: 'vacant', badge: 'Vacant' }
 ]
 
+const hospitalityPreviewRooms = [
+  { name: 'Room 101', category: 'Executive Suite', rate: 'K1,200/night', status: 'checked_in', badge: 'Checked-In' },
+  { name: 'Room 102', category: 'Deluxe Double', rate: 'K850/night', status: 'clean', badge: 'Available' },
+  { name: 'Chalet 03', category: 'Garden Chalet', rate: 'K1,450/night', status: 'dirty', badge: 'Dirty' },
+  { name: 'Room 104', category: 'Standard Queen', rate: 'K650/night', status: 'checkout', badge: 'Out Today' }
+]
+
 const getBedPreviewClass = (status) => {
   if (status === 'occupied') return 'bg-primary text-white border-primary'
   if (status === 'reserved') return 'bg-tertiary-container text-tertiary border-tertiary bg-hatch-diagonal'
@@ -360,7 +377,7 @@ const getBedPreviewClass = (status) => {
           </div>
           <div class="text-center space-y-1">
             <p class="text-white font-bold text-xl tracking-tight font-headline">PandaStays</p>
-            <p class="text-white/65 text-xs tracking-wide">Boarding Houses &amp; Rental Properties &bull; Zambia</p>
+            <p class="text-white/65 text-xs tracking-wide">Boarding Houses, Rentals &amp; Lodge POS &bull; Zambia</p>
           </div>
           <div class="w-44 h-1 rounded-full bg-white/15 overflow-hidden mt-1">
             <div class="h-full rounded-full bg-primary-accent brand-loader-bar"></div>
@@ -420,7 +437,8 @@ const getBedPreviewClass = (status) => {
         </router-link>
 
         <div class="hidden lg:flex items-center gap-6 xl:gap-8 text-sm font-medium text-on-surface-variant whitespace-nowrap">
-          <a href="#who-its-for" class="hover:text-primary transition-colors">Landlords &amp; Tenants</a>
+          <a href="#suites" class="hover:text-primary transition-colors">Suites</a>
+          <a href="#who-its-for" class="hover:text-primary transition-colors">Portals</a>
           <a href="#features" class="hover:text-primary transition-colors">Features</a>
           <a href="#pricing" class="hover:text-primary transition-colors">Pricing</a>
         </div>
@@ -470,7 +488,8 @@ const getBedPreviewClass = (status) => {
         class="lg:hidden mt-3 pt-3 pb-2 border-t border-border-card space-y-2"
       >
         <div class="grid grid-cols-2 gap-1.5 text-sm font-medium text-on-surface-variant">
-          <a href="#who-its-for" @click="isMobileNavOpen = false" class="px-3 py-2 rounded-xl hover:bg-surface-dim hover:text-primary">Landlords &amp; Tenants</a>
+          <a href="#suites" @click="isMobileNavOpen = false" class="px-3 py-2 rounded-xl hover:bg-surface-dim hover:text-primary">Suites</a>
+          <a href="#who-its-for" @click="isMobileNavOpen = false" class="px-3 py-2 rounded-xl hover:bg-surface-dim hover:text-primary">Portals</a>
           <a href="#features" @click="isMobileNavOpen = false" class="px-3 py-2 rounded-xl hover:bg-surface-dim hover:text-primary">Features</a>
           <a href="#pricing" @click="isMobileNavOpen = false" class="px-3 py-2 rounded-xl hover:bg-surface-dim hover:text-primary">Pricing</a>
         </div>
@@ -503,30 +522,30 @@ const getBedPreviewClass = (status) => {
           <div class="lg:col-span-6 space-y-5 animate-bento-in">
             <div class="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-primary-container border border-primary/20 text-primary text-xs font-semibold">
               <span class="w-2 h-2 rounded-full bg-primary-accent animate-pulse"></span>
-              <span>First Month Free &bull; Boarding Houses, Flats &amp; Houses Across Zambia</span>
+              <span>Month 1 Free &bull; Boarding Houses, Rental Units &amp; Lodges Across Zambia</span>
             </div>
 
-            <h1 class="text-3xl sm:text-5xl lg:text-[54px] font-bold tracking-tight text-on-surface leading-[1.08] font-headline">
-              Collect Rent &amp; Manage Tenants <span class="text-primary">Without Paperwork</span>
+            <h1 class="text-3xl sm:text-5xl lg:text-[52px] font-bold tracking-tight text-on-surface leading-[1.08] font-headline">
+              Run Your Properties &amp; Lodge Front Desk <span class="text-primary">Without Revenue Leakage</span>
             </h1>
 
             <p class="text-sm sm:text-base text-on-surface-variant leading-relaxed max-w-xl">
-              One Zambian platform for <strong class="text-on-surface">student boarding houses</strong> and <strong class="text-on-surface">standalone rental houses &amp; flats</strong>. Automate MTN MoMo, Airtel Money &amp; Zamtel receipts, overdue reminders, and tenant portals.
+              One Zambian operations &amp; payments platform for <strong class="text-on-surface">student boarding houses</strong>, <strong class="text-on-surface">rental houses &amp; flats</strong>, and <strong class="text-on-surface">lodges &amp; guest houses</strong>. Track every bed, unit, and walk-in check-in with audited Cash/MoMo ledgers and live QR receipts.
             </p>
 
             <!-- Scannable Quick-Proof Pills -->
             <div class="flex flex-wrap items-center gap-2 text-xs font-semibold text-on-surface">
               <span class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-surface border border-border-card">
-                <span class="material-symbols-outlined text-[15px] text-primary">bolt</span>
-                5-Min Setup
+                <span class="material-symbols-outlined text-[15px] text-primary">point_of_sale</span>
+                Lodge POS &amp; Cash-Up
               </span>
               <span class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-surface border border-border-card">
                 <span class="material-symbols-outlined text-[15px] text-primary">qr_code_2</span>
-                Live QR Receipts
+                Live QR Verification
               </span>
               <span class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-surface border border-border-card">
                 <span class="material-symbols-outlined text-[15px] text-primary">payments</span>
-                From K120/mo
+                Basic Suite from K120/mo
               </span>
             </div>
 
@@ -547,24 +566,33 @@ const getBedPreviewClass = (status) => {
             <div class="card-bento p-4 sm:p-5 border border-border-card shadow-md space-y-4 bg-surface">
               <!-- Mode Switcher Inside Preview -->
               <div class="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-border-card">
-                <div class="inline-flex p-1 rounded-full bg-surface-dim border border-border-card text-xs font-semibold">
+                <div class="inline-flex flex-wrap p-1 rounded-2xl sm:rounded-full bg-surface-dim border border-border-card text-xs font-semibold gap-0.5">
                   <button
                     type="button"
                     @click="heroPreviewMode = 'boarding_house'"
-                    class="px-3 py-1.5 rounded-full transition-all flex items-center gap-1.5 cursor-pointer"
+                    class="px-2.5 py-1.5 rounded-full transition-all flex items-center gap-1 cursor-pointer"
                     :class="heroPreviewMode === 'boarding_house' ? 'bg-primary text-white shadow-xs' : 'text-on-surface-variant hover:text-on-surface'"
                   >
-                    <span class="material-symbols-outlined text-[15px]">bed</span>
-                    <span>Boarding House</span>
+                    <span class="material-symbols-outlined text-[14px]">bed</span>
+                    <span>Boarding</span>
                   </button>
                   <button
                     type="button"
                     @click="heroPreviewMode = 'residential'"
-                    class="px-3 py-1.5 rounded-full transition-all flex items-center gap-1.5 cursor-pointer"
+                    class="px-2.5 py-1.5 rounded-full transition-all flex items-center gap-1 cursor-pointer"
                     :class="heroPreviewMode === 'residential' ? 'bg-primary text-white shadow-xs' : 'text-on-surface-variant hover:text-on-surface'"
                   >
-                    <span class="material-symbols-outlined text-[15px]">home</span>
-                    <span>Houses &amp; Flats</span>
+                    <span class="material-symbols-outlined text-[14px]">home</span>
+                    <span>Rentals</span>
+                  </button>
+                  <button
+                    type="button"
+                    @click="heroPreviewMode = 'hospitality'"
+                    class="px-2.5 py-1.5 rounded-full transition-all flex items-center gap-1 cursor-pointer"
+                    :class="heroPreviewMode === 'hospitality' ? 'bg-hero-dark text-primary-accent shadow-xs' : 'text-on-surface-variant hover:text-on-surface'"
+                  >
+                    <span class="material-symbols-outlined text-[14px]">hotel</span>
+                    <span>Lodge POS</span>
                   </button>
                 </div>
 
@@ -625,7 +653,7 @@ const getBedPreviewClass = (status) => {
               </template>
 
               <!-- Standalone Houses & Flats Preview Mode -->
-              <template v-else>
+              <template v-else-if="heroPreviewMode === 'residential'">
                 <div class="flex items-center justify-between">
                   <div>
                     <h3 class="font-bold text-on-surface text-base">Kabulonga Executive Houses</h3>
@@ -673,6 +701,55 @@ const getBedPreviewClass = (status) => {
                 </div>
               </template>
 
+              <!-- Executive Suite: Lodge POS Preview Mode -->
+              <template v-else>
+                <div class="flex items-center justify-between">
+                  <div>
+                    <h3 class="font-bold text-on-surface text-base">Zambezi Palms Lodge</h3>
+                    <p class="text-[11px] text-on-surface-variant">Executive Lodge POS &bull; Anti-Leakage Shift Cash-Up</p>
+                  </div>
+                  <span class="badge-pill bg-hero-dark text-primary-accent text-[10px] font-bold">Executive POS</span>
+                </div>
+
+                <div class="grid grid-cols-3 gap-2">
+                  <div class="p-2.5 rounded-xl bg-surface-container border border-border-card min-w-0">
+                    <span class="text-[9px] font-bold uppercase tracking-wider text-on-surface-muted block truncate">ADR Tonight</span>
+                    <div class="font-data-mono font-bold text-sm sm:text-base text-on-surface mt-0.5">K1,050</div>
+                  </div>
+                  <div class="p-2.5 rounded-xl bg-primary-container/40 border border-primary/15 min-w-0">
+                    <span class="text-[9px] font-bold uppercase tracking-wider text-primary block truncate">Shift Cash-Up</span>
+                    <div class="font-data-mono font-bold text-sm sm:text-base text-primary mt-0.5">K4,150</div>
+                  </div>
+                  <div class="p-2.5 rounded-xl bg-tertiary-container/40 border border-tertiary/20 min-w-0">
+                    <span class="text-[9px] font-bold uppercase tracking-wider text-tertiary block truncate">Housekeeping</span>
+                    <div class="font-data-mono font-bold text-sm sm:text-base text-tertiary mt-0.5">1 Dirty</div>
+                  </div>
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <div
+                    v-for="room in hospitalityPreviewRooms"
+                    :key="room.name"
+                    class="p-2.5 rounded-xl bg-surface-container border border-border-card text-xs flex items-center justify-between gap-2"
+                  >
+                    <div class="min-w-0">
+                      <span class="font-bold text-on-surface block truncate">{{ room.name }}</span>
+                      <p class="text-[10px] text-on-surface-variant truncate">{{ room.category }} &bull; {{ room.rate }}</p>
+                    </div>
+                    <span
+                      class="badge-pill text-[10px] font-bold shrink-0"
+                      :class="{
+                        'bg-hero-dark text-white': room.status === 'checked_in',
+                        'bg-primary-container text-primary': room.status === 'clean',
+                        'bg-tertiary-container text-tertiary': room.status === 'dirty' || room.status === 'checkout'
+                      }"
+                    >
+                      {{ room.badge }}
+                    </span>
+                  </div>
+                </div>
+              </template>
+
               <div class="pt-1">
                 <button
                   type="button"
@@ -693,12 +770,12 @@ const getBedPreviewClass = (status) => {
     <section id="who-its-for" class="py-14 sm:py-18 px-4 sm:px-6 lg:px-12 bg-surface border-y border-border-card">
       <div class="max-w-7xl mx-auto">
         <div class="max-w-2xl mx-auto text-center mb-10">
-          <span class="badge-pill bg-primary-container text-primary text-xs uppercase tracking-widest mb-2.5">Two Dedicated Portals</span>
+          <span class="badge-pill bg-primary-container text-primary text-xs uppercase tracking-widest mb-2.5">Role-Isolated Portals</span>
           <h2 class="text-2xl sm:text-4xl font-bold text-on-surface font-headline tracking-tight">
-            Built for Landlords &amp; Tenants Alike
+            Built for Owners, Front Desk &amp; Residents
           </h2>
           <p class="text-on-surface-variant text-sm sm:text-base mt-2">
-            No more chaotic WhatsApp screenshots — everyone gets a clean, live view of rent, receipts, and repairs.
+            Replace messy notebooks and WhatsApp screenshots with live occupancy, staff shift cash-ups, and verifiable QR receipts.
           </p>
         </div>
 
@@ -709,7 +786,7 @@ const getBedPreviewClass = (status) => {
               <div class="flex items-center justify-between gap-2">
                 <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-primary-accent/20 border border-primary-accent/40 text-primary-accent text-xs font-bold">
                   <span class="material-symbols-outlined text-[15px]">real_estate_agent</span>
-                  For Landlords &amp; Caretakers
+                  For Owners, Managers &amp; Front Desk
                 </span>
                 <span class="text-xs font-data-mono text-white/60">Web &amp; Mobile</span>
               </div>
@@ -785,9 +862,9 @@ const getBedPreviewClass = (status) => {
       <div class="max-w-7xl mx-auto">
         <div class="max-w-2xl mx-auto text-center mb-10">
           <span class="badge-pill bg-primary-container text-primary text-xs uppercase tracking-widest mb-2.5">Everything Included</span>
-          <h2 class="text-2xl sm:text-4xl font-bold text-on-surface font-headline tracking-tight">Built for How Zambia Rents</h2>
+          <h2 class="text-2xl sm:text-4xl font-bold text-on-surface font-headline tracking-tight">Built for How Zambia Rents &amp; Hosts</h2>
           <p class="text-on-surface-variant text-sm sm:text-base mt-2">
-            Purpose-built tools replacing notebooks, Excel sheets, and lost paper receipts.
+            One unified software stack replacing paper receipt books, Excel spreadsheets, and manual shift handovers.
           </p>
         </div>
 
@@ -844,6 +921,85 @@ const getBedPreviewClass = (status) => {
                 <div class="bg-primary h-full" :style="{ width: `${parseInt(step.step) * 25}%` }"></div>
               </div>
             </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ─── BASIC SUITE VS. EXECUTIVE SUITE (PROPERTY, BOARDING & LODGE OPERATIONS) ─── -->
+    <section id="suites" class="py-14 sm:py-18 px-4 sm:px-6 lg:px-12 bg-surface border-t border-border-card">
+      <div class="max-w-7xl mx-auto space-y-8">
+        <div class="max-w-3xl mx-auto text-center space-y-2.5">
+          <span class="badge-pill bg-primary-container text-primary text-xs uppercase tracking-widest">
+            One Platform &bull; Two Purpose-Built Suites
+          </span>
+          <h2 class="text-2xl sm:text-4xl font-bold text-on-surface font-headline tracking-tight">
+            Property, Boarding House &amp; Lodge Operations Software
+          </h2>
+          <p class="text-on-surface-variant text-sm sm:text-base">
+            Switch seamlessly between monthly residential rent management and nightly lodge Front Office POS under one audited ledger and QR receipt engine.
+          </p>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+          <!-- Basic Suite -->
+          <div class="card-bento p-6 bg-background flex flex-col justify-between gap-5">
+            <div class="space-y-4">
+              <div class="flex items-center justify-between gap-2">
+                <span class="badge-pill bg-primary-container text-primary text-xs font-bold uppercase tracking-wider">
+                  Basic Suite
+                </span>
+                <span class="text-xs font-data-mono text-on-surface-muted">Boarding Houses &amp; Rental Units</span>
+              </div>
+              <div>
+                <h3 class="text-xl font-bold text-on-surface font-headline">Boarding Houses, Flats &amp; Standalone Rentals</h3>
+                <p class="text-xs sm:text-sm text-on-surface-variant mt-1">
+                  Built for monthly and semester-based leases with bed-space or whole-unit occupancy tracking.
+                </p>
+              </div>
+              <ul class="space-y-2 text-xs sm:text-sm text-on-surface-variant">
+                <li class="flex items-start gap-2"><span class="material-symbols-outlined text-primary text-[18px] shrink-0">check_circle</span><span>Bed-space floorplans &amp; whole-unit residential occupancy grids</span></li>
+                <li class="flex items-start gap-2"><span class="material-symbols-outlined text-primary text-[18px] shrink-0">check_circle</span><span>FIFO monthly rent &amp; optional utility billing with arrears alerts</span></li>
+                <li class="flex items-start gap-2"><span class="material-symbols-outlined text-primary text-[18px] shrink-0">check_circle</span><span>Resident self-service portal, security deposits &amp; scannable QR receipts</span></li>
+              </ul>
+            </div>
+            <button
+              type="button"
+              @click="handlePortalClick('landlord')"
+              class="btn-pill-outline w-full justify-center py-2.5 text-xs sm:text-sm font-semibold cursor-pointer"
+            >
+              Launch Basic Suite
+            </button>
+          </div>
+
+          <!-- Executive Suite -->
+          <div class="card-bento-hero bg-topo-dark p-6 text-white flex flex-col justify-between gap-5">
+            <div class="space-y-4">
+              <div class="flex items-center justify-between gap-2">
+                <span class="badge-pill bg-primary-accent/20 text-primary-accent text-xs font-bold uppercase tracking-wider">
+                  Executive Suite &bull; Lodge POS
+                </span>
+                <span class="text-xs font-data-mono text-white/70">Lodges, Guest Houses &amp; Serviced Apts</span>
+              </div>
+              <div>
+                <h3 class="text-xl font-bold font-headline">Nightly Front Office POS &amp; Anti-Leakage Cash-Up</h3>
+                <p class="text-xs sm:text-sm text-white/75 mt-1">
+                  Stop cash-drawer leakage at reception with staff-audited check-ins, live housekeeping, and instant QR receipts.
+                </p>
+              </div>
+              <ul class="space-y-2 text-xs sm:text-sm text-white/85">
+                <li class="flex items-start gap-2"><span class="material-symbols-outlined text-primary-accent text-[18px] shrink-0">check_circle</span><span>Walk-in POS desk with automatic double-booking overlap prevention</span></li>
+                <li class="flex items-start gap-2"><span class="material-symbols-outlined text-primary-accent text-[18px] shrink-0">check_circle</span><span>Receptionist logins (cannot delete stays, alter receipts, or discount rack rates)</span></li>
+                <li class="flex items-start gap-2"><span class="material-symbols-outlined text-primary-accent text-[18px] shrink-0">check_circle</span><span>Live Occupancy %, ADR, RevPAR &amp; Daily Shift Cash-Up by staff &amp; channel</span></li>
+              </ul>
+            </div>
+            <button
+              type="button"
+              @click="handlePortalClick('landlord')"
+              class="btn-pill-accent w-full justify-center py-2.5 text-xs sm:text-sm font-bold cursor-pointer"
+            >
+              Launch Executive Lodge POS
+            </button>
           </div>
         </div>
       </div>
@@ -1096,11 +1252,11 @@ const getBedPreviewClass = (status) => {
         </div>
 
         <h2 class="text-2xl sm:text-4xl lg:text-5xl font-bold font-headline tracking-tight text-white leading-tight">
-          Ready to modernise your property?
+          Ready to run your property or lodge with total clarity?
         </h2>
 
         <p class="text-white/80 text-sm sm:text-base max-w-xl mx-auto leading-relaxed">
-          Start your free first month today — whether you manage a 20-bed boarding house or a portfolio of standalone flats and houses.
+          Start your free first month today — whether you manage a student boarding house, standalone flats &amp; houses, or a nightly lodge with receptionists.
         </p>
 
         <div class="flex flex-wrap items-center justify-center gap-3 pt-2">
@@ -1158,7 +1314,7 @@ const getBedPreviewClass = (status) => {
           </div>
           <div>
             <span class="text-on-surface font-bold text-base tracking-tight font-headline">PandaStays</span>
-            <p class="text-on-surface-variant text-xs">Boarding Houses, Flats &amp; Rental Management &bull; Zambia.</p>
+            <p class="text-on-surface-variant text-xs">Property, Boarding House &amp; Lodge Operations Software &bull; Zambia.</p>
           </div>
         </div>
 

@@ -36,34 +36,83 @@ export const searchWorkspace = (query, state = {}, options = {}) => {
       to: '/app/tenants'
     }))
 
-  // 2. Rooms & Beds
-  const bedMatches = (state.bedSpaces || [])
-    .filter((b) => {
-      const room = roomsById.get(b.room_id)
-      return matchesQuery(q, [
-        b.label,
-        b.shortLabel,
-        b.tenantName,
-        b.status,
-        room ? `Room ${room.room_number}` : '',
-        room?.room_number
+  // 1b. Hospitality Stays & Guests (Executive Suite)
+  const stayMatches = (state.stays || [])
+    .filter((s) =>
+      matchesQuery(q, [
+        s.guest_name,
+        s.guest_phone,
+        s.guest_id_number,
+        s.room_number ? `Room ${s.room_number}` : '',
+        s.room_category,
+        s.status,
+        s.check_in_date,
+        s.check_out_date
       ])
-    })
+    )
     .slice(0, limitPerGroup)
-    .map((b) => {
-      const room = roomsById.get(b.room_id)
-      const roomLabel = room ? `Room ${room.room_number}` : ''
-      return {
-        id: `bed-${b.id}`,
-        title: b.label || 'Bed Space',
-        subtitle: [roomLabel, b.tenantName || (b.status === 'vacant' ? 'Available' : b.status)]
-          .filter(Boolean)
-          .join(' • '),
-        badge: b.status || 'vacant',
-        icon: 'bed',
-        to: '/app/rooms'
-      }
-    })
+    .map((s) => ({
+      id: `stay-${s.id}`,
+      title: s.guest_name || 'Lodge Guest',
+      subtitle: [
+        s.room_number ? `Room ${s.room_number}` : 'Lodge Room',
+        `${s.check_in_date || ''} → ${s.check_out_date || ''}`
+      ]
+        .filter(Boolean)
+        .join(' • '),
+      badge: String(s.status || 'checked_in').replace('_', ' '),
+      icon: 'luggage',
+      to: '/app/pos'
+    }))
+
+  // 2. Rooms & Beds (also matches hospitality rooms directly when bedSpaces are absent)
+  const isHospitality = state.currentProperty?.property_type === 'hospitality'
+  const bedMatches = isHospitality
+    ? (state.rooms || [])
+        .filter((r) =>
+          matchesQuery(q, [
+            `Room ${r.room_number}`,
+            r.room_number,
+            r.room_category,
+            r.housekeeping_status
+          ])
+        )
+        .slice(0, limitPerGroup)
+        .map((r) => ({
+          id: `room-${r.id}`,
+          title: `Room ${r.room_number}`,
+          subtitle: `${r.room_category || 'Standard'} • K${Number(r.nightly_rate || 0).toLocaleString()}/night`,
+          badge: r.housekeeping_status || 'clean',
+          icon: 'meeting_room',
+          to: '/app/rooms'
+        }))
+    : (state.bedSpaces || [])
+        .filter((b) => {
+          const room = roomsById.get(b.room_id)
+          return matchesQuery(q, [
+            b.label,
+            b.shortLabel,
+            b.tenantName,
+            b.status,
+            room ? `Room ${room.room_number}` : '',
+            room?.room_number
+          ])
+        })
+        .slice(0, limitPerGroup)
+        .map((b) => {
+          const room = roomsById.get(b.room_id)
+          const roomLabel = room ? `Room ${room.room_number}` : ''
+          return {
+            id: `bed-${b.id}`,
+            title: b.label || 'Bed Space',
+            subtitle: [roomLabel, b.tenantName || (b.status === 'vacant' ? 'Available' : b.status)]
+              .filter(Boolean)
+              .join(' • '),
+            badge: b.status || 'vacant',
+            icon: 'bed',
+            to: '/app/rooms'
+          }
+        })
 
   // 3. Payments & Receipts
   const paymentMatches = (state.payments || [])
@@ -105,8 +154,9 @@ export const searchWorkspace = (query, state = {}, options = {}) => {
     }))
 
   const groups = [
+    { key: 'stays', label: 'Guests & Stays', items: stayMatches },
     { key: 'tenants', label: 'Tenants', items: tenantMatches },
-    { key: 'beds', label: 'Rooms & Beds', items: bedMatches },
+    { key: 'beds', label: isHospitality ? 'Lodge Rooms' : 'Rooms & Beds', items: bedMatches },
     { key: 'payments', label: 'Payments & Receipts', items: paymentMatches },
     { key: 'maintenance', label: 'Maintenance', items: reportMatches }
   ].filter((g) => g.items.length > 0)
@@ -221,6 +271,42 @@ export const buildLiveNotifications = (state = {}, now = new Date()) => {
         .join(', '),
       to: '/app/rooms'
     })
+  }
+
+  // 6. Executive Suite Hospitality Alerts (Today's Departures & Dirty Rooms)
+  if (state.currentProperty?.property_type === 'hospitality' || (state.stays || []).length > 0) {
+    const todayIso = (now instanceof Date ? now : new Date(now)).toISOString().slice(0, 10)
+    const departuresToday = (state.stays || []).filter(
+      (s) => s.status === 'checked_in' && String(s.check_out_date || '').slice(0, 10) === todayIso
+    )
+    if (departuresToday.length > 0) {
+      alerts.push({
+        id: 'hospitality-departures-today',
+        severity: 'medium',
+        icon: 'logout',
+        title: `${departuresToday.length} guest check-out${departuresToday.length === 1 ? '' : 's'} due today`,
+        subtitle: departuresToday
+          .slice(0, 2)
+          .map((s) => `${s.guest_name}${s.room_number ? ` (Rm ${s.room_number})` : ''}`)
+          .join(', '),
+        to: '/app/pos'
+      })
+    }
+
+    const dirtyRooms = (state.rooms || []).filter((r) => r.housekeeping_status === 'dirty')
+    if (dirtyRooms.length > 0) {
+      alerts.push({
+        id: 'hospitality-dirty-rooms',
+        severity: 'info',
+        icon: 'cleaning_services',
+        title: `${dirtyRooms.length} room${dirtyRooms.length === 1 ? '' : 's'} awaiting housekeeping`,
+        subtitle: dirtyRooms
+          .slice(0, 3)
+          .map((r) => `Room ${r.room_number}`)
+          .join(', '),
+        to: '/app/rooms'
+      })
+    }
   }
 
   return alerts

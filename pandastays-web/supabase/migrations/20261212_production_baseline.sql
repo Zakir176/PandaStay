@@ -9,11 +9,12 @@
 --
 -- Structure:
 --   SECTION 1 — Extensions, Enum Types & Sequences
---   SECTION 2 — Unified Core Tables (All 14 Tables with Complete Current Columns)
+--   SECTION 2 — Unified Core Tables (All 16 Tables: Basic + Executive Suite)
 --   SECTION 3 — Idempotent Live-Upgrade Column, Constraint & Index Guards
 --   SECTION 4 — FIFO Monthly Billing Views & Rent Charge Generator RPC
---   SECTION 5 — Auth Signup, Referral & Tenant-Linking Triggers / RPCs
+--   SECTION 5 — Auth Signup, Referral, Staff & Tenant-Linking Triggers / RPCs
 --   SECTION 6 — Cycle-Free Multi-Tenant RLS Lockdown & Least-Privilege Grants
+--   SECTION 7 — Executive Suite (Hospitality / Lodge POS) Triggers & Staff RLS
 -- ==============================================================================
 
 -- ==============================================================================
@@ -70,23 +71,27 @@ CREATE TABLE IF NOT EXISTS public.landlords (
     created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW() NOT NULL
 );
 
--- 2.2 Properties (Universal Mode: 'boarding_house' or 'residential')
+-- 2.2 Properties (Universal + Executive Mode: 'boarding_house', 'residential', 'hospitality')
 CREATE TABLE IF NOT EXISTS public.properties (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
     landlord_id UUID NOT NULL REFERENCES public.landlords(id) ON DELETE CASCADE,
     name VARCHAR(255) NOT NULL,
     address TEXT NOT NULL,
     property_type TEXT NOT NULL DEFAULT 'boarding_house'
-      CHECK (property_type IN ('boarding_house', 'residential')),
+      CHECK (property_type IN ('boarding_house', 'residential', 'hospitality')),
     created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW() NOT NULL
 );
 
--- 2.3 Rooms / Residential Unit Containers
+-- 2.3 Rooms / Residential Unit Containers / Lodge Rooms
 CREATE TABLE IF NOT EXISTS public.rooms (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
     property_id UUID NOT NULL REFERENCES public.properties(id) ON DELETE CASCADE,
     room_number VARCHAR(50) NOT NULL,
     capacity INT NOT NULL DEFAULT 2,
+    room_category VARCHAR(50) NOT NULL DEFAULT 'Standard',
+    nightly_rate NUMERIC(12, 2) NOT NULL DEFAULT 0.00 CHECK (nightly_rate >= 0),
+    housekeeping_status VARCHAR(24) NOT NULL DEFAULT 'clean'
+      CHECK (housekeeping_status IN ('clean', 'occupied', 'dirty', 'maintenance')),
     created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW() NOT NULL,
     CONSTRAINT unique_room_per_property UNIQUE (property_id, room_number)
 );
@@ -250,6 +255,46 @@ CREATE TABLE IF NOT EXISTS public.sales_agents (
     created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW() NOT NULL
 );
 
+-- 2.15 Property Staff (Executive Suite Anti-Leakage Receptionist & Manager Auth)
+CREATE TABLE IF NOT EXISTS public.property_staff (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    property_id UUID NOT NULL REFERENCES public.properties(id) ON DELETE CASCADE,
+    landlord_id UUID NOT NULL REFERENCES public.landlords(id) ON DELETE CASCADE,
+    auth_user_id UUID REFERENCES auth.users(id) ON DELETE SET NULL,
+    name VARCHAR(255) NOT NULL,
+    email VARCHAR(255) NOT NULL,
+    phone VARCHAR(50),
+    role VARCHAR(24) NOT NULL DEFAULT 'receptionist'
+      CHECK (role IN ('receptionist', 'manager')),
+    status VARCHAR(24) NOT NULL DEFAULT 'active'
+      CHECK (status IN ('active', 'suspended')),
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW() NOT NULL,
+    CONSTRAINT unique_staff_email_per_property UNIQUE (property_id, email)
+);
+
+-- 2.16 Lodge Stays (Executive Suite Nightly Bookings & Walk-In Check-Ins)
+CREATE TABLE IF NOT EXISTS public.stays (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    property_id UUID NOT NULL REFERENCES public.properties(id) ON DELETE CASCADE,
+    room_id UUID NOT NULL REFERENCES public.rooms(id) ON DELETE RESTRICT,
+    guest_name VARCHAR(255) NOT NULL,
+    guest_phone VARCHAR(50),
+    guest_id_number VARCHAR(100),
+    check_in_date DATE NOT NULL,
+    check_out_date DATE NOT NULL CHECK (check_out_date > check_in_date),
+    nights INT NOT NULL CHECK (nights >= 1),
+    nightly_rate NUMERIC(12, 2) NOT NULL DEFAULT 0.00 CHECK (nightly_rate >= 0),
+    total_amount NUMERIC(12, 2) NOT NULL DEFAULT 0.00 CHECK (total_amount >= 0),
+    source VARCHAR(24) NOT NULL DEFAULT 'walk_in'
+      CHECK (source IN ('walk_in', 'phone', 'online')),
+    status VARCHAR(24) NOT NULL DEFAULT 'checked_in'
+      CHECK (status IN ('reserved', 'checked_in', 'checked_out', 'cancelled', 'no_show')),
+    checked_in_by UUID REFERENCES auth.users(id) ON DELETE SET NULL,
+    checked_out_at TIMESTAMP WITH TIME ZONE,
+    notes TEXT,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW() NOT NULL
+);
+
 -- ==============================================================================
 -- SECTION 3: Idempotent Live-Upgrade Column, Constraint & Index Guards
 -- ==============================================================================
@@ -293,20 +338,42 @@ ALTER TABLE public.landlords
     )
   );
 
--- 3.2 Properties Universal Mode guard
+-- 3.2 Properties Universal + Executive Mode guard
 ALTER TABLE public.properties
   ADD COLUMN IF NOT EXISTS property_type TEXT NOT NULL DEFAULT 'boarding_house';
 
 DO $$
+DECLARE
+  con RECORD;
 BEGIN
-  IF NOT EXISTS (
-    SELECT 1 FROM pg_constraint WHERE conname = 'properties_property_type_check'
-  ) THEN
-    ALTER TABLE public.properties
-      ADD CONSTRAINT properties_property_type_check
-      CHECK (property_type IN ('boarding_house', 'residential'));
-  END IF;
+  FOR con IN
+    SELECT c.conname
+    FROM pg_constraint c
+    JOIN pg_class t ON t.oid = c.conrelid
+    JOIN pg_namespace n ON n.oid = t.relnamespace
+    WHERE n.nspname = 'public'
+      AND t.relname = 'properties'
+      AND c.contype = 'c'
+      AND pg_get_constraintdef(c.oid) ILIKE '%property_type%'
+  LOOP
+    EXECUTE format('ALTER TABLE public.properties DROP CONSTRAINT IF EXISTS %I', con.conname);
+  END LOOP;
 END $$;
+
+ALTER TABLE public.properties
+  ADD CONSTRAINT properties_property_type_check
+  CHECK (property_type IN ('boarding_house', 'residential', 'hospitality'));
+
+-- 3.2b Rooms Hospitality live-upgrade guards
+ALTER TABLE public.rooms
+  ADD COLUMN IF NOT EXISTS room_category VARCHAR(50) NOT NULL DEFAULT 'Standard',
+  ADD COLUMN IF NOT EXISTS nightly_rate NUMERIC(12, 2) NOT NULL DEFAULT 0.00
+    CHECK (nightly_rate >= 0),
+  ADD COLUMN IF NOT EXISTS housekeeping_status VARCHAR(24) NOT NULL DEFAULT 'clean'
+    CHECK (housekeeping_status IN ('clean', 'occupied', 'dirty', 'maintenance'));
+
+CREATE INDEX IF NOT EXISTS idx_rooms_housekeeping
+  ON public.rooms (property_id, housekeeping_status);
 
 -- 3.3 Bed-spaces reservation guards
 ALTER TABLE public.bed_spaces
@@ -368,6 +435,36 @@ ALTER TABLE public.payments
 ALTER TABLE public.payments
   ALTER COLUMN receipt_number SET DEFAULT
     'REC-' || to_char(now(), 'YYYY') || '-' || lpad(nextval('public.receipt_seq')::text, 6, '0');
+
+-- 3.6b Payments Unified Tenancy/Stay ledger + recorded_by staff audit trail
+ALTER TABLE public.payments
+  ALTER COLUMN tenancy_id DROP NOT NULL;
+
+ALTER TABLE public.payments
+  ADD COLUMN IF NOT EXISTS stay_id UUID REFERENCES public.stays(id) ON DELETE CASCADE,
+  ADD COLUMN IF NOT EXISTS recorded_by UUID REFERENCES auth.users(id) ON DELETE SET NULL;
+
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint
+    WHERE conname = 'payments_tenancy_or_stay_xor_check'
+      AND conrelid = 'public.payments'::regclass
+  ) THEN
+    ALTER TABLE public.payments
+      ADD CONSTRAINT payments_tenancy_or_stay_xor_check
+      CHECK (((tenancy_id IS NOT NULL)::int + (stay_id IS NOT NULL)::int) = 1);
+  END IF;
+END $$;
+
+CREATE INDEX IF NOT EXISTS idx_payments_stay_id ON public.payments (stay_id);
+CREATE INDEX IF NOT EXISTS idx_payments_recorded_by ON public.payments (recorded_by);
+CREATE INDEX IF NOT EXISTS idx_property_staff_auth_user ON public.property_staff (auth_user_id);
+CREATE INDEX IF NOT EXISTS idx_property_staff_property ON public.property_staff (property_id);
+CREATE INDEX IF NOT EXISTS idx_property_staff_email_lower ON public.property_staff (LOWER(email));
+CREATE INDEX IF NOT EXISTS idx_stays_property_dates ON public.stays (property_id, check_in_date, check_out_date);
+CREATE INDEX IF NOT EXISTS idx_stays_room_status ON public.stays (room_id, status);
+CREATE INDEX IF NOT EXISTS idx_stays_checked_in_by ON public.stays (checked_in_by);
 
 -- 3.7 Rent charges utility charge_type guard & partial unique index
 ALTER TABLE public.rent_charges
@@ -603,7 +700,11 @@ RETURNS TRIGGER AS $$
 DECLARE
   v_ref_code TEXT;
 BEGIN
-  IF COALESCE(NEW.raw_user_meta_data->>'role', 'landlord') = 'landlord' THEN
+  IF COALESCE(NEW.raw_user_meta_data->>'role', 'landlord') = 'landlord'
+     AND NOT EXISTS (
+       SELECT 1 FROM public.property_staff ps
+       WHERE LOWER(ps.email) = LOWER(NEW.email)
+     ) THEN
     v_ref_code := NULLIF(
       UPPER(REGEXP_REPLACE(COALESCE(NEW.raw_user_meta_data->>'referral_code', ''), '[^A-Za-z0-9_-]', '', 'g')),
       ''
@@ -952,3 +1053,216 @@ REVOKE ALL ON public.admin_audit_log FROM anon, authenticated;
 
 REVOKE ALL ON TABLE public.sales_agents FROM anon, authenticated;
 GRANT ALL ON TABLE public.sales_agents TO service_role;
+
+-- ==============================================================================
+-- SECTION 7: Executive Suite (Hospitality / Lodge POS) Triggers, Staff Linking & RLS
+-- ==============================================================================
+
+-- 7.1 Overlap-Prevention Trigger (back-to-back check-out/check-in cleanly allowed)
+CREATE OR REPLACE FUNCTION public.prevent_stay_date_overlap()
+RETURNS TRIGGER AS $$
+BEGIN
+  IF NEW.status IN ('reserved', 'checked_in') THEN
+    IF EXISTS (
+      SELECT 1
+      FROM public.stays existing
+      WHERE existing.room_id = NEW.room_id
+        AND existing.status IN ('reserved', 'checked_in')
+        AND existing.id <> COALESCE(NEW.id, '00000000-0000-0000-0000-000000000000'::uuid)
+        AND NEW.check_in_date < existing.check_out_date
+        AND NEW.check_out_date > existing.check_in_date
+    ) THEN
+      RAISE EXCEPTION 'Room is already reserved or occupied for overlapping dates (% to %)',
+        NEW.check_in_date, NEW.check_out_date
+        USING ERRCODE = '23P01';
+    END IF;
+  END IF;
+
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
+
+DROP TRIGGER IF EXISTS trg_stays_prevent_overlap ON public.stays;
+CREATE TRIGGER trg_stays_prevent_overlap
+  BEFORE INSERT OR UPDATE OF room_id, check_in_date, check_out_date, status ON public.stays
+  FOR EACH ROW EXECUTE FUNCTION public.prevent_stay_date_overlap();
+
+-- 7.2 Anti-Leakage Guard Trigger (non-owner staff cannot discount totals or cancel stays)
+CREATE OR REPLACE FUNCTION public.enforce_stay_anti_leakage()
+RETURNS TRIGGER AS $$
+DECLARE
+  v_is_owner BOOLEAN;
+BEGIN
+  IF auth.uid() IS NULL OR current_setting('request.jwt.claim.role', true) = 'service_role' THEN
+    RETURN NEW;
+  END IF;
+
+  SELECT EXISTS (
+    SELECT 1 FROM public.properties p
+    WHERE p.id = OLD.property_id AND p.landlord_id = auth.uid()
+  ) INTO v_is_owner;
+
+  IF NOT v_is_owner THEN
+    IF NEW.total_amount < OLD.total_amount OR NEW.nightly_rate < OLD.nightly_rate THEN
+      RAISE EXCEPTION 'Only the property owner may discount or reduce stay totals'
+        USING ERRCODE = '42501';
+    END IF;
+    IF NEW.status IN ('cancelled', 'no_show') AND OLD.status <> NEW.status THEN
+      RAISE EXCEPTION 'Only the property owner may cancel a stay'
+        USING ERRCODE = '42501';
+    END IF;
+  END IF;
+
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
+
+DROP TRIGGER IF EXISTS trg_stays_anti_leakage ON public.stays;
+CREATE TRIGGER trg_stays_anti_leakage
+  BEFORE UPDATE ON public.stays
+  FOR EACH ROW EXECUTE FUNCTION public.enforce_stay_anti_leakage();
+
+-- 7.3 Staff email-confirm linking trigger & RPC
+CREATE OR REPLACE FUNCTION public.link_staff_on_confirm()
+RETURNS TRIGGER AS $$
+BEGIN
+  IF NEW.email_confirmed_at IS NOT NULL
+     AND (TG_OP = 'INSERT' OR OLD.email_confirmed_at IS NULL) THEN
+    UPDATE public.property_staff
+    SET auth_user_id = NEW.id
+    WHERE LOWER(email) = LOWER(NEW.email)
+      AND auth_user_id IS NULL;
+  END IF;
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
+
+DROP TRIGGER IF EXISTS on_auth_user_staff_confirmed ON auth.users;
+CREATE TRIGGER on_auth_user_staff_confirmed
+  AFTER INSERT OR UPDATE OF email_confirmed_at ON auth.users
+  FOR EACH ROW EXECUTE FUNCTION public.link_staff_on_confirm();
+
+CREATE OR REPLACE FUNCTION public.link_staff_profile()
+RETURNS void AS $$
+BEGIN
+  IF auth.uid() IS NOT NULL AND auth.jwt()->>'email' IS NOT NULL THEN
+    UPDATE public.property_staff
+    SET auth_user_id = auth.uid()
+    WHERE LOWER(email) = LOWER(auth.jwt()->>'email')
+      AND auth_user_id IS NULL;
+  END IF;
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
+
+REVOKE ALL ON FUNCTION public.link_staff_profile() FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.link_staff_profile() TO authenticated;
+
+-- 7.4 Cycle-free Staff & Stay RLS Helpers, Policies & Least-Privilege Grants
+ALTER TABLE public.property_staff ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.stays ENABLE ROW LEVEL SECURITY;
+
+CREATE OR REPLACE FUNCTION public.my_staff_property_ids()
+RETURNS SETOF UUID AS $$
+  SELECT ps.property_id
+  FROM public.property_staff ps
+  JOIN public.landlords l ON l.id = ps.landlord_id
+  WHERE ps.auth_user_id = auth.uid()
+    AND ps.status = 'active'
+    AND l.account_status NOT IN ('on_hold', 'suspended');
+$$ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public;
+
+CREATE OR REPLACE FUNCTION public.my_landlord_stay_ids()
+RETURNS SETOF UUID AS $$
+  SELECT s.id
+  FROM public.stays s
+  JOIN public.properties p ON p.id = s.property_id
+  WHERE p.landlord_id = auth.uid();
+$$ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public;
+
+CREATE OR REPLACE FUNCTION public.my_staff_stay_ids()
+RETURNS SETOF UUID AS $$
+  SELECT s.id
+  FROM public.stays s
+  WHERE s.property_id IN (SELECT public.my_staff_property_ids());
+$$ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public;
+
+REVOKE ALL ON FUNCTION public.my_staff_property_ids() FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.my_landlord_stay_ids() FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.my_staff_stay_ids() FROM PUBLIC, anon;
+
+GRANT EXECUTE ON FUNCTION public.my_staff_property_ids() TO authenticated;
+GRANT EXECUTE ON FUNCTION public.my_landlord_stay_ids() TO authenticated;
+GRANT EXECUTE ON FUNCTION public.my_staff_stay_ids() TO authenticated;
+
+DROP POLICY IF EXISTS "property_staff_landlord_all" ON public.property_staff;
+DROP POLICY IF EXISTS "property_staff_select_own" ON public.property_staff;
+DROP POLICY IF EXISTS "properties_staff_select" ON public.properties;
+DROP POLICY IF EXISTS "rooms_staff_select" ON public.rooms;
+DROP POLICY IF EXISTS "stays_landlord_all" ON public.stays;
+DROP POLICY IF EXISTS "stays_staff_select" ON public.stays;
+DROP POLICY IF EXISTS "stays_staff_insert" ON public.stays;
+DROP POLICY IF EXISTS "stays_staff_update_checkout" ON public.stays;
+DROP POLICY IF EXISTS "payments_landlord_select" ON public.payments;
+DROP POLICY IF EXISTS "payments_staff_select" ON public.payments;
+DROP POLICY IF EXISTS "reports_staff_select" ON public.reports;
+DROP POLICY IF EXISTS "reports_staff_insert" ON public.reports;
+
+CREATE POLICY "property_staff_landlord_all" ON public.property_staff
+  FOR ALL TO authenticated
+  USING (landlord_id = auth.uid() AND property_id IN (SELECT public.my_landlord_property_ids()))
+  WITH CHECK (landlord_id = auth.uid() AND property_id IN (SELECT public.my_landlord_property_ids()));
+
+CREATE POLICY "property_staff_select_own" ON public.property_staff
+  FOR SELECT TO authenticated
+  USING (auth_user_id = auth.uid());
+
+CREATE POLICY "properties_staff_select" ON public.properties
+  FOR SELECT TO authenticated
+  USING (id IN (SELECT public.my_staff_property_ids()));
+
+CREATE POLICY "rooms_staff_select" ON public.rooms
+  FOR SELECT TO authenticated
+  USING (property_id IN (SELECT public.my_staff_property_ids()));
+
+CREATE POLICY "stays_landlord_all" ON public.stays
+  FOR ALL TO authenticated
+  USING (property_id IN (SELECT public.my_landlord_property_ids()))
+  WITH CHECK (property_id IN (SELECT public.my_landlord_property_ids()));
+
+CREATE POLICY "stays_staff_select" ON public.stays
+  FOR SELECT TO authenticated
+  USING (property_id IN (SELECT public.my_staff_property_ids()));
+
+CREATE POLICY "stays_staff_insert" ON public.stays
+  FOR INSERT TO authenticated
+  WITH CHECK (property_id IN (SELECT public.my_staff_property_ids()));
+
+CREATE POLICY "stays_staff_update_checkout" ON public.stays
+  FOR UPDATE TO authenticated
+  USING (property_id IN (SELECT public.my_staff_property_ids()) AND status IN ('reserved', 'checked_in'))
+  WITH CHECK (property_id IN (SELECT public.my_staff_property_ids()) AND status IN ('checked_in', 'checked_out'));
+
+CREATE POLICY "payments_landlord_select" ON public.payments
+  FOR SELECT TO authenticated
+  USING (
+    tenancy_id IN (SELECT public.my_landlord_tenancy_ids())
+    OR stay_id IN (SELECT public.my_landlord_stay_ids())
+  );
+
+CREATE POLICY "payments_staff_select" ON public.payments
+  FOR SELECT TO authenticated
+  USING (stay_id IN (SELECT public.my_staff_stay_ids()));
+
+CREATE POLICY "reports_staff_select" ON public.reports
+  FOR SELECT TO authenticated
+  USING (property_id IN (SELECT public.my_staff_property_ids()));
+
+CREATE POLICY "reports_staff_insert" ON public.reports
+  FOR INSERT TO authenticated
+  WITH CHECK (property_id IN (SELECT public.my_staff_property_ids()));
+
+REVOKE ALL ON public.property_staff, public.stays FROM anon;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.property_staff TO authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.stays TO authenticated;
+REVOKE INSERT, UPDATE, DELETE ON public.payments FROM anon, authenticated;
+GRANT SELECT ON public.payments TO authenticated;

@@ -110,9 +110,13 @@ const handlePrintReceipt = async () => {
         property_name: record.value.property,
         bed_label: record.value.bed,
         method_label: record.value.method,
+        check_in_date: record.value.check_in_date || '',
+        check_out_date: record.value.check_out_date || '',
+        nights: record.value.nights || null,
         verification_token: token.value
       },
       {
+        type: record.value.receipt_type === 'stay' ? 'STAY' : 'RECEIPT',
         propertyName: record.value.property
       }
     )
@@ -286,8 +290,15 @@ const handlePrintReceipt = async () => {
               <dd class="font-bold text-slate-900 sm:text-right">{{ record.property || 'Verified Property' }}</dd>
             </div>
             <div class="px-3.5 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-0.5">
-              <dt class="text-slate-500 font-medium">Unit / Bed-Space</dt>
+              <dt class="text-slate-500 font-medium">{{ record.receipt_type === 'stay' ? 'Room' : 'Unit / Bed-Space' }}</dt>
               <dd class="font-bold text-slate-900 sm:text-right">{{ record.bed || 'Assigned Space' }}</dd>
+            </div>
+            <div v-if="record.check_in_date && record.check_out_date" class="px-3.5 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-0.5">
+              <dt class="text-slate-500 font-medium">Stay Dates</dt>
+              <dd class="font-data-mono font-semibold text-slate-900 sm:text-right">
+                {{ record.check_in_date }} &rarr; {{ record.check_out_date }}
+                <span v-if="record.nights">({{ record.nights }} night{{ record.nights === 1 ? '' : 's' }})</span>
+              </dd>
             </div>
             <div class="px-3.5 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-0.5">
               <dt class="text-slate-500 font-medium">Payer (Masked)</dt>

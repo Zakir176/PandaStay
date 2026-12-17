@@ -57,7 +57,7 @@ function getMonthEndIso(monthStartIso) {
   return lastDay.toISOString().slice(0, 10)
 }
 
-function buildEnrichedLandlords({ landlords, properties, rooms, bedSpaces, tenancies, payments, subPayments }) {
+function buildEnrichedLandlords({ landlords, properties, rooms, bedSpaces, tenancies, stays = [], propertyStaff = [], payments, subPayments }) {
   const currentMonth = getCurrentMonthIso()
   const todayIso = new Date().toISOString().slice(0, 10)
 
@@ -85,35 +85,67 @@ function buildEnrichedLandlords({ landlords, properties, rooms, bedSpaces, tenan
     tenanciesByBed.get(tc.bed_space_id).push(tc)
   }
 
+  const staysByProperty = new Map()
+  for (const s of stays) {
+    if (!staysByProperty.has(s.property_id)) staysByProperty.set(s.property_id, [])
+    staysByProperty.get(s.property_id).push(s)
+  }
+
+  const staffByProperty = new Map()
+  for (const st of propertyStaff) {
+    if (!staffByProperty.has(st.property_id)) staffByProperty.set(st.property_id, [])
+    staffByProperty.get(st.property_id).push(st)
+  }
+
   const paymentsByTenancy = new Map()
+  const paymentsByStay = new Map()
   for (const pay of payments) {
-    if (!paymentsByTenancy.has(pay.tenancy_id)) paymentsByTenancy.set(pay.tenancy_id, [])
-    paymentsByTenancy.get(pay.tenancy_id).push(pay)
+    if (pay.tenancy_id) {
+      if (!paymentsByTenancy.has(pay.tenancy_id)) paymentsByTenancy.set(pay.tenancy_id, [])
+      paymentsByTenancy.get(pay.tenancy_id).push(pay)
+    }
+    if (pay.stay_id) {
+      if (!paymentsByStay.has(pay.stay_id)) paymentsByStay.set(pay.stay_id, [])
+      paymentsByStay.get(pay.stay_id).push(pay)
+    }
   }
 
   return landlords.map(l => {
     const lProps = propsByLandlord.get(l.id) || []
-    const boardingProps = lProps.filter((p) => (p.property_type || 'boarding_house') !== 'residential')
+    const boardingProps = lProps.filter((p) => (p.property_type || 'boarding_house') === 'boarding_house')
     const residentialProps = lProps.filter((p) => p.property_type === 'residential')
+    const hospitalityProps = lProps.filter((p) => p.property_type === 'hospitality')
+
     const boardingRooms = boardingProps.flatMap((p) => roomsByProperty.get(p.id) || [])
     const residentialRooms = residentialProps.flatMap((p) => roomsByProperty.get(p.id) || [])
+    const hospitalityRooms = hospitalityProps.flatMap((p) => roomsByProperty.get(p.id) || [])
+
     const boardingBeds = boardingRooms.flatMap((r) => bedsByRoom.get(r.id) || [])
     const residentialUnits = residentialRooms.flatMap((r) => bedsByRoom.get(r.id) || [])
+    const lStays = hospitalityProps.flatMap((p) => staysByProperty.get(p.id) || [])
+    const lStaff = hospitalityProps.flatMap((p) => staffByProperty.get(p.id) || [])
 
-    const lRooms = [...boardingRooms, ...residentialRooms]
+    const lRooms = [...boardingRooms, ...residentialRooms, ...hospitalityRooms]
     const lBeds = [...boardingBeds, ...residentialUnits]
     const lTenancies = lBeds.flatMap(b => tenanciesByBed.get(b.id) || [])
     const activeTenancies = lTenancies.filter(tc => tc.status === 'active')
-    const lPayments = lTenancies.flatMap(tc => paymentsByTenancy.get(tc.id) || [])
+    const activeStays = lStays.filter(s => s.status === 'checked_in' || s.status === 'reserved')
 
+    const lTenancyPayments = lTenancies.flatMap(tc => paymentsByTenancy.get(tc.id) || [])
+    const lStayPayments = lStays.flatMap(s => paymentsByStay.get(s.id) || [])
+    const lPayments = [...lTenancyPayments, ...lStayPayments]
+
+    const modeCount = [boardingProps.length > 0, residentialProps.length > 0, hospitalityProps.length > 0].filter(Boolean).length
     const portfolioMode =
-      boardingProps.length > 0 && residentialProps.length > 0
+      modeCount > 1
         ? 'mixed'
-        : residentialProps.length > 0
-          ? 'residential'
-          : boardingProps.length > 0
-            ? 'boarding_house'
-            : 'none'
+        : hospitalityProps.length > 0
+          ? 'hospitality'
+          : residentialProps.length > 0
+            ? 'residential'
+            : boardingProps.length > 0
+              ? 'boarding_house'
+              : 'none'
 
     const studentGmvTotal = lPayments
       .filter(p => p.status === 'success')
@@ -159,8 +191,12 @@ function buildEnrichedLandlords({ landlords, properties, rooms, bedSpaces, tenan
       properties_count: lProps.length,
       boarding_properties_count: boardingProps.length,
       residential_properties_count: residentialProps.length,
+      hospitality_properties_count: hospitalityProps.length,
       property_names: lProps.map(p => p.name),
       rooms_count: lRooms.length,
+      hospitality_rooms_count: hospitalityRooms.length,
+      active_stays_count: activeStays.length,
+      staff_count: lStaff.length,
       bed_spaces_count: lBeds.length,
       boarding_beds_count: boardingBeds.length,
       boarding_beds_occupied: boardingBeds.filter(b => b.status === 'occupied').length,
@@ -190,13 +226,15 @@ router.get('/me', (req, res) => {
  */
 router.get('/overview', async (req, res) => {
   try {
-    const [landlords, properties, rooms, bedSpaces, tenants, tenancies, payments, subPayments] = await Promise.all([
+    const [landlords, properties, rooms, bedSpaces, tenants, tenancies, stays, propertyStaff, payments, subPayments] = await Promise.all([
       safeSelect('landlords', 'created_at', false),
       safeSelect('properties'),
       safeSelect('rooms'),
       safeSelect('bed_spaces'),
       safeSelect('tenants'),
       safeSelect('tenancies'),
+      safeSelect('stays'),
+      safeSelect('property_staff'),
       safeSelect('payments', 'paid_at', false),
       safeSelect('landlord_subscription_payments', 'paid_at', false)
     ])
@@ -210,6 +248,8 @@ router.get('/overview', async (req, res) => {
       rooms,
       bedSpaces,
       tenancies,
+      stays,
+      propertyStaff,
       payments,
       subPayments
     })
@@ -231,20 +271,29 @@ router.get('/overview', async (req, res) => {
     const bedsReserved = bedSpaces.filter(b => b.status === 'reserved').length
     const occupancyPercent = bedSpaces.length > 0 ? Math.round((bedsOccupied / bedSpaces.length) * 100) : 0
 
-    // Split Boarding Houses vs Standalone Rental Units
-    const propTypeById = new Map(properties.map((p) => [p.id, p.property_type === 'residential' ? 'residential' : 'boarding_house']))
+    // 3-Way Segment Split: Boarding Houses vs Standalone Rental Units vs Executive Suite Lodges
+    const normalizeType = (pt) => (pt === 'residential' ? 'residential' : pt === 'hospitality' ? 'hospitality' : 'boarding_house')
+    const propTypeById = new Map(properties.map((p) => [p.id, normalizeType(p.property_type)]))
     const roomTypeById = new Map(rooms.map((r) => [r.id, propTypeById.get(r.property_id) || 'boarding_house']))
     const bedTypeById = new Map(bedSpaces.map((b) => [b.id, roomTypeById.get(b.room_id) || 'boarding_house']))
     const tenancyTypeById = new Map(tenancies.map((tc) => [tc.id, bedTypeById.get(tc.bed_space_id) || 'boarding_house']))
 
-    const boardingProps = properties.filter((p) => (p.property_type || 'boarding_house') !== 'residential')
-    const residentialProps = properties.filter((p) => p.property_type === 'residential')
-    const boardingRooms = rooms.filter((r) => roomTypeById.get(r.id) !== 'residential')
-    const boardingBeds = bedSpaces.filter((b) => bedTypeById.get(b.id) !== 'residential')
+    const boardingProps = properties.filter((p) => normalizeType(p.property_type) === 'boarding_house')
+    const residentialProps = properties.filter((p) => normalizeType(p.property_type) === 'residential')
+    const hospitalityProps = properties.filter((p) => normalizeType(p.property_type) === 'hospitality')
+
+    const boardingRooms = rooms.filter((r) => roomTypeById.get(r.id) === 'boarding_house')
+    const hospitalityRooms = rooms.filter((r) => roomTypeById.get(r.id) === 'hospitality')
+    const boardingBeds = bedSpaces.filter((b) => bedTypeById.get(b.id) === 'boarding_house')
     const residentialUnits = bedSpaces.filter((b) => bedTypeById.get(b.id) === 'residential')
 
     const boardingOccupied = boardingBeds.filter((b) => b.status === 'occupied').length
     const residentialOccupied = residentialUnits.filter((b) => b.status === 'occupied').length
+    const todayIso = new Date().toISOString().slice(0, 10)
+    const activeHospitalityStays = stays.filter(
+      (s) => (s.status === 'checked_in' || s.status === 'reserved') && s.check_in_date <= todayIso && s.check_out_date > todayIso
+    )
+    const hospitalityOccupiedRooms = new Set(activeHospitalityStays.map((s) => s.room_id)).size
 
     const verifiedStudentPayments = payments.filter(p => p.status === 'success')
     const studentRentAllTime = verifiedStudentPayments.reduce((sum, p) => sum + Number(p.amount || 0), 0)
@@ -253,16 +302,23 @@ router.get('/overview', async (req, res) => {
       .reduce((sum, p) => sum + Number(p.amount || 0), 0)
 
     const boardingGmvAllTime = verifiedStudentPayments
-      .filter((p) => tenancyTypeById.get(p.tenancy_id) !== 'residential')
+      .filter((p) => p.tenancy_id && tenancyTypeById.get(p.tenancy_id) === 'boarding_house')
       .reduce((sum, p) => sum + Number(p.amount || 0), 0)
     const residentialGmvAllTime = verifiedStudentPayments
-      .filter((p) => tenancyTypeById.get(p.tenancy_id) === 'residential')
+      .filter((p) => p.tenancy_id && tenancyTypeById.get(p.tenancy_id) === 'residential')
       .reduce((sum, p) => sum + Number(p.amount || 0), 0)
+    const hospitalityGmvAllTime = verifiedStudentPayments
+      .filter((p) => Boolean(p.stay_id))
+      .reduce((sum, p) => sum + Number(p.amount || 0), 0)
+
     const boardingGmvThisMonth = verifiedStudentPayments
-      .filter((p) => tenancyTypeById.get(p.tenancy_id) !== 'residential' && String(p.paid_at || '').startsWith(currentMonthPrefix))
+      .filter((p) => p.tenancy_id && tenancyTypeById.get(p.tenancy_id) === 'boarding_house' && String(p.paid_at || '').startsWith(currentMonthPrefix))
       .reduce((sum, p) => sum + Number(p.amount || 0), 0)
     const residentialGmvThisMonth = verifiedStudentPayments
-      .filter((p) => tenancyTypeById.get(p.tenancy_id) === 'residential' && String(p.paid_at || '').startsWith(currentMonthPrefix))
+      .filter((p) => p.tenancy_id && tenancyTypeById.get(p.tenancy_id) === 'residential' && String(p.paid_at || '').startsWith(currentMonthPrefix))
+      .reduce((sum, p) => sum + Number(p.amount || 0), 0)
+    const hospitalityGmvThisMonth = verifiedStudentPayments
+      .filter((p) => Boolean(p.stay_id) && String(p.paid_at || '').startsWith(currentMonthPrefix))
       .reduce((sum, p) => sum + Number(p.amount || 0), 0)
 
     const needsReviewCount = payments.filter(p => p.status === 'needs_review').length
@@ -313,11 +369,12 @@ router.get('/overview', async (req, res) => {
         estimatedAgentCommissionThisMonth,
         boardingLandlordsCount: enrichedLandlords.filter((l) => l.portfolio_mode === 'boarding_house').length,
         residentialLandlordsCount: enrichedLandlords.filter((l) => l.portfolio_mode === 'residential').length,
+        hospitalityLandlordsCount: enrichedLandlords.filter((l) => l.portfolio_mode === 'hospitality').length,
         mixedLandlordsCount: enrichedLandlords.filter((l) => l.portfolio_mode === 'mixed').length,
         tierBreakdown
       },
       users: {
-        totalUsers: landlords.length + tenants.length,
+        totalUsers: landlords.length + tenants.length + propertyStaff.length,
         landlordsTotal: landlords.length,
         landlordsActive: enrichedLandlords.filter(l => l.account_status === 'active').length,
         landlordsOnHold: enrichedLandlords.filter(l => l.account_status === 'on_hold').length,
@@ -325,7 +382,9 @@ router.get('/overview', async (req, res) => {
         landlordsPending: enrichedLandlords.filter(l => l.account_status === 'pending_approval').length,
         tenantsTotal: tenants.length,
         tenantsActive: activeTenantIds.size,
-        tenantsUnassigned: Math.max(0, tenants.length - activeTenantIds.size)
+        tenantsUnassigned: Math.max(0, tenants.length - activeTenantIds.size),
+        staffTotal: propertyStaff.length,
+        staffActive: propertyStaff.filter((s) => s.status === 'active').length
       },
       inventory: {
         propertiesTotal: properties.length,
@@ -351,6 +410,14 @@ router.get('/overview', async (req, res) => {
           vacant: residentialUnits.filter((b) => b.status === 'vacant').length,
           reserved: residentialUnits.filter((b) => b.status === 'reserved').length,
           occupancyPercent: residentialUnits.length > 0 ? Math.round((residentialOccupied / residentialUnits.length) * 100) : 0
+        },
+        hospitality: {
+          properties: hospitalityProps.length,
+          rooms: hospitalityRooms.length,
+          occupied: hospitalityOccupiedRooms,
+          activeStays: activeHospitalityStays.length,
+          staff: propertyStaff.filter((s) => s.status === 'active').length,
+          occupancyPercent: hospitalityRooms.length > 0 ? Math.round((hospitalityOccupiedRooms / hospitalityRooms.length) * 100) : 0
         }
       },
       gmv: {
@@ -360,6 +427,8 @@ router.get('/overview', async (req, res) => {
         boardingAllTime: boardingGmvAllTime,
         residentialThisMonth: residentialGmvThisMonth,
         residentialAllTime: residentialGmvAllTime,
+        hospitalityThisMonth: hospitalityGmvThisMonth,
+        hospitalityAllTime: hospitalityGmvAllTime,
         verifiedTransactionsCount: verifiedStudentPayments.length,
         needsReviewCount
       },
@@ -380,12 +449,14 @@ router.get('/overview', async (req, res) => {
  */
 router.get('/landlords', async (req, res) => {
   try {
-    const [landlords, properties, rooms, bedSpaces, tenancies, payments, subPayments] = await Promise.all([
+    const [landlords, properties, rooms, bedSpaces, tenancies, stays, propertyStaff, payments, subPayments] = await Promise.all([
       safeSelect('landlords', 'created_at', false),
       safeSelect('properties'),
       safeSelect('rooms'),
       safeSelect('bed_spaces'),
       safeSelect('tenancies'),
+      safeSelect('stays'),
+      safeSelect('property_staff'),
       safeSelect('payments'),
       safeSelect('landlord_subscription_payments')
     ])
@@ -396,6 +467,8 @@ router.get('/landlords', async (req, res) => {
       rooms,
       bedSpaces,
       tenancies,
+      stays,
+      propertyStaff,
       payments,
       subPayments
     })

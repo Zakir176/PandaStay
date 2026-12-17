@@ -12,24 +12,24 @@ pandastays-web/
 │   └── index.js         # Vercel Serverless entry point (bodyParser: false for Lenco HMAC)
 ├── server/              # Express 5 API Gateway (Node 22.x)
 │   ├── config/          # Supabase service-role & auth clients
-│   ├── middleware/      # requireUser, requireLandlord (with hold check), requireSuperAdmin
-│   ├── routes/          # payments.js, webhooks.js, receipts.js, admin.js
+│   ├── middleware/      # requireUser, requireLandlord (hold check), requirePropertyAccess (owner/staff), requireSuperAdmin
+│   ├── routes/          # payments.js, stays.js (Lodge POS & staff), webhooks.js, receipts.js (dual QR), admin.js (3-way split)
 │   ├── services/        # lenco.js, reconciliation.js, alerts.js
-│   ├── app.js           # Serverless-ready Express app (Vercel CORS, /api/health, /api/internal/reconcile)
+│   ├── app.js           # Serverless-ready Express app (Vercel CORS, /api/health, /api/stays, /api/internal/reconcile)
 │   └── index.js         # Standalone runner & fail-closed startup (Port 3001)
 ├── src/
-│   ├── components/      # BedGrid, BedIcon, BentoSkeleton, BrandLogo, CreatePropertyModal, Modals
-│   ├── layouts/         # AppLayout (Landlord), TenantLayout (Resident), AdminLayout (Superadmin)
-│   ├── lib/             # auth.js, store.js, billingEngine.js, leaseDepositEngine.js, pricingPlans.js, adminUtils.js, paymentsStatus.js, receiptPrinter.js, theme.js
-│   ├── router/          # Lazy-loaded Vue Router & pure unit-tested guard.js (role + account hold isolation)
-│   ├── services/        # propertyService, tenantService, paymentService, billingService, reportService, adminService
+│   ├── components/      # BedGrid, BedIcon, BentoSkeleton, BrandLogo, CreatePropertyModal, ReceiptVoucher, Modals
+│   ├── layouts/         # AppLayout (Landlord & Lodge Staff), TenantLayout (Resident), AdminLayout (Superadmin)
+│   ├── lib/             # auth.js, store.js, hospitalityEngine.js, propertyTerminology.js, billingEngine.js, leaseDepositEngine.js, referralEngine.js, playgroundEngine.js, pricingPlans.js, workspaceSearchAndAlerts.js, receiptPrinter.js, theme.js
+│   ├── router/          # Lazy-loaded Vue Router & pure unit-tested guard.js (role + staff RBAC + account hold isolation)
+│   ├── services/        # propertyService, tenantService, stayService, paymentService, billingService, reportService, adminService
 │   ├── utils/           # ZMW formatting, NRC/phone helpers
-│   └── views/           # Landing, Legal (/privacy, /terms, /contact), Landlord (/app), Resident (/tenant), Superadmin (/admin), /account-held, /account-pending, /verify/:id
+│   └── views/           # Landing, Legal, Landlord (/app), Executive Lodge POS (/app/pos, /app/staff, HospitalityDashboard, LodgeRoomsBoard), Theme Playground (/app/playground), Resident (/tenant), Superadmin (/admin), /verify/:id
 ├── supabase/
-│   ├── migrations/      # Consolidated 20261212_production_baseline.sql + future sequential migrations
+│   ├── migrations/      # Single unified self-contained 20261212_production_baseline.sql (all 16 tables + RLS)
 │   ├── email-templates/ # 4 branded Supabase Auth HTML email templates
 │   └── schema.reset.sql # DESTRUCTIVE local/throwaway reset only (never run on live DB)
-└── scripts/             # 180 automated tests (8 suites) + pure-vector PDF price list generator
+└── scripts/             # 266 automated tests (10 suites) + pure-vector PDF price list generator
 ```
 
 ---
@@ -57,17 +57,19 @@ npm run preview
 node scripts/generate-price-list-pdf.mjs
 ```
 
-### Automated Test Suites (180 Checks)
+### Automated Test Suites (266 Checks)
 ```bash
-npm test                # Runs all 8 automated verification suites below
-npm run test:security   # Fail-closed startup, HMAC-SHA512 webhooks, receipt status, baseline SQL
-npm run test:round4     # Signature validation, payment method allow-list, MANUAL- ref safety
-npm run test:round5     # Vercel api/index.js config, fabricated data audit, role guard, link_tenant_profile, alerts
-npm run test:round6     # Zero demo data, property onboarding, legal routes, PAYMENTS_ENABLED=false, /api/health, /api/internal/reconcile
-npm run test:billing    # FIFO multi-month allocation, due-date boundaries, fees, wa.me reminders, baseline SQL
-npm run test:superadmin # Superadmin isolation, landlord hold enforcement, WhatsApp nudges, CSV export
-npm run test:leases     # Lease renewal/end date math, security deposit escrow & deductions, lazy route code-splitting
-npm run test:e2e        # Phone normalization, mock MoMo, webhook tampering, QR & XSS sanitization
+npm test                  # Runs all 10 automated verification suites below
+npm run test:security     # Fail-closed startup, HMAC-SHA512 webhooks, receipt status, baseline SQL
+npm run test:round4       # Signature validation, payment method allow-list, MANUAL- ref safety
+npm run test:round5       # Vercel api/index.js config, fabricated data audit, role guard, link_tenant_profile, alerts
+npm run test:round6       # Zero demo data, property onboarding, legal routes, PAYMENTS_ENABLED=false, /api/health, /api/internal/reconcile
+npm run test:billing      # FIFO multi-month allocation, due-date boundaries, fees, wa.me reminders, baseline SQL
+npm run test:superadmin   # Superadmin isolation, landlord hold enforcement, WhatsApp nudges, CSV export
+npm run test:leases       # Lease renewal/end date math, security deposit escrow & deductions, lazy route code-splitting
+npm run test:e2e          # Phone normalization, mock MoMo, webhook tampering, QR & XSS sanitization
+npm run test:workflows    # Universal property modes, Zambia 10-province picker, 15% referrals, utility charges, Playground Studio
+npm run test:hospitality  # Lodge POS overlap prevention, ADR/RevPAR/staff cash-up, receptionist RBAC, dual QR masking, unified SQL
 ```
 
 Live Supabase diagnostics (require `.env` credentials):

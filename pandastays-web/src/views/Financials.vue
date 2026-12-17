@@ -6,11 +6,18 @@ import AddUtilityChargeModal from '../components/AddUtilityChargeModal.vue'
 import ReceiptVoucherModal from '../components/ReceiptVoucherModal.vue'
 import AnimatedNumber from '../components/AnimatedNumber.vue'
 import BentoSkeleton from '../components/BentoSkeleton.vue'
-import { paymentStatusLabel } from '../utils/formatters'
+import { paymentStatusLabel, formatCurrency } from '../utils/formatters'
 import { downloadLedgerCsv, printLedgerPdf } from '../lib/ledgerExporter'
 import { formatChargeCategoryBadge } from '../lib/utilityCharges'
+import { getPropertyTerms } from '../lib/propertyTerminology'
+import { buildDailyCashUpByStaff, toIsoDateKey } from '../lib/hospitalityEngine'
 
 const { state, generateMonthlyBills, triggerWhatsAppReminder } = useStore()
+const terms = computed(() => getPropertyTerms(state.currentProperty))
+const cashUpDate = ref(toIsoDateKey(new Date()))
+const dailyCashUp = computed(() =>
+  buildDailyCashUpByStaff(state.payments, state.propertyStaff, cashUpDate.value, state.currentLandlord)
+)
 
 const methodFilter = ref('All')
 const isPaymentModalOpen = ref(false)
@@ -142,6 +149,85 @@ const handleExportPdf = () => {
       @created="showToast('Utility charge added to tenant FIFO billing ledger.')"
     />
 
+    <!-- Executive Suite: Daily Shift Cash-Up Breakdown by Staff & Payment Channel -->
+    <div v-if="terms.isHospitality" class="card-bento p-5 space-y-4">
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <span class="badge-pill bg-primary-container text-primary text-[10px] font-bold uppercase tracking-wider">
+            Anti-Leakage Shift Reconciliation
+          </span>
+          <h3 class="text-base font-bold text-on-surface mt-1">Daily Cash-Up by Staff &amp; Channel</h3>
+        </div>
+        <div class="flex items-center gap-2">
+          <label class="text-xs font-semibold text-on-surface-variant">Shift Date:</label>
+          <input
+            v-model="cashUpDate"
+            type="date"
+            class="px-3 py-1.5 rounded-xl bg-surface-dim border border-border-card text-xs font-data-mono text-on-surface"
+          />
+        </div>
+      </div>
+
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+        <div class="p-3 rounded-2xl bg-hero-dark text-white">
+          <p class="text-[10px] font-bold uppercase tracking-wider text-white/65">Total Shift</p>
+          <p class="text-lg font-extrabold font-data-mono text-primary-accent mt-1">
+            {{ formatCurrency(dailyCashUp.totalCollected) }}
+          </p>
+          <p class="text-[11px] text-white/70">{{ dailyCashUp.paymentCount }} receipts</p>
+        </div>
+        <div class="p-3 rounded-2xl bg-surface-dim border border-border-card">
+          <p class="text-[10px] font-bold uppercase tracking-wider text-on-surface-muted">Cash Drawer</p>
+          <p class="text-base font-extrabold font-data-mono text-on-surface mt-1">
+            {{ formatCurrency(dailyCashUp.byMethod.cash) }}
+          </p>
+        </div>
+        <div class="p-3 rounded-2xl bg-surface-dim border border-border-card">
+          <p class="text-[10px] font-bold uppercase tracking-wider text-on-surface-muted">MTN / Airtel / Zamtel</p>
+          <p class="text-base font-extrabold font-data-mono text-primary mt-1">
+            {{ formatCurrency(dailyCashUp.byMethod.momo_mtn + dailyCashUp.byMethod.momo_airtel + dailyCashUp.byMethod.momo_zamtel) }}
+          </p>
+        </div>
+        <div class="p-3 rounded-2xl bg-surface-dim border border-border-card">
+          <p class="text-[10px] font-bold uppercase tracking-wider text-on-surface-muted">Bank / Card</p>
+          <p class="text-base font-extrabold font-data-mono text-on-surface mt-1">
+            {{ formatCurrency(dailyCashUp.byMethod.bank_transfer + dailyCashUp.byMethod.card) }}
+          </p>
+        </div>
+      </div>
+
+      <div v-if="dailyCashUp.byStaff.length === 0" class="py-5 text-center text-xs text-on-surface-variant bg-surface-dim/50 rounded-2xl">
+        No cleared stay payments recorded on {{ cashUpDate }}.
+      </div>
+      <div v-else class="overflow-x-auto">
+        <table class="w-full text-left text-xs">
+          <thead>
+            <tr class="border-b border-border-card text-[10px] uppercase tracking-wider text-on-surface-muted">
+              <th class="py-2 pr-3 font-bold">Staff Member</th>
+              <th class="py-2 px-2 font-bold text-right">Receipts</th>
+              <th class="py-2 px-2 font-bold text-right">Cash</th>
+              <th class="py-2 px-2 font-bold text-right">MoMo</th>
+              <th class="py-2 px-2 font-bold text-right">Bank/Card</th>
+              <th class="py-2 pl-2 font-bold text-right">Shift Total</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-border-card/60">
+            <tr v-for="s in dailyCashUp.byStaff" :key="s.user_id">
+              <td class="py-2.5 pr-3">
+                <span class="font-bold text-on-surface">{{ s.name }}</span>
+                <span class="ml-1.5 text-[10px] uppercase font-semibold text-on-surface-muted">({{ s.role }})</span>
+              </td>
+              <td class="py-2.5 px-2 text-right font-data-mono">{{ s.count }}</td>
+              <td class="py-2.5 px-2 text-right font-data-mono">{{ formatCurrency(s.cash) }}</td>
+              <td class="py-2.5 px-2 text-right font-data-mono text-primary">{{ formatCurrency(s.momo) }}</td>
+              <td class="py-2.5 px-2 text-right font-data-mono">{{ formatCurrency(s.bank_card) }}</td>
+              <td class="py-2.5 pl-2 text-right font-data-mono font-extrabold text-on-surface">{{ formatCurrency(s.total) }}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
     <!-- Header -->
     <div class="flex flex-col gap-4 pb-2 animate-bento-in">
       <div class="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
@@ -151,9 +237,15 @@ const handleExportPdf = () => {
             <span>&bull;</span>
             <span class="text-primary font-semibold truncate">Lenco Sub-Account: {{ state.currentLandlord?.lenco_subaccount_id || 'Pending server setup' }}</span>
           </div>
-          <h2 class="text-2xl sm:text-3xl font-bold text-on-surface tracking-tight">Financial Ledger &amp; Receipts</h2>
+          <h2 class="text-2xl sm:text-3xl font-bold text-on-surface tracking-tight">
+            {{ terms.isHospitality ? 'Daily Cash-Up &amp; Stay Ledger' : 'Financial Ledger &amp; Receipts' }}
+          </h2>
           <p class="text-xs sm:text-sm text-on-surface-variant mt-1">
-            Monthly rent charges with FIFO payment allocation, overdue tracking, and audited receipts.
+            {{
+              terms.isHospitality
+                ? 'Shift cash-up reconciliation by receptionist &amp; payment channel, plus audited QR receipts.'
+                : 'Monthly rent charges with FIFO payment allocation, overdue tracking, and audited receipts.'
+            }}
           </p>
         </div>
 

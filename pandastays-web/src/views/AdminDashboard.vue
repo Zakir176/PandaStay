@@ -69,7 +69,7 @@ const nudgeLandlordWhatsApp = (landlord) => {
         </div>
         <h1 class="text-2xl sm:text-3xl font-bold text-on-surface tracking-tight">Platform Overview</h1>
         <p class="text-xs sm:text-sm text-on-surface-variant mt-0.5">
-          Monitor founder SaaS income, Boarding Houses vs Standalone Rental Units, conversion analytics, and landlord authority.
+          Monitor founder SaaS income, Boarding Houses, Standalone Rental Units, Executive Lodges, conversion analytics, and landlord authority.
         </p>
       </div>
 
@@ -191,25 +191,25 @@ const nudgeLandlordWhatsApp = (landlord) => {
             </div>
           </div>
           <div class="mt-4 pt-3 border-t border-border-card flex items-center justify-between text-xs text-on-surface-variant">
-            <span class="font-semibold text-on-surface">
-              {{ overview.inventory.boarding?.properties ?? overview.inventory.propertiesTotal }} Boarding &bull; {{ overview.inventory.residential?.properties ?? 0 }} Rental
+            <span class="font-semibold text-on-surface truncate">
+              {{ overview.inventory.boarding?.properties ?? 0 }} Boarding &bull; {{ overview.inventory.residential?.properties ?? 0 }} Rental &bull; {{ overview.inventory.hospitality?.properties ?? 0 }} Lodges
             </span>
-            <span class="font-data-mono text-[11px]">{{ overview.inventory.bedsOccupied }}/{{ overview.inventory.bedSpacesTotal }}</span>
+            <span class="font-data-mono text-[11px] shrink-0">{{ overview.inventory.bedsOccupied }}/{{ overview.inventory.bedSpacesTotal }}</span>
           </div>
         </div>
       </div>
 
-      <!-- TIER 1B: BOARDING HOUSES vs RENTAL UNITS SPLIT + FOUNDER ANALYTICS STRIP -->
-      <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+      <!-- TIER 1B: 3-WAY PORTFOLIO SPLIT (BOARDING, RENTAL, EXECUTIVE LODGES) + FOUNDER ANALYTICS -->
+      <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
         <!-- Boarding Houses Segment Card -->
-        <div class="card-bento p-5 bg-surface lg:col-span-4 space-y-3 border-l-4 border-l-primary">
+        <div class="card-bento p-5 bg-surface space-y-3 border-l-4 border-l-primary">
           <div class="flex items-center justify-between">
             <div class="flex items-center gap-2">
               <span class="w-8 h-8 rounded-xl bg-primary-container text-primary flex items-center justify-center">
                 <span class="material-symbols-outlined text-[18px]">bed</span>
               </span>
               <div>
-                <p class="text-[10px] font-bold uppercase tracking-wider text-primary">Segment 1</p>
+                <p class="text-[10px] font-bold uppercase tracking-wider text-primary">Basic Suite 1</p>
                 <h3 class="text-sm font-bold text-on-surface">Boarding Houses</h3>
               </div>
             </div>
@@ -237,14 +237,14 @@ const nudgeLandlordWhatsApp = (landlord) => {
         </div>
 
         <!-- Standalone Rental Houses & Flats Segment Card -->
-        <div class="card-bento p-5 bg-surface lg:col-span-4 space-y-3 border-l-4 border-l-secondary">
+        <div class="card-bento p-5 bg-surface space-y-3 border-l-4 border-l-secondary">
           <div class="flex items-center justify-between">
             <div class="flex items-center gap-2">
               <span class="w-8 h-8 rounded-xl bg-secondary-container text-secondary flex items-center justify-center">
                 <span class="material-symbols-outlined text-[18px]">home</span>
               </span>
               <div>
-                <p class="text-[10px] font-bold uppercase tracking-wider text-secondary">Segment 2</p>
+                <p class="text-[10px] font-bold uppercase tracking-wider text-secondary">Basic Suite 2</p>
                 <h3 class="text-sm font-bold text-on-surface">Rental Houses &amp; Flats</h3>
               </div>
             </div>
@@ -271,8 +271,43 @@ const nudgeLandlordWhatsApp = (landlord) => {
           </div>
         </div>
 
+        <!-- Executive Suite: Lodges & Guest Houses Segment Card -->
+        <div class="card-bento p-5 bg-surface space-y-3 border-l-4 border-l-tertiary">
+          <div class="flex items-center justify-between">
+            <div class="flex items-center gap-2">
+              <span class="w-8 h-8 rounded-xl bg-tertiary-container text-tertiary flex items-center justify-center">
+                <span class="material-symbols-outlined text-[18px]">hotel</span>
+              </span>
+              <div>
+                <p class="text-[10px] font-bold uppercase tracking-wider text-tertiary">Executive Suite</p>
+                <h3 class="text-sm font-bold text-on-surface">Lodges &amp; Guest Houses</h3>
+              </div>
+            </div>
+            <span class="badge-pill bg-tertiary-container text-tertiary text-[11px] font-data-mono font-bold">
+              {{ overview.inventory.hospitality?.occupancyPercent ?? 0 }}% Tonight
+            </span>
+          </div>
+
+          <div class="grid grid-cols-3 gap-2 pt-1 text-xs">
+            <div class="p-2.5 rounded-xl bg-surface-dim/70 border border-border-card">
+              <p class="text-[10px] uppercase font-bold text-on-surface-muted">Lodges</p>
+              <p class="font-data-mono font-bold text-base text-on-surface mt-0.5">{{ overview.inventory.hospitality?.properties ?? 0 }}</p>
+            </div>
+            <div class="p-2.5 rounded-xl bg-surface-dim/70 border border-border-card">
+              <p class="text-[10px] uppercase font-bold text-on-surface-muted">Rooms</p>
+              <p class="font-data-mono font-bold text-base text-tertiary mt-0.5">
+                {{ overview.inventory.hospitality?.occupied ?? 0 }}<span class="text-[11px] text-on-surface-muted">/{{ overview.inventory.hospitality?.rooms ?? 0 }}</span>
+              </p>
+            </div>
+            <div class="p-2.5 rounded-xl bg-surface-dim/70 border border-border-card">
+              <p class="text-[10px] uppercase font-bold text-on-surface-muted">Mo. GMV</p>
+              <p class="font-data-mono font-bold text-sm text-on-surface mt-1">K{{ Number(overview.gmv.hospitalityThisMonth || 0).toLocaleString() }}</p>
+            </div>
+          </div>
+        </div>
+
         <!-- Founder SaaS Growth & Efficiency Analytics -->
-        <div class="card-bento p-5 bg-surface lg:col-span-4 space-y-3">
+        <div class="card-bento p-5 bg-surface space-y-3">
           <div class="flex items-center justify-between">
             <div>
               <p class="text-[10px] font-bold uppercase tracking-wider text-on-surface-muted">Founder SaaS Metrics</p>
