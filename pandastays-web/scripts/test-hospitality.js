@@ -22,6 +22,7 @@ import {
 import { resolveGuardRedirect } from '../src/router/guard.js'
 import { getPropertyTerms, isHospitalityProperty, normalizePropertyType } from '../src/lib/propertyTerminology.js'
 import { maskNameToInitials, buildVerifiedReceiptPayload } from '../server/routes/receipts.js'
+import { searchWorkspace, buildLiveNotifications } from '../src/lib/workspaceSearchAndAlerts.js'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const read = (p) => fs.readFileSync(path.join(root, p), 'utf8')
@@ -237,7 +238,7 @@ assert(staysRouteSrc.includes("router.get('/cash-up'"), 'stays.js defines GET /c
 assert(staysRouteSrc.includes('use_momo_stk') && staysRouteSrc.includes("PAYMENTS_ENABLED === 'false'"), 'Manual Cash/MoMo recording stays active while Lenco STK respects PAYMENTS_ENABLED=false')
 assert(staysRouteSrc.includes("req.staffRole === 'receptionist'") && staysRouteSrc.includes("req.staffRole !== 'owner'"), 'stays.js enforces anti-leakage rack-rate floor & owner-only staff endpoints')
 
-const migSql = read('supabase/migrations/20261220_hospitality_lodge_pos.sql')
+const migSql = read('supabase/migrations/20261212_production_baseline.sql')
 assert(migSql.includes("'hospitality'"), 'Migration widens properties.property_type to include hospitality')
 assert(migSql.includes('CREATE TABLE IF NOT EXISTS public.property_staff'), 'Migration creates public.property_staff')
 assert(migSql.includes('CREATE TABLE IF NOT EXISTS public.stays'), 'Migration creates public.stays')
@@ -245,6 +246,30 @@ assert(migSql.includes('prevent_stay_date_overlap'), 'Migration adds overlap-pre
 assert(migSql.includes('enforce_stay_anti_leakage'), 'Migration adds anti-leakage trigger')
 assert(migSql.includes('payments_tenancy_or_stay_xor_check'), 'Migration enforces tenancy_id XOR stay_id on payments')
 assert(migSql.includes('REVOKE INSERT, UPDATE, DELETE ON public.payments'), 'Migration preserves server-only writes on payments')
+assert(!fs.existsSync(path.join(root, 'supabase/migrations/20261220_hospitality_lodge_pos.sql')), 'Hospitality SQL merged cleanly into unified 20261212_production_baseline.sql')
+
+// ── 6. Hospitality Global Search, Live Alerts & 3-Way Superadmin Split ──
+console.log('\n--- 6. Hospitality Global Search, Live Alerts & Superadmin 3-Way Split ---')
+const hospState = {
+  currentProperty: { id: 'p-1', property_type: 'hospitality' },
+  rooms: [
+    { id: 'rm-1', room_number: '201', room_category: 'Suite', nightly_rate: 1200, housekeeping_status: 'dirty' }
+  ],
+  stays: [
+    { id: 'st-1', room_id: 'rm-1', room_number: '201', guest_name: 'Chanda Mulenga', check_in_date: '2026-12-19', check_out_date: '2026-12-20', status: 'checked_in' }
+  ],
+  payments: [],
+  reports: []
+}
+const searchRes = searchWorkspace('Chanda', hospState)
+assert(searchRes.total === 1 && searchRes.groups[0].key === 'stays' && searchRes.groups[0].items[0].to === '/app/pos', '⌘K search finds hospitality guests and routes to /app/pos')
+const roomSearchRes = searchWorkspace('Suite', hospState)
+assert(roomSearchRes.total === 1 && roomSearchRes.groups[0].items[0].to === '/app/rooms', '⌘K search finds lodge rooms by category and routes to /app/rooms')
+const hospAlerts = buildLiveNotifications(hospState, new Date('2026-12-20T09:00:00Z'))
+assert(hospAlerts.some(a => a.id === 'hospitality-departures-today') && hospAlerts.some(a => a.id === 'hospitality-dirty-rooms'), 'Live alerts flag today departures and dirty rooms')
+
+const adminRouteSrc = read('server/routes/admin.js')
+assert(adminRouteSrc.includes('hospitalityProps') && adminRouteSrc.includes('hospitalityGmvThisMonth'), 'Superadmin /api/admin/overview & /landlords include 3-way hospitality split and stay GMV')
 
 console.log(`\nSummary: ${passed} Passed, ${failed} Failed`)
 process.exit(failed > 0 ? 1 : 0)
