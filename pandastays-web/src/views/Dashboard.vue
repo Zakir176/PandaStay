@@ -1,12 +1,16 @@
 <script setup>
-import { ref, computed, onMounted, onUnmounted } from 'vue'
+import { ref, computed, onMounted, onUnmounted, defineAsyncComponent } from 'vue'
 import { useRouter } from 'vue-router'
 import { useStore, roomsWithBeds, occupancyStats, topPriorityReport, termProgress } from '../lib/store'
+import { getPropertyTerms } from '../lib/propertyTerminology'
 import { BedGrid, RecordPaymentModal, AssignTenantModal, AnimatedNumber, BentoSkeleton } from '../components'
 import { formatCurrency, getInitials, formatNRC } from '../utils/formatters'
 
+const HospitalityDashboard = defineAsyncComponent(() => import('./HospitalityDashboard.vue'))
+
 const router = useRouter()
 const { state, triggerWhatsAppReminder } = useStore()
+const propertyTerms = computed(() => getPropertyTerms(state.currentProperty))
 
 const isPaymentModalOpen = ref(false)
 const selectedBed = ref(null)
@@ -115,7 +119,8 @@ const activeRosterTenants = computed(() => {
 </script>
 
 <template>
-  <BentoSkeleton v-if="state.isLoading" variant="dashboard" />
+  <HospitalityDashboard v-if="!state.isLoading && propertyTerms.isHospitality" />
+  <BentoSkeleton v-else-if="state.isLoading" variant="dashboard" />
   <div v-else class="space-y-6">
     <!-- Live Toast Alert for WhatsApp Reminders -->
     <transition enter-active-class="transition duration-200 ease-out" enter-from-class="opacity-0 -translate-y-2" enter-to-class="opacity-100 translate-y-0" leave-active-class="transition duration-150 ease-in" leave-from-class="opacity-100 translate-y-0" leave-to-class="opacity-0 -translate-y-2">
