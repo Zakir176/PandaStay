@@ -849,6 +849,85 @@ const getBedPreviewClass = (status) => {
       </div>
     </section>
 
+    <!-- ─── BASIC SUITE VS. EXECUTIVE SUITE (PROPERTY, BOARDING & LODGE OPERATIONS) ─── -->
+    <section id="suites" class="py-14 sm:py-18 px-4 sm:px-6 lg:px-12 bg-surface border-t border-border-card">
+      <div class="max-w-7xl mx-auto space-y-8">
+        <div class="max-w-3xl mx-auto text-center space-y-2.5">
+          <span class="badge-pill bg-primary-container text-primary text-xs uppercase tracking-widest">
+            One Platform &bull; Two Purpose-Built Suites
+          </span>
+          <h2 class="text-2xl sm:text-4xl font-bold text-on-surface font-headline tracking-tight">
+            Property, Boarding House &amp; Lodge Operations Software
+          </h2>
+          <p class="text-on-surface-variant text-sm sm:text-base">
+            Switch seamlessly between monthly residential rent management and nightly lodge Front Office POS under one audited ledger and QR receipt engine.
+          </p>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+          <!-- Basic Suite -->
+          <div class="card-bento p-6 bg-background flex flex-col justify-between gap-5">
+            <div class="space-y-4">
+              <div class="flex items-center justify-between gap-2">
+                <span class="badge-pill bg-primary-container text-primary text-xs font-bold uppercase tracking-wider">
+                  Basic Suite
+                </span>
+                <span class="text-xs font-data-mono text-on-surface-muted">Boarding Houses &amp; Rental Units</span>
+              </div>
+              <div>
+                <h3 class="text-xl font-bold text-on-surface font-headline">Boarding Houses, Flats &amp; Standalone Rentals</h3>
+                <p class="text-xs sm:text-sm text-on-surface-variant mt-1">
+                  Built for monthly and semester-based leases with bed-space or whole-unit occupancy tracking.
+                </p>
+              </div>
+              <ul class="space-y-2 text-xs sm:text-sm text-on-surface-variant">
+                <li class="flex items-start gap-2"><span class="material-symbols-outlined text-primary text-[18px] shrink-0">check_circle</span><span>Bed-space floorplans &amp; whole-unit residential occupancy grids</span></li>
+                <li class="flex items-start gap-2"><span class="material-symbols-outlined text-primary text-[18px] shrink-0">check_circle</span><span>FIFO monthly rent &amp; optional utility billing with arrears alerts</span></li>
+                <li class="flex items-start gap-2"><span class="material-symbols-outlined text-primary text-[18px] shrink-0">check_circle</span><span>Resident self-service portal, security deposits &amp; scannable QR receipts</span></li>
+              </ul>
+            </div>
+            <button
+              type="button"
+              @click="handlePortalClick('landlord')"
+              class="btn-pill-outline w-full justify-center py-2.5 text-xs sm:text-sm font-semibold cursor-pointer"
+            >
+              Launch Basic Suite
+            </button>
+          </div>
+
+          <!-- Executive Suite -->
+          <div class="card-bento-hero bg-topo-dark p-6 text-white flex flex-col justify-between gap-5">
+            <div class="space-y-4">
+              <div class="flex items-center justify-between gap-2">
+                <span class="badge-pill bg-primary-accent/20 text-primary-accent text-xs font-bold uppercase tracking-wider">
+                  Executive Suite &bull; Lodge POS
+                </span>
+                <span class="text-xs font-data-mono text-white/70">Lodges, Guest Houses &amp; Serviced Apts</span>
+              </div>
+              <div>
+                <h3 class="text-xl font-bold font-headline">Nightly Front Office POS &amp; Anti-Leakage Cash-Up</h3>
+                <p class="text-xs sm:text-sm text-white/75 mt-1">
+                  Stop cash-drawer leakage at reception with staff-audited check-ins, live housekeeping, and instant QR receipts.
+                </p>
+              </div>
+              <ul class="space-y-2 text-xs sm:text-sm text-white/85">
+                <li class="flex items-start gap-2"><span class="material-symbols-outlined text-primary-accent text-[18px] shrink-0">check_circle</span><span>Walk-in POS desk with automatic double-booking overlap prevention</span></li>
+                <li class="flex items-start gap-2"><span class="material-symbols-outlined text-primary-accent text-[18px] shrink-0">check_circle</span><span>Receptionist logins (cannot delete stays, alter receipts, or discount rack rates)</span></li>
+                <li class="flex items-start gap-2"><span class="material-symbols-outlined text-primary-accent text-[18px] shrink-0">check_circle</span><span>Live Occupancy %, ADR, RevPAR &amp; Daily Shift Cash-Up by staff &amp; channel</span></li>
+              </ul>
+            </div>
+            <button
+              type="button"
+              @click="handlePortalClick('landlord')"
+              class="btn-pill-accent w-full justify-center py-2.5 text-xs sm:text-sm font-bold cursor-pointer"
+            >
+              Launch Executive Lodge POS
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+
     <!-- ─── DUAL-TIER PRICING SECTION (BOARDING HOUSES <-> RENTAL HOUSES & FLATS) ─── -->
     <section id="pricing" class="py-14 sm:py-20 px-4 sm:px-6 lg:px-12 bg-background border-t border-border-card">
       <div class="max-w-7xl mx-auto space-y-8">
