@@ -32,6 +32,8 @@ const Deposits = () => import('../views/Deposits.vue')
 const Tenants = () => import('../views/Tenants.vue')
 const TenantProfile = () => import('../views/TenantProfile.vue')
 const Settings = () => import('../views/Settings.vue')
+const LodgePosDesk = () => import('../views/LodgePosDesk.vue')
+const StaffManagement = () => import('../views/StaffManagement.vue')
 
 const TenantPortal = () => import('../views/TenantPortal.vue')
 const TenantPayments = () => import('../views/TenantPayments.vue')
@@ -52,7 +54,7 @@ const routes = [
     path: '/app/playground',
     name: 'InteractivePlayground',
     component: InteractivePlayground,
-    meta: { role: 'landlord' }
+    meta: { role: 'landlord', ownerOnly: true }
   },
   {
     path: '/playground',
@@ -162,6 +164,18 @@ const routes = [
         meta: { role: 'landlord' }
       },
       {
+        path: 'pos',
+        name: 'LodgePosDesk',
+        component: LodgePosDesk,
+        meta: { role: 'landlord' }
+      },
+      {
+        path: 'staff',
+        name: 'StaffManagement',
+        component: StaffManagement,
+        meta: { role: 'landlord', ownerOnly: true }
+      },
+      {
         path: 'financials',
         name: 'Financials',
         component: Financials,
@@ -177,31 +191,31 @@ const routes = [
         path: 'leases',
         name: 'Leases',
         component: Leases,
-        meta: { role: 'landlord' }
+        meta: { role: 'landlord', ownerOnly: true }
       },
       {
         path: 'deposits',
         name: 'Deposits',
         component: Deposits,
-        meta: { role: 'landlord' }
+        meta: { role: 'landlord', ownerOnly: true }
       },
       {
         path: 'tenants',
         name: 'Tenants',
         component: Tenants,
-        meta: { role: 'landlord' }
+        meta: { role: 'landlord', ownerOnly: true }
       },
       {
         path: 'tenants/:id',
         name: 'TenantProfile',
         component: TenantProfile,
-        meta: { role: 'landlord' }
+        meta: { role: 'landlord', ownerOnly: true }
       },
       {
         path: 'settings',
         name: 'Settings',
         component: Settings,
-        meta: { role: 'landlord' }
+        meta: { role: 'landlord', ownerOnly: true }
       }
     ]
   },
