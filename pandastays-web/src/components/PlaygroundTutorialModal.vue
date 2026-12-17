@@ -190,14 +190,14 @@ onUnmounted(() => {
   >
     <div
       v-if="isOpen"
-      class="fixed inset-0 z-[80] flex items-center justify-center p-3 sm:p-5 bg-hero-dark/70 backdrop-blur-sm"
+      class="fixed inset-0 z-[80] flex items-center justify-center p-2.5 sm:p-4 bg-hero-dark/70 backdrop-blur-sm"
       role="dialog"
       aria-modal="true"
       aria-label="Interactive Playground Tutorial"
     >
-      <div class="w-full max-w-xl bg-surface rounded-3xl border border-border-card shadow-2xl overflow-hidden flex flex-col max-h-[92vh]">
+      <div class="w-full max-w-lg sm:max-w-xl bg-surface rounded-2xl sm:rounded-3xl border border-border-card shadow-2xl overflow-hidden flex flex-col max-h-[94vh]">
         <!-- Top Animated Progress Bar -->
-        <div class="h-1.5 w-full bg-surface-dim overflow-hidden">
+        <div class="h-1.5 w-full bg-surface-dim overflow-hidden shrink-0">
           <div
             class="h-full bg-primary transition-all duration-400 ease-out rounded-r-full"
             :style="{ width: `${progressPct}%` }"
@@ -205,7 +205,7 @@ onUnmounted(() => {
         </div>
 
         <!-- Modal Header -->
-        <div class="px-5 pt-4 pb-3 flex items-center justify-between gap-3 border-b border-border-card">
+        <div class="px-4 sm:px-5 pt-3.5 sm:pt-4 pb-2.5 sm:pb-3 flex items-center justify-between gap-2 sm:gap-3 border-b border-border-card shrink-0">
           <div class="flex items-center gap-2 min-w-0">
             <span class="w-7 h-7 rounded-xl bg-primary-container text-primary flex items-center justify-center shrink-0">
               <span class="material-symbols-outlined text-[17px]">interactive_space</span>
@@ -230,8 +230,8 @@ onUnmounted(() => {
         </div>
 
         <!-- Animated Interactive Stage -->
-        <div class="p-5 overflow-y-auto space-y-4">
-          <div class="relative rounded-2xl border border-border-card bg-surface-dim/70 overflow-hidden h-56 sm:h-60 flex items-center justify-center p-4">
+        <div class="p-3.5 sm:p-5 overflow-y-auto space-y-3.5 sm:space-y-4">
+          <div class="relative rounded-2xl border border-border-card bg-surface-dim/70 overflow-hidden min-h-[188px] sm:min-h-[216px] flex items-center justify-center p-3 sm:p-4">
             <!-- Subtle decorative grid dots -->
             <div
               class="absolute inset-0 opacity-30 pointer-events-none"
@@ -253,14 +253,14 @@ onUnmounted(() => {
                   <span class="badge-pill bg-primary-container text-primary text-[10px]">Zero Risk</span>
                 </div>
 
-                <div class="grid grid-cols-3 gap-2.5">
-                  <div class="col-span-2 rounded-xl p-3 bg-hero-dark text-white shadow-md space-y-2 tut-card-pop">
+                <div class="grid grid-cols-1 xs:grid-cols-3 sm:grid-cols-3 gap-2 sm:gap-2.5">
+                  <div class="sm:col-span-2 rounded-xl p-3 bg-hero-dark text-white shadow-md space-y-2 tut-card-pop">
                     <div class="flex items-center justify-between">
                       <span class="text-[10px] uppercase tracking-wider text-white/65 font-bold">Demo Revenue</span>
                       <span class="material-symbols-outlined text-[15px] text-primary-accent">trending_up</span>
                     </div>
-                    <p class="font-data-mono text-lg font-bold">ZMW 24,500</p>
-                    <div class="flex items-end gap-1.5 h-8 pt-1">
+                    <p class="font-data-mono text-base sm:text-lg font-bold">ZMW 24,500</p>
+                    <div class="flex items-end gap-1.5 h-7 sm:h-8 pt-1">
                       <span class="flex-1 rounded-t bg-white/20 tut-bar-1"></span>
                       <span class="flex-1 rounded-t bg-white/30 tut-bar-2"></span>
                       <span class="flex-1 rounded-t bg-primary-accent/70 tut-bar-3"></span>
@@ -514,22 +514,22 @@ onUnmounted(() => {
           </div>
 
           <!-- Step Copy -->
-          <div class="space-y-1.5">
-            <h3 class="text-lg font-bold text-on-surface tracking-tight">
+          <div class="space-y-1 sm:space-y-1.5">
+            <h3 class="text-base sm:text-lg font-bold text-on-surface tracking-tight">
               {{ currentStep.title }}
             </h3>
             <p class="text-xs sm:text-sm text-on-surface-variant leading-relaxed">
               {{ currentStep.description }}
             </p>
-            <div class="flex items-center gap-2 pt-1.5 text-[11px] text-primary font-semibold">
-              <span class="material-symbols-outlined text-[15px] shrink-0">tips_and_updates</span>
+            <div class="flex items-start sm:items-center gap-2 pt-1 text-[11px] text-primary font-semibold">
+              <span class="material-symbols-outlined text-[15px] shrink-0 mt-0.5 sm:mt-0">tips_and_updates</span>
               <span>{{ currentStep.tip }}</span>
             </div>
           </div>
         </div>
 
         <!-- Footer Controls -->
-        <div class="px-5 py-3.5 border-t border-border-card bg-surface-dim/40 flex items-center justify-between gap-3">
+        <div class="px-4 sm:px-5 py-3 sm:py-3.5 border-t border-border-card bg-surface-dim/40 flex flex-wrap items-center justify-between gap-2.5 shrink-0">
           <!-- Clickable Step Dots -->
           <div class="flex items-center gap-1.5">
             <button
@@ -550,21 +550,25 @@ onUnmounted(() => {
           </div>
 
           <!-- Back / Next / Finish Buttons -->
-          <div class="flex items-center gap-2">
+          <div class="flex items-center gap-2 ml-auto">
             <button
               v-if="currentStepIndex > 0"
               type="button"
               @click="prevStep"
-              class="btn-pill-outline text-xs py-2 px-3.5 cursor-pointer"
+              class="btn-pill-outline text-xs py-1.5 sm:py-2 px-3 sm:px-3.5 cursor-pointer"
             >
               Back
             </button>
             <button
               type="button"
               @click="nextStep"
-              class="btn-pill-primary text-xs py-2 px-4 cursor-pointer"
+              class="btn-pill-primary text-xs py-1.5 sm:py-2 px-3.5 sm:px-4 cursor-pointer"
             >
-              <span>{{ currentStepIndex === steps.length - 1 ? 'Start Exploring Playground' : 'Next' }}</span>
+              <template v-if="currentStepIndex === steps.length - 1">
+                <span class="hidden sm:inline">Start Exploring Playground</span>
+                <span class="sm:hidden">Start Exploring</span>
+              </template>
+              <span v-else>Next</span>
               <span class="material-symbols-outlined text-[15px]">
                 {{ currentStepIndex === steps.length - 1 ? 'play_arrow' : 'arrow_forward' }}
               </span>
