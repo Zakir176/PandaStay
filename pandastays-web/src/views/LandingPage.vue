@@ -423,10 +423,6 @@ const getBedPreviewClass = (status) => {
           <a href="#who-its-for" class="hover:text-primary transition-colors">Landlords &amp; Tenants</a>
           <a href="#features" class="hover:text-primary transition-colors">Features</a>
           <a href="#pricing" class="hover:text-primary transition-colors">Pricing</a>
-          <router-link to="/playground" class="inline-flex items-center gap-1.5 text-primary font-bold hover:opacity-80 transition-opacity">
-            <span class="material-symbols-outlined text-[16px]">palette</span>
-            <span>Live Playground</span>
-          </router-link>
         </div>
 
         <div class="flex items-center gap-2 shrink-0">
@@ -477,10 +473,6 @@ const getBedPreviewClass = (status) => {
           <a href="#who-its-for" @click="isMobileNavOpen = false" class="px-3 py-2 rounded-xl hover:bg-surface-dim hover:text-primary">Landlords &amp; Tenants</a>
           <a href="#features" @click="isMobileNavOpen = false" class="px-3 py-2 rounded-xl hover:bg-surface-dim hover:text-primary">Features</a>
           <a href="#pricing" @click="isMobileNavOpen = false" class="px-3 py-2 rounded-xl hover:bg-surface-dim hover:text-primary">Pricing</a>
-          <router-link to="/playground" @click="isMobileNavOpen = false" class="px-3 py-2 rounded-xl bg-primary-container/60 text-primary font-bold flex items-center gap-1.5">
-            <span class="material-symbols-outlined text-[16px]">palette</span>
-            <span>Live Playground</span>
-          </router-link>
         </div>
         <div class="grid grid-cols-2 gap-2 pt-2 border-t border-border-card">
           <button
@@ -547,14 +539,6 @@ const getBedPreviewClass = (status) => {
                 <span class="material-symbols-outlined text-[18px]">rocket_launch</span>
                 <span>Start Free First Month</span>
               </button>
-
-              <router-link
-                to="/playground"
-                class="btn-pill-outline text-sm py-3 px-5 border-primary/35 text-primary hover:bg-primary-container/40"
-              >
-                <span class="material-symbols-outlined text-[18px]">palette</span>
-                <span>Try Interactive Playground</span>
-              </router-link>
             </div>
           </div>
 
@@ -1137,14 +1121,6 @@ const getBedPreviewClass = (status) => {
             <span class="material-symbols-outlined text-[18px]">person</span>
             <span>View Tenant Portal</span>
           </button>
-
-          <router-link
-            to="/playground"
-            class="inline-flex items-center justify-center gap-2 rounded-full text-sm font-semibold py-3 px-5 bg-white/10 hover:bg-white/20 text-white border border-white/30 transition-colors cursor-pointer"
-          >
-            <span class="material-symbols-outlined text-[18px]">palette</span>
-            <span>Try Theme Playground</span>
-          </router-link>
         </div>
 
         <!-- Inline Quick Early Access Input -->
