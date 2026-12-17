@@ -3,7 +3,7 @@ import { ref, reactive, computed, watch, onMounted, onUnmounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import BrandLogo from '../components/BrandLogo.vue'
 import ReceiptVoucherModal from '../components/ReceiptVoucherModal.vue'
-import AuthModal from '../components/AuthModal.vue'
+import PlaygroundTutorialModal from '../components/PlaygroundTutorialModal.vue'
 import {
   DEFAULT_STUDIO_RECIPE,
   STUDIO_PRESETS,
@@ -38,7 +38,38 @@ const isStudioOpen = ref(true)
 const studioTab = ref('presets') // 'presets' | 'colors' | 'shapes'
 const hasSavedToWorkspace = ref(false)
 const toastMessage = ref('')
-const isAuthModalOpen = ref(false)
+
+// ─── Interactive Tutorial State (Auto-plays on first setup, replayable via "?" button) ───
+const TUTORIAL_SEEN_KEY = 'pandastays_playground_tutorial_seen'
+const isTutorialOpen = ref(false)
+const isTutorialReplay = ref(false)
+
+const closeTutorial = () => {
+  isTutorialOpen.value = false
+  try {
+    localStorage.setItem(TUTORIAL_SEEN_KEY, 'true')
+  } catch {
+    // ignore storage errors
+  }
+}
+
+const replayTutorial = () => {
+  isTutorialReplay.value = true
+  isTutorialOpen.value = true
+}
+
+const handleTutorialStepChange = (stepId) => {
+  if (stepId === 'studio' && typeof window !== 'undefined' && window.innerWidth >= 1280) {
+    isStudioOpen.value = true
+  }
+}
+
+const handleTutorialPreviewPreset = (presetId) => {
+  const found = STUDIO_PRESETS.find((p) => p.id === presetId)
+  if (found) {
+    Object.assign(studio, found.recipe)
+  }
+}
 
 const showToast = (msg) => {
   toastMessage.value = msg
@@ -109,7 +140,7 @@ const copyShareableLink = async () => {
   if (typeof window === 'undefined') return
   const encoded = encodeStudioRecipe(studio)
   const brand = encodeURIComponent(activeProperty.value?.name || '')
-  const url = `${window.location.origin}/playground?studio=${encoded}${brand ? `&brand=${brand}` : ''}`
+  const url = `${window.location.origin}/app/playground?studio=${encoded}${brand ? `&brand=${brand}` : ''}`
   try {
     await navigator.clipboard.writeText(url)
     showToast('Copied shareable Playground & Theme link!')
@@ -384,8 +415,19 @@ onMounted(() => {
 
   applyStudioRecipe(studio, { persist: false })
 
-  if (typeof window !== 'undefined' && window.innerWidth < 1024) {
+  if (typeof window !== 'undefined' && window.innerWidth < 1280) {
     isStudioOpen.value = false
+  }
+
+  // Auto-play interactive tutorial animation on first setup
+  try {
+    if (localStorage.getItem(TUTORIAL_SEEN_KEY) !== 'true') {
+      isTutorialReplay.value = false
+      isTutorialOpen.value = true
+    }
+  } catch {
+    isTutorialReplay.value = false
+    isTutorialOpen.value = true
   }
 })
 
@@ -424,7 +466,7 @@ onUnmounted(() => {
             <span class="material-symbols-outlined text-[18px]">menu</span>
           </button>
 
-          <router-link to="/" class="flex items-center gap-2 group shrink-0">
+          <router-link to="/app/settings" class="flex items-center gap-2 group shrink-0">
             <div class="w-8 h-8 rounded-xl bg-primary text-on-primary flex items-center justify-center shadow-xs">
               <BrandLogo :size="18" />
             </div>
@@ -441,29 +483,41 @@ onUnmounted(() => {
         </div>
 
         <!-- Center: Portal Perspective Switcher (Landlord <-> Tenant) -->
-        <div class="inline-flex p-1 rounded-full bg-surface-dim border border-border-card text-xs font-bold">
+        <div class="inline-flex p-0.5 sm:p-1 rounded-full bg-surface-dim border border-border-card text-[11px] sm:text-xs font-bold order-3 sm:order-2 w-full sm:w-auto justify-center">
           <button
             type="button"
             @click="portalMode = 'landlord'"
-            class="px-3 py-1 rounded-full transition-all flex items-center gap-1.5 cursor-pointer"
+            class="flex-1 sm:flex-initial justify-center px-2.5 sm:px-3 py-1 rounded-full transition-all flex items-center gap-1.5 cursor-pointer"
             :class="portalMode === 'landlord' ? 'bg-primary text-on-primary shadow-xs' : 'text-on-surface-variant hover:text-on-surface'"
           >
             <span class="material-symbols-outlined text-[15px]">real_estate_agent</span>
-            <span>Landlord View</span>
+            <span class="hidden sm:inline">Landlord View</span>
+            <span class="sm:hidden">Landlord</span>
           </button>
           <button
             type="button"
             @click="portalMode = 'tenant'"
-            class="px-3 py-1 rounded-full transition-all flex items-center gap-1.5 cursor-pointer"
+            class="flex-1 sm:flex-initial justify-center px-2.5 sm:px-3 py-1 rounded-full transition-all flex items-center gap-1.5 cursor-pointer"
             :class="portalMode === 'tenant' ? 'bg-primary text-on-primary shadow-xs' : 'text-on-surface-variant hover:text-on-surface'"
           >
             <span class="material-symbols-outlined text-[15px]">person</span>
-            <span>Tenant View</span>
+            <span class="hidden sm:inline">Tenant View</span>
+            <span class="sm:hidden">Tenant</span>
           </button>
         </div>
 
-        <!-- Right: Theme Studio Toggle + Real Account CTA -->
-        <div class="flex items-center gap-2 shrink-0">
+        <!-- Right: Replay Tutorial (?) + Theme Studio Toggle + Back to Settings -->
+        <div class="flex items-center gap-1.5 sm:gap-2 shrink-0 order-2 sm:order-3">
+          <button
+            type="button"
+            @click="replayTutorial"
+            class="w-8 h-8 rounded-full border border-border-card bg-surface-dim hover:bg-primary-container hover:border-primary hover:text-primary text-on-surface-variant flex items-center justify-center font-bold text-sm transition-colors cursor-pointer shrink-0"
+            title="Replay Interactive Tutorial"
+            aria-label="Replay Interactive Tutorial"
+          >
+            ?
+          </button>
+
           <button
             type="button"
             @click="isStudioOpen = !isStudioOpen"
@@ -478,28 +532,46 @@ onUnmounted(() => {
             <span class="sm:hidden">Theme</span>
           </button>
 
-          <button
-            type="button"
-            @click="isAuthModalOpen = true"
+          <router-link
+            to="/app/settings"
             class="btn-pill-primary text-xs py-1.5 px-3.5 cursor-pointer"
           >
-            <span class="material-symbols-outlined text-[15px]">rocket_launch</span>
-            <span class="hidden md:inline">Start Free Account</span>
-            <span class="md:hidden">Sign Up</span>
-          </button>
+            <span class="material-symbols-outlined text-[15px]">arrow_back</span>
+            <span class="hidden md:inline">Back to Settings</span>
+            <span class="md:hidden">Settings</span>
+          </router-link>
         </div>
       </div>
     </header>
 
     <!-- ─── MAIN BODY: FULL INTERACTIVE APP + DOCKABLE THEME STUDIO ─── -->
-    <div class="flex-1 flex min-h-0 relative max-w-[1680px] w-full mx-auto">
+    <div class="flex-1 flex min-h-0 relative max-w-[1680px] w-full mx-auto overflow-x-clip">
+      <!-- Mobile Sidebar Backdrop -->
+      <div
+        v-if="portalMode === 'landlord' && mobileSidebarOpen"
+        @click="mobileSidebarOpen = false"
+        class="fixed inset-0 bg-hero-dark/45 backdrop-blur-xs z-40 lg:hidden"
+      ></div>
+
       <!-- LEFT SIDEBAR (Landlord Mode) -->
       <aside
         v-if="portalMode === 'landlord'"
-        class="w-60 shrink-0 border-r border-border-card bg-surface flex-col justify-between p-3.5 transition-all"
-        :class="mobileSidebarOpen ? 'fixed inset-y-14 left-0 z-40 flex shadow-2xl' : 'hidden lg:flex'"
+        class="w-64 lg:w-56 xl:w-60 shrink-0 border-r border-border-card bg-surface flex-col justify-between p-3.5 transition-all overflow-y-auto"
+        :class="mobileSidebarOpen ? 'fixed inset-y-0 left-0 z-50 flex shadow-2xl' : 'hidden lg:flex lg:sticky lg:top-14 lg:h-[calc(100vh-3.5rem)]'"
       >
         <div class="space-y-4">
+          <!-- Mobile Drawer Close Header -->
+          <div class="flex lg:hidden items-center justify-between pb-2 border-b border-border-card">
+            <span class="text-xs font-bold uppercase tracking-wider text-primary">Playground Menu</span>
+            <button
+              type="button"
+              @click="mobileSidebarOpen = false"
+              class="w-7 h-7 rounded-full hover:bg-surface-dim flex items-center justify-center text-on-surface-variant cursor-pointer"
+              aria-label="Close playground menu"
+            >
+              <span class="material-symbols-outlined text-[18px]">close</span>
+            </button>
+          </div>
           <!-- Property Mode Switcher Card -->
           <div class="p-3 rounded-2xl bg-surface-dim border border-border-card space-y-2">
             <div class="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-on-surface-muted">
@@ -563,34 +635,34 @@ onUnmounted(() => {
             <span>Reset Demo Data</span>
           </button>
           <router-link
-            to="/"
+            to="/app/settings"
             class="w-full flex items-center justify-center gap-1.5 text-[11px] font-semibold text-on-surface-variant hover:text-primary py-1.5"
           >
             <span class="material-symbols-outlined text-[14px]">arrow_back</span>
-            <span>Back to pandastays.net</span>
+            <span>Back to Settings</span>
           </router-link>
         </div>
       </aside>
 
       <!-- CENTER INTERACTIVE WORKSPACE -->
-      <main class="flex-1 min-w-0 p-4 sm:p-6 space-y-6 overflow-y-auto">
+      <main class="flex-1 min-w-0 p-3 sm:p-4 lg:p-5 xl:p-6 space-y-5 overflow-y-auto">
         <!-- ================================================================ -->
         <!-- LANDLORD PORTAL SANDBOX VIEWS                                    -->
         <!-- ================================================================ -->
         <template v-if="portalMode === 'landlord'">
           <!-- TAB 1: DASHBOARD -->
-          <div v-if="landlordTab === 'dashboard'" class="space-y-5">
+          <div v-if="landlordTab === 'dashboard'" class="space-y-4 sm:space-y-5">
             <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div>
-                <p class="text-xs font-semibold text-primary">{{ activeProperty.name }} &bull; {{ terms.propertyTypeLabel }}</p>
-                <h1 class="text-2xl font-bold text-on-surface tracking-tight">Operations Command Center</h1>
+              <div class="min-w-0">
+                <p class="text-xs font-semibold text-primary truncate">{{ activeProperty.name }} &bull; {{ terms.propertyTypeLabel }}</p>
+                <h1 class="text-xl sm:text-2xl font-bold text-on-surface tracking-tight">Operations Command Center</h1>
               </div>
               <div class="flex flex-wrap items-center gap-2">
-                <button type="button" @click="isAddSpaceOpen = true" class="btn-pill-outline text-xs cursor-pointer">
+                <button type="button" @click="isAddSpaceOpen = true" class="btn-pill-outline text-xs py-1.5 px-3 cursor-pointer">
                   <span class="material-symbols-outlined text-[16px]">add</span>
                   <span>{{ terms.addUnitTitle }}</span>
                 </button>
-                <button type="button" @click="openPayModal()" class="btn-pill-primary text-xs cursor-pointer">
+                <button type="button" @click="openPayModal()" class="btn-pill-primary text-xs py-1.5 px-3.5 cursor-pointer">
                   <span class="material-symbols-outlined text-[16px]">add_card</span>
                   <span>Record Payment</span>
                 </button>
@@ -598,14 +670,17 @@ onUnmounted(() => {
             </div>
 
             <!-- 4 Live Bento KPIs (Hero Card + 3 Standard Cards) -->
-            <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-              <div class="card-bento-hero p-5 flex flex-col justify-between" :class="heroPatternClass">
+            <div
+              class="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4"
+              :class="isStudioOpen ? '2xl:grid-cols-4' : 'xl:grid-cols-4'"
+            >
+              <div class="card-bento-hero p-4 sm:p-5 flex flex-col justify-between" :class="heroPatternClass">
                 <div>
                   <div class="flex items-center justify-between text-white/80">
-                    <span class="text-xs font-bold uppercase tracking-wider">Rent Collected</span>
+                    <span class="text-[11px] sm:text-xs font-bold uppercase tracking-wider">Rent Collected</span>
                     <span class="w-2 h-2 rounded-full bg-primary-accent animate-pulse"></span>
                   </div>
-                  <p class="text-3xl font-bold font-data-mono text-white mt-2">
+                  <p class="text-2xl xl:text-[26px] 2xl:text-3xl font-bold font-data-mono text-white mt-2 break-words">
                     ZMW {{ kpis.collected.toLocaleString() }}
                   </p>
                 </div>
@@ -614,20 +689,20 @@ onUnmounted(() => {
                 </p>
               </div>
 
-              <div class="card-bento p-5 flex flex-col justify-between border-t-3 border-t-primary">
+              <div class="card-bento p-4 sm:p-5 flex flex-col justify-between border-t-3 border-t-primary">
                 <div>
-                  <span class="text-xs font-bold uppercase tracking-wider text-on-surface-muted">Occupancy</span>
-                  <p class="text-3xl font-bold font-data-mono text-primary mt-2">{{ kpis.occupancyPct }}%</p>
+                  <span class="text-[11px] sm:text-xs font-bold uppercase tracking-wider text-on-surface-muted">Occupancy</span>
+                  <p class="text-2xl xl:text-[26px] 2xl:text-3xl font-bold font-data-mono text-primary mt-2">{{ kpis.occupancyPct }}%</p>
                 </div>
                 <p class="text-xs text-on-surface-variant mt-3 pt-2 border-t border-border-card">
                   {{ kpis.occupied }} / {{ kpis.total }} {{ terms.unitPlural.toLowerCase() }} occupied
                 </p>
               </div>
 
-              <div class="card-bento p-5 flex flex-col justify-between border-t-3 border-t-error">
+              <div class="card-bento p-4 sm:p-5 flex flex-col justify-between border-t-3 border-t-error">
                 <div>
-                  <span class="text-xs font-bold uppercase tracking-wider text-error">Balance Due</span>
-                  <p class="text-3xl font-bold font-data-mono text-error mt-2">
+                  <span class="text-[11px] sm:text-xs font-bold uppercase tracking-wider text-error">Balance Due</span>
+                  <p class="text-2xl xl:text-[26px] 2xl:text-3xl font-bold font-data-mono text-error mt-2 break-words">
                     ZMW {{ kpis.outstanding.toLocaleString() }}
                   </p>
                 </div>
@@ -640,10 +715,10 @@ onUnmounted(() => {
                 </button>
               </div>
 
-              <div class="card-bento p-5 flex flex-col justify-between">
+              <div class="card-bento p-4 sm:p-5 flex flex-col justify-between">
                 <div>
-                  <span class="text-xs font-bold uppercase tracking-wider text-on-surface-muted">Escrow Deposits</span>
-                  <p class="text-3xl font-bold font-data-mono text-on-surface mt-2">
+                  <span class="text-[11px] sm:text-xs font-bold uppercase tracking-wider text-on-surface-muted">Escrow Deposits</span>
+                  <p class="text-2xl xl:text-[26px] 2xl:text-3xl font-bold font-data-mono text-on-surface mt-2 break-words">
                     ZMW {{ kpis.depositsHeld.toLocaleString() }}
                   </p>
                 </div>
@@ -654,7 +729,7 @@ onUnmounted(() => {
             </div>
 
             <!-- Interactive Live Inventory Map Right on Dashboard -->
-            <div class="card-bento p-5 space-y-4">
+            <div class="card-bento p-4 sm:p-5 space-y-4">
               <div class="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-border-card">
                 <div>
                   <h2 class="font-bold text-base text-on-surface">{{ terms.floorplanHeading }}</h2>
@@ -667,7 +742,10 @@ onUnmounted(() => {
                 </button>
               </div>
 
-              <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3">
+              <div
+                class="grid grid-cols-1 sm:grid-cols-2 gap-3"
+                :class="isStudioOpen ? '2xl:grid-cols-3' : 'xl:grid-cols-3'"
+              >
                 <button
                   v-for="sp in activeSpaces"
                   :key="sp.id"
@@ -800,7 +878,7 @@ onUnmounted(() => {
                 v-model="tenantSearch"
                 type="text"
                 placeholder="Search tenant or space..."
-                class="px-4 py-2 rounded-full bg-surface border border-border-card text-xs text-on-surface focus:outline-none focus:border-primary w-60"
+                class="px-4 py-2 rounded-full bg-surface border border-border-card text-xs text-on-surface focus:outline-none focus:border-primary w-full sm:w-60"
               />
             </div>
 
@@ -1042,7 +1120,7 @@ onUnmounted(() => {
                 <h2 class="text-lg font-bold text-on-surface">Mobile Money Instant Checkout</h2>
                 <p class="text-xs text-on-surface-variant">Simulate paying rent via MTN MoMo, Airtel Money, or Zamtel — immediately clears balance &amp; issues a QR receipt!</p>
               </div>
-              <div class="grid grid-cols-3 gap-2.5">
+              <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                 <button
                   v-for="m in PLAYGROUND_PAYMENT_METHODS.filter((x) => x.id.startsWith('momo_'))"
                   :key="m.id"
@@ -1083,13 +1161,13 @@ onUnmounted(() => {
               <div
                 v-for="p in demoTenantPayments"
                 :key="p.id"
-                class="p-3.5 rounded-xl bg-surface-dim/60 border border-border-card flex items-center justify-between gap-3"
+                class="p-3.5 rounded-xl bg-surface-dim/60 border border-border-card flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3"
               >
-                <div>
+                <div class="min-w-0">
                   <p class="font-data-mono font-bold text-xs text-primary">#{{ p.receipt_number }}</p>
                   <p class="text-xs text-on-surface-variant">{{ p.method_label }} &bull; {{ p.paid_at }}</p>
                 </div>
-                <div class="flex items-center gap-3">
+                <div class="flex items-center justify-between sm:justify-end gap-3 shrink-0">
                   <span class="font-data-mono font-bold text-sm text-on-surface">ZMW {{ Number(p.amount).toLocaleString() }}</span>
                   <button type="button" @click="selectedReceipt = p" class="btn-pill-primary text-xs py-1 px-3 cursor-pointer">
                     QR Voucher
@@ -1128,10 +1206,17 @@ onUnmounted(() => {
         </template>
       </main>
 
+      <!-- Overlay Backdrop for Theme Studio on Small PCs & Mobile (< xl) -->
+      <div
+        v-if="isStudioOpen"
+        @click="isStudioOpen = false"
+        class="fixed inset-0 bg-hero-dark/45 backdrop-blur-xs z-40 xl:hidden"
+      ></div>
+
       <!-- ─── RIGHT DOCKABLE / FLOATING THEME CUSTOMIZER STUDIO ─── -->
       <aside
         v-if="isStudioOpen"
-        class="w-full sm:w-88 shrink-0 border-l border-border-card bg-surface flex flex-col fixed lg:sticky top-14 right-0 bottom-0 lg:h-[calc(100vh-3.5rem)] z-40 shadow-2xl lg:shadow-none"
+        class="w-full max-w-sm sm:w-84 xl:w-80 2xl:w-88 shrink-0 border-l border-border-card bg-surface flex flex-col fixed xl:sticky inset-y-0 xl:top-14 right-0 xl:bottom-auto xl:h-[calc(100vh-3.5rem)] z-50 xl:z-30 shadow-2xl xl:shadow-none"
       >
         <!-- Studio Header -->
         <div class="p-4 border-b border-border-card flex items-center justify-between gap-2 bg-surface-dim/50">
@@ -1375,15 +1460,15 @@ onUnmounted(() => {
 
     <!-- ─── SANDBOX MODALS ─── -->
     <!-- 1. Add Room / House Modal -->
-    <div v-if="isAddSpaceOpen" class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-hero-dark/60 backdrop-blur-xs" @click.self="isAddSpaceOpen = false">
-      <form @submit.prevent="submitAddSpace" class="card-bento w-full max-w-md p-5 space-y-4 shadow-2xl">
+    <div v-if="isAddSpaceOpen" class="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-hero-dark/60 backdrop-blur-xs" @click.self="isAddSpaceOpen = false">
+      <form @submit.prevent="submitAddSpace" class="card-bento w-full max-w-md max-h-[90vh] overflow-y-auto p-4 sm:p-5 space-y-4 shadow-2xl">
         <h3 class="font-bold text-base text-on-surface">{{ terms.addUnitTitle }}</h3>
         <div class="space-y-3 text-xs">
           <div>
             <label class="block font-bold uppercase text-on-surface-variant mb-1">{{ terms.unitNameLabel }}</label>
             <input v-model="addSpaceForm.roomNumber" required type="text" :placeholder="terms.unitNamePlaceholder" class="w-full px-3 py-2 rounded-xl bg-surface-dim border border-border-card text-sm text-on-surface" />
           </div>
-          <div class="grid grid-cols-2 gap-3">
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div v-if="!terms.isResidential">
               <label class="block font-bold uppercase text-on-surface-variant mb-1">Beds in Room</label>
               <input v-model.number="addSpaceForm.capacity" type="number" min="1" max="6" class="w-full px-3 py-2 rounded-xl bg-surface-dim border border-border-card text-sm text-on-surface" />
@@ -1402,8 +1487,8 @@ onUnmounted(() => {
     </div>
 
     <!-- 2. Assign Tenant Modal -->
-    <div v-if="assigningSpace" class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-hero-dark/60 backdrop-blur-xs" @click.self="assigningSpace = null">
-      <form @submit.prevent="submitAssignTenant" class="card-bento w-full max-w-md p-5 space-y-4 shadow-2xl">
+    <div v-if="assigningSpace" class="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-hero-dark/60 backdrop-blur-xs" @click.self="assigningSpace = null">
+      <form @submit.prevent="submitAssignTenant" class="card-bento w-full max-w-md max-h-[90vh] overflow-y-auto p-4 sm:p-5 space-y-4 shadow-2xl">
         <div>
           <h3 class="font-bold text-base text-on-surface">Assign Tenant to {{ assigningSpace.label }}</h3>
           <p class="text-xs text-on-surface-variant">Rent: ZMW {{ Number(assigningSpace.rent_amount).toLocaleString() }}/mo</p>
@@ -1413,7 +1498,7 @@ onUnmounted(() => {
             <label class="block font-bold uppercase text-on-surface-variant mb-1">Tenant Full Name *</label>
             <input v-model="assignForm.name" required type="text" placeholder="e.g. Bwalya Mulenga" class="w-full px-3 py-2 rounded-xl bg-surface-dim border border-border-card text-sm text-on-surface" />
           </div>
-          <div class="grid grid-cols-2 gap-3">
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label class="block font-bold uppercase text-on-surface-variant mb-1">Phone</label>
               <input v-model="assignForm.phone" type="text" class="w-full px-3 py-2 rounded-xl bg-surface-dim border border-border-card text-sm font-data-mono text-on-surface" />
@@ -1432,8 +1517,8 @@ onUnmounted(() => {
     </div>
 
     <!-- 3. Manage Occupied Space Modal -->
-    <div v-if="managingSpace" class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-hero-dark/60 backdrop-blur-xs" @click.self="managingSpace = null">
-      <div class="card-bento w-full max-w-md p-5 space-y-4 shadow-2xl">
+    <div v-if="managingSpace" class="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-hero-dark/60 backdrop-blur-xs" @click.self="managingSpace = null">
+      <div class="card-bento w-full max-w-md max-h-[90vh] overflow-y-auto p-4 sm:p-5 space-y-4 shadow-2xl">
         <div class="flex items-start justify-between">
           <div>
             <h3 class="font-bold text-base text-on-surface">{{ managingSpace.label }}</h3>
@@ -1470,8 +1555,8 @@ onUnmounted(() => {
     </div>
 
     <!-- 4. Record Payment Modal (Cash, Bank, MTN, Airtel, Zamtel) -->
-    <div v-if="isPayModalOpen" class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-hero-dark/60 backdrop-blur-xs" @click.self="isPayModalOpen = false">
-      <form @submit.prevent="submitRecordPayment" class="card-bento w-full max-w-md p-5 space-y-4 shadow-2xl">
+    <div v-if="isPayModalOpen" class="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-hero-dark/60 backdrop-blur-xs" @click.self="isPayModalOpen = false">
+      <form @submit.prevent="submitRecordPayment" class="card-bento w-full max-w-md max-h-[90vh] overflow-y-auto p-4 sm:p-5 space-y-4 shadow-2xl">
         <h3 class="font-bold text-base text-on-surface">Record Sandbox Payment</h3>
         <div class="space-y-3 text-xs">
           <div>
@@ -1519,12 +1604,13 @@ onUnmounted(() => {
       @close="selectedReceipt = null"
     />
 
-    <!-- Sign Up Modal from Playground CTA -->
-    <AuthModal
-      :is-open="isAuthModalOpen"
-      initial-role="landlord"
-      @close="isAuthModalOpen = false"
-      @auth-success="isAuthModalOpen = false"
+    <!-- Interactive Playground Tutorial Animation (Auto-plays on setup, replayable via "?" button) -->
+    <PlaygroundTutorialModal
+      :is-open="isTutorialOpen"
+      :is-replay="isTutorialReplay"
+      @close="closeTutorial"
+      @step-change="handleTutorialStepChange"
+      @preview-preset="handleTutorialPreviewPreset"
     />
   </div>
 </template>

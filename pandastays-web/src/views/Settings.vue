@@ -252,6 +252,30 @@ const saveSettings = async () => {
         </div>
       </div>
 
+      <!-- Enter Live Playground Banner -->
+      <div class="card-bento-hero bg-topo-dark p-4 sm:p-5 text-white flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div class="space-y-1.5 min-w-0">
+          <div class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white/12 border border-white/15 text-[10px] font-bold uppercase tracking-wider text-primary-accent">
+            <span class="w-1.5 h-1.5 rounded-full bg-primary-accent animate-pulse"></span>
+            Interactive Theme &amp; Workflow Sandbox
+          </div>
+          <h4 class="text-sm sm:text-base font-bold text-white tracking-tight">
+            Want to preview colors, shapes &amp; workflows live before saving?
+          </h4>
+          <p class="text-xs text-white/75 leading-relaxed max-w-xl">
+            Enter the <span class="font-semibold text-white">Live Playground</span> to test-drive the full Landlord &amp; Tenant portals with demo data, customize every color &amp; corner style in real time, and apply your favorite look straight to your workspace.
+          </p>
+        </div>
+        <router-link
+          to="/app/playground"
+          class="w-full md:w-auto inline-flex items-center justify-center gap-2 rounded-full bg-white text-hero-dark hover:bg-primary-container hover:text-primary font-bold text-xs px-4 py-2.5 shadow-md transition-all shrink-0 cursor-pointer"
+        >
+          <span class="material-symbols-outlined text-[17px]">play_circle</span>
+          <span>Enter Live Playground</span>
+          <span class="material-symbols-outlined text-[16px]">arrow_forward</span>
+        </router-link>
+      </div>
+
       <!-- Calendar Setting -->
       <div class="pt-3 border-t border-border-card/60 flex items-center justify-between text-xs">
         <div>
