@@ -1,7 +1,7 @@
 import express from 'express'
 import crypto from 'crypto'
 import { supabase } from '../config/supabase.js'
-import { requireUser, requireLandlord } from '../middleware/auth.js'
+import { requireUser, requireLandlord, resolvePropertyAccess } from '../middleware/auth.js'
 import { triggerMoMoCollection } from '../services/lenco.js'
 
 const router = express.Router()
@@ -60,9 +60,9 @@ router.post('/momo', requireUser, async (req, res) => {
   }
 
   try {
-    const { tenancy_id, phone_number, amount, operator } = req.body
+    const { tenancy_id, stay_id, phone_number, amount, operator } = req.body
 
-    if (!tenancy_id || !phone_number || !operator) {
+    if ((!tenancy_id && !stay_id) || (tenancy_id && stay_id) || !phone_number || !operator) {
       return res.status(400).json({ success: false, error: 'Missing parameters' })
     }
 
@@ -75,6 +75,86 @@ router.post('/momo', requireUser, async (req, res) => {
     const method = methodMap[opKey]
     if (!method) {
       return res.status(400).json({ success: false, error: 'Unsupported mobile operator' })
+    }
+
+    const value = Number(amount)
+    const fiveMinutesAgo = new Date(Date.now() - 5 * 60 * 1000).toISOString()
+
+    if (stay_id) {
+      // Hospitality stay MoMo STK push: caller must be owning landlord or active property_staff
+      const { data: stay, error: stayErr } = await supabase
+        .from('stays')
+        .select('id, property_id, total_amount, status')
+        .eq('id', stay_id)
+        .maybeSingle()
+
+      if (stayErr || !stay) {
+        return res.status(403).json({ success: false, error: 'Not allowed for this stay' })
+      }
+
+      const access = await resolvePropertyAccess(req.userId, req.userEmail, stay.property_id)
+      if (!access.ok) {
+        return res.status(access.status).json({ success: false, error: access.error })
+      }
+
+      if (!(value > 0) || (Number(stay.total_amount) > 0 && value > Number(stay.total_amount))) {
+        return res.status(400).json({ success: false, error: 'Invalid amount' })
+      }
+
+      const { data: recentPending } = await supabase
+        .from('payments')
+        .select('id, created_at')
+        .eq('stay_id', stay_id)
+        .eq('status', 'pending')
+        .gte('created_at', fiveMinutesAgo)
+        .limit(1)
+
+      if (recentPending && recentPending.length > 0) {
+        return res.status(429).json({
+          success: false,
+          error: 'A payment is already pending for this stay. Please complete the prompt on your phone or wait a few minutes.'
+        })
+      }
+
+      const reference = `PS-${crypto.randomBytes(8).toString('hex')}`
+      const { data: payment, error: dbError } = await supabase
+        .from('payments')
+        .insert({
+          stay_id,
+          amount: value,
+          method,
+          status: 'pending',
+          gateway_reference: reference,
+          recorded_by: req.userId,
+          paid_at: new Date().toISOString()
+        })
+        .select()
+        .single()
+
+      if (dbError || !payment) {
+        console.error('Failed to create pending stay payment record:', dbError)
+        return res.status(500).json({ success: false, error: 'Could not start payment' })
+      }
+
+      try {
+        const lenco = await triggerMoMoCollection({
+          amount: value,
+          phone: cleanPhone,
+          operator: opKey,
+          reference
+        })
+        return res.json({
+          success: true,
+          reference,
+          receipt_number: payment.receipt_number,
+          verification_token: payment.verification_token,
+          lenco
+        })
+      } catch (e) {
+        console.error('Stay payment provider initiation failed:', e)
+        await supabase.from('payments').update({ status: 'failed' }).eq('id', payment.id)
+        return res.status(502).json({ success: false, error: 'Payment provider error' })
+      }
     }
 
     // Caller must be the tenant on this tenancy OR the landlord who owns it
@@ -98,13 +178,11 @@ router.post('/momo', requireUser, async (req, res) => {
       return res.status(403).json({ success: false, error: 'Not allowed for this tenancy' })
     }
 
-    const value = Number(amount)
     if (!(value > 0) || value > Number(t.rent_amount)) {
       return res.status(400).json({ success: false, error: 'Invalid amount' })
     }
 
     // Prevent duplicate STK pushes: reject if a pending payment exists in last 5 minutes
-    const fiveMinutesAgo = new Date(Date.now() - 5 * 60 * 1000).toISOString()
     const { data: recentPending, error: pendingCheckErr } = await supabase
       .from('payments')
       .select('id, created_at')
