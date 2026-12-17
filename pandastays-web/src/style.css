@@ -272,11 +272,11 @@ body {
   );
 }
 
-/* Topographic Contour Wave Lines */
+/* Topographic Contour Wave Lines (Dynamic Theme-Aware) */
 .bg-topo-dark {
-  background-color: #0B2416;
-  background-image: radial-gradient(circle at 100% 100%, rgba(52, 168, 100, 0.12) 0%, transparent 60%),
-    repeating-radial-gradient(circle at 0% 0%, transparent 0, transparent 18px, rgba(24, 60, 40, 0.5) 19px, transparent 20px, transparent 38px);
+  background-color: var(--color-hero-dark, #0B2416);
+  background-image: radial-gradient(circle at 100% 100%, color-mix(in srgb, var(--color-primary-accent, #34A864) 16%, transparent) 0%, transparent 60%),
+    repeating-radial-gradient(circle at 0% 0%, transparent 0, transparent 18px, color-mix(in srgb, var(--color-hero-topo, #183C28) 60%, transparent) 19px, transparent 20px, transparent 38px);
 }
 
 /* Receipt paper texture simulation */
