@@ -47,11 +47,16 @@ const routes = [
     component: LandingPage
   },
 
-  // ─── Public Full-Site Interactive Playground & Live Theme Studio (Zero Auth Required) ───
+  // ─── Landlord Portal Live Interactive Playground & Theme Studio (Authenticated Landlords) ───
+  {
+    path: '/app/playground',
+    name: 'InteractivePlayground',
+    component: InteractivePlayground,
+    meta: { role: 'landlord' }
+  },
   {
     path: '/playground',
-    name: 'InteractivePlayground',
-    component: InteractivePlayground
+    redirect: '/app/playground'
   },
 
   // ─── Public Scannable Verification Route (Zero Auth Required) ───
