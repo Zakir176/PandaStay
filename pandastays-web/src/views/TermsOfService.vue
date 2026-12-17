@@ -37,7 +37,7 @@ const lastUpdated = 'December 2026'
         <section class="space-y-2">
           <h2 class="text-base font-bold text-on-surface">1. Scope of Service</h2>
           <p>
-            PandaStays is a property operations and rent management software platform for student boarding houses and hostels in Zambia. PandaStays provides digital tools for bed-space inventory, monthly rent tracking, receipt issuance, and maintenance logging. PandaStays is not a landlord, property owner, or party to any residential tenancy agreement.
+            PandaStays is a Property, Boarding House &amp; Lodge Operations and Payment Software platform in Zambia. PandaStays provides digital tools for boarding house bed-space inventory, standalone residential unit management, nightly lodge Front Office POS, staff shift cash-up reconciliation, QR receipt issuance, and maintenance logging. PandaStays is not a landlord, lodge operator, property owner, or party to any residential lease or guest stay agreement.
           </p>
         </section>
 
@@ -71,9 +71,9 @@ const lastUpdated = 'December 2026'
         </section>
 
         <section class="space-y-2">
-          <h2 class="text-base font-bold text-on-surface">5. Refunds, Deposits &amp; Tenancy Disputes</h2>
+          <h2 class="text-base font-bold text-on-surface">5. Refunds, Deposits &amp; Tenancy / Stay Disputes</h2>
           <p>
-            All lease terms, security deposits, rent refunds, room allocations, and house rules are strictly between the boarding house landlord and the student resident. Residents seeking a rent adjustment or deposit refund must contact their landlord directly.
+            All lease terms, security deposits, nightly stay cancellations, rent or room refunds, room allocations, and house rules are strictly between the property or lodge owner and the resident or guest. Residents or guests seeking an adjustment or refund must contact their landlord or lodge directly.
           </p>
         </section>
 
