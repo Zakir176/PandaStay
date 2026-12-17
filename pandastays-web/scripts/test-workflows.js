@@ -581,13 +581,24 @@ test('playgroundEngine supports full zero-DB CRUD lifecycle across Boarding & Re
   assert.equal(added[0].tenant, null)
 })
 
-test('/playground route is publicly registered and linked from LandingPage.vue', () => {
+test('/app/playground is landlord-gated, linked from Settings.vue appearance, and has replayable interactive tutorial', () => {
   const routerSrc = fs.readFileSync(path.join(rootDir, 'src/router/index.js'), 'utf8')
-  assert.match(routerSrc, /path:\s*'\/playground'/)
+  assert.match(routerSrc, /path:\s*'\/app\/playground'/)
   assert.match(routerSrc, /InteractivePlayground/)
+  assert.match(routerSrc, /meta:\s*\{\s*role:\s*'landlord'\s*\}/)
+
+  const settingsSrc = fs.readFileSync(path.join(rootDir, 'src/views/Settings.vue'), 'utf8')
+  assert.match(settingsSrc, /Workspace Appearance & Color Themes/)
+  assert.match(settingsSrc, /to="\/app\/playground"/)
+  assert.match(settingsSrc, /Enter Live Playground/)
 
   const landingSrc = fs.readFileSync(path.join(rootDir, 'src/views/LandingPage.vue'), 'utf8')
-  assert.match(landingSrc, /to="\/playground"/)
+  assert.doesNotMatch(landingSrc, /to="\/playground"/)
+
+  const playgroundSrc = fs.readFileSync(path.join(rootDir, 'src/views/InteractivePlayground.vue'), 'utf8')
+  assert.match(playgroundSrc, /PlaygroundTutorialModal/)
+  assert.match(playgroundSrc, /pandastays_playground_tutorial_seen/)
+  assert.match(playgroundSrc, /replayTutorial/)
 })
 
 console.log(`\nResult: ${passed} passed, ${failed} failed\n`)
