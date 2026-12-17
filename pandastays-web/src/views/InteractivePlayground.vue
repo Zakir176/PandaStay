@@ -3,7 +3,7 @@ import { ref, reactive, computed, watch, onMounted, onUnmounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import BrandLogo from '../components/BrandLogo.vue'
 import ReceiptVoucherModal from '../components/ReceiptVoucherModal.vue'
-import AuthModal from '../components/AuthModal.vue'
+import PlaygroundTutorialModal from '../components/PlaygroundTutorialModal.vue'
 import {
   DEFAULT_STUDIO_RECIPE,
   STUDIO_PRESETS,
@@ -38,7 +38,38 @@ const isStudioOpen = ref(true)
 const studioTab = ref('presets') // 'presets' | 'colors' | 'shapes'
 const hasSavedToWorkspace = ref(false)
 const toastMessage = ref('')
-const isAuthModalOpen = ref(false)
+
+// ─── Interactive Tutorial State (Auto-plays on first setup, replayable via "?" button) ───
+const TUTORIAL_SEEN_KEY = 'pandastays_playground_tutorial_seen'
+const isTutorialOpen = ref(false)
+const isTutorialReplay = ref(false)
+
+const closeTutorial = () => {
+  isTutorialOpen.value = false
+  try {
+    localStorage.setItem(TUTORIAL_SEEN_KEY, 'true')
+  } catch {
+    // ignore storage errors
+  }
+}
+
+const replayTutorial = () => {
+  isTutorialReplay.value = true
+  isTutorialOpen.value = true
+}
+
+const handleTutorialStepChange = (stepId) => {
+  if (stepId === 'studio' && typeof window !== 'undefined' && window.innerWidth >= 1024) {
+    isStudioOpen.value = true
+  }
+}
+
+const handleTutorialPreviewPreset = (presetId) => {
+  const found = STUDIO_PRESETS.find((p) => p.id === presetId)
+  if (found) {
+    Object.assign(studio, found.recipe)
+  }
+}
 
 const showToast = (msg) => {
   toastMessage.value = msg
@@ -109,7 +140,7 @@ const copyShareableLink = async () => {
   if (typeof window === 'undefined') return
   const encoded = encodeStudioRecipe(studio)
   const brand = encodeURIComponent(activeProperty.value?.name || '')
-  const url = `${window.location.origin}/playground?studio=${encoded}${brand ? `&brand=${brand}` : ''}`
+  const url = `${window.location.origin}/app/playground?studio=${encoded}${brand ? `&brand=${brand}` : ''}`
   try {
     await navigator.clipboard.writeText(url)
     showToast('Copied shareable Playground & Theme link!')
@@ -387,6 +418,17 @@ onMounted(() => {
   if (typeof window !== 'undefined' && window.innerWidth < 1024) {
     isStudioOpen.value = false
   }
+
+  // Auto-play interactive tutorial animation on first setup
+  try {
+    if (localStorage.getItem(TUTORIAL_SEEN_KEY) !== 'true') {
+      isTutorialReplay.value = false
+      isTutorialOpen.value = true
+    }
+  } catch {
+    isTutorialReplay.value = false
+    isTutorialOpen.value = true
+  }
 })
 
 onUnmounted(() => {
@@ -424,7 +466,7 @@ onUnmounted(() => {
             <span class="material-symbols-outlined text-[18px]">menu</span>
           </button>
 
-          <router-link to="/" class="flex items-center gap-2 group shrink-0">
+          <router-link to="/app/settings" class="flex items-center gap-2 group shrink-0">
             <div class="w-8 h-8 rounded-xl bg-primary text-on-primary flex items-center justify-center shadow-xs">
               <BrandLogo :size="18" />
             </div>
@@ -462,8 +504,18 @@ onUnmounted(() => {
           </button>
         </div>
 
-        <!-- Right: Theme Studio Toggle + Real Account CTA -->
+        <!-- Right: Replay Tutorial (?) + Theme Studio Toggle + Back to Settings -->
         <div class="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            @click="replayTutorial"
+            class="w-8 h-8 rounded-full border border-border-card bg-surface-dim hover:bg-primary-container hover:border-primary hover:text-primary text-on-surface-variant flex items-center justify-center font-bold text-sm transition-colors cursor-pointer shrink-0"
+            title="Replay Interactive Tutorial"
+            aria-label="Replay Interactive Tutorial"
+          >
+            ?
+          </button>
+
           <button
             type="button"
             @click="isStudioOpen = !isStudioOpen"
@@ -478,15 +530,14 @@ onUnmounted(() => {
             <span class="sm:hidden">Theme</span>
           </button>
 
-          <button
-            type="button"
-            @click="isAuthModalOpen = true"
+          <router-link
+            to="/app/settings"
             class="btn-pill-primary text-xs py-1.5 px-3.5 cursor-pointer"
           >
-            <span class="material-symbols-outlined text-[15px]">rocket_launch</span>
-            <span class="hidden md:inline">Start Free Account</span>
-            <span class="md:hidden">Sign Up</span>
-          </button>
+            <span class="material-symbols-outlined text-[15px]">arrow_back</span>
+            <span class="hidden md:inline">Back to Settings</span>
+            <span class="md:hidden">Settings</span>
+          </router-link>
         </div>
       </div>
     </header>
@@ -563,11 +614,11 @@ onUnmounted(() => {
             <span>Reset Demo Data</span>
           </button>
           <router-link
-            to="/"
+            to="/app/settings"
             class="w-full flex items-center justify-center gap-1.5 text-[11px] font-semibold text-on-surface-variant hover:text-primary py-1.5"
           >
             <span class="material-symbols-outlined text-[14px]">arrow_back</span>
-            <span>Back to pandastays.net</span>
+            <span>Back to Settings</span>
           </router-link>
         </div>
       </aside>
@@ -1519,12 +1570,13 @@ onUnmounted(() => {
       @close="selectedReceipt = null"
     />
 
-    <!-- Sign Up Modal from Playground CTA -->
-    <AuthModal
-      :is-open="isAuthModalOpen"
-      initial-role="landlord"
-      @close="isAuthModalOpen = false"
-      @auth-success="isAuthModalOpen = false"
+    <!-- Interactive Playground Tutorial Animation (Auto-plays on setup, replayable via "?" button) -->
+    <PlaygroundTutorialModal
+      :is-open="isTutorialOpen"
+      :is-replay="isTutorialReplay"
+      @close="closeTutorial"
+      @step-change="handleTutorialStepChange"
+      @preview-preset="handleTutorialPreviewPreset"
     />
   </div>
 </template>
