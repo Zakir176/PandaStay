@@ -58,7 +58,21 @@ const statusLabel = computed(() => {
   return s.toUpperCase().replace(/_/g, ' ')
 })
 
+const isStayReceipt = computed(() => {
+  return Boolean(props.receipt?.stay_id || (props.receipt?.check_in_date && props.receipt?.check_out_date))
+})
+
+const effectiveTitle = computed(() => {
+  if (isStayReceipt.value && props.title === 'Official Rent Payment Receipt') {
+    return 'Official Lodge Stay Receipt'
+  }
+  return props.title
+})
+
 const billingPeriodLabel = computed(() => {
+  if (isStayReceipt.value) {
+    return `${props.receipt.check_in_date} → ${props.receipt.check_out_date}`
+  }
   const raw = props.receipt?.paid_at || ''
   const parsed = raw ? new Date(raw) : new Date()
   if (!Number.isNaN(parsed.getTime())) {
@@ -116,7 +130,7 @@ const handleDownloadPdf = async () => {
   try {
     await openPrintReceipt(props.receipt, {
       propertyName: props.propertyName,
-      type: 'RECEIPT'
+      type: isStayReceipt.value ? 'STAY' : 'RECEIPT'
     })
   } finally {
     isPrinting.value = false
@@ -132,7 +146,9 @@ const handleDownloadPdf = async () => {
         <span class="material-symbols-outlined text-xl sm:text-2xl font-bold">verified</span>
       </div>
       <h3 class="font-bold text-sm sm:text-base text-on-surface">Payment Reconciled &amp; Confirmed</h3>
-      <p class="text-xs text-on-surface-variant mt-0.5">Official Rent Payment Voucher</p>
+      <p class="text-xs text-on-surface-variant mt-0.5">
+        {{ isStayReceipt ? 'Official Lodge Stay Voucher' : 'Official Rent Payment Voucher' }}
+      </p>
     </div>
 
     <!-- Executive Printable Voucher Card -->
@@ -162,7 +178,7 @@ const handleDownloadPdf = async () => {
         </div>
 
         <h2 class="text-lg sm:text-2xl font-bold tracking-tight text-white relative z-10 leading-snug">
-          {{ title }}
+          {{ effectiveTitle }}
         </h2>
         <p class="text-xs sm:text-sm text-emerald-100/90 mt-0.5 relative z-10 truncate">
           {{ propertyName }} &bull; {{ propertyCity }}
@@ -194,27 +210,35 @@ const handleDownloadPdf = async () => {
         <!-- Highlight Space / Period Card -->
         <div class="bg-surface-container-low border border-border-card rounded-xl p-3 sm:p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2.5 sm:gap-4">
           <div class="flex-1 min-w-0 w-full">
-            <span class="text-[11px] uppercase font-bold text-on-surface-muted tracking-wider block">Allocated Space</span>
+            <span class="text-[11px] uppercase font-bold text-on-surface-muted tracking-wider block">
+              {{ isStayReceipt ? 'Assigned Room' : 'Allocated Space' }}
+            </span>
             <div class="font-bold text-sm sm:text-base text-on-surface mt-0.5 truncate">{{ receipt?.bed_label || 'Assigned Unit / Space' }}</div>
             <div class="text-xs text-on-surface-variant truncate">{{ propertyName }}</div>
           </div>
           <div class="hidden sm:block w-px h-9 bg-border-card shrink-0"></div>
           <div class="block sm:hidden w-full h-px bg-border-card/60"></div>
           <div class="sm:text-right w-full sm:w-auto shrink-0">
-            <span class="text-[11px] uppercase font-bold text-on-surface-muted tracking-wider block">Billing Period</span>
+            <span class="text-[11px] uppercase font-bold text-on-surface-muted tracking-wider block">
+              {{ isStayReceipt ? 'Stay Dates' : 'Billing Period' }}
+            </span>
             <div class="font-bold text-sm text-primary mt-0.5">{{ billingPeriodLabel }}</div>
-            <div class="text-[11px] text-on-surface-muted">Verified Lease Entry</div>
+            <div class="text-[11px] text-on-surface-muted">
+              {{ isStayReceipt ? `${receipt?.nights || 1} Night${Number(receipt?.nights || 1) === 1 ? '' : 's'} Hospitality Folio` : 'Verified Lease Entry' }}
+            </div>
           </div>
         </div>
 
         <!-- Structured Data Sections -->
         <div>
           <span class="text-[11px] font-bold uppercase tracking-wider text-on-surface-muted block mb-2">
-            Tenancy &amp; Payment Record
+            {{ isStayReceipt ? 'Lodge Stay & Payment Record' : 'Tenancy & Payment Record' }}
           </span>
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 sm:gap-2.5 text-xs sm:text-sm">
             <div class="p-2.5 sm:p-3 rounded-lg bg-surface-container border border-border-card min-w-0">
-              <span class="text-[11px] uppercase font-bold text-on-surface-muted block">Tenant / Payer</span>
+              <span class="text-[11px] uppercase font-bold text-on-surface-muted block">
+                {{ isStayReceipt ? 'Checked-In Guest' : 'Tenant / Payer' }}
+              </span>
               <span class="font-bold text-on-surface mt-0.5 block truncate">
                 {{ receipt?.tenant_name || receipt?.tenant?.name || 'Resident' }}
               </span>
