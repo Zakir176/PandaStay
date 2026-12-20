@@ -1330,7 +1330,7 @@ const getBedPreviewClass = (status) => {
         </div>
 
         <p class="text-on-surface-muted text-xs font-data-mono">
-          &copy; 2026 PandaStays. Built for Zambia.
+          &copy; 2026 PandaStays &bull; Made by Zakir Motala for Zambia.
         </p>
       </div>
     </footer>

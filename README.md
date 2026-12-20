@@ -22,20 +22,44 @@
 
 ## 🖼️ Platform Screenshots
 
-### Public Landing Page & Live Bento Preview
-![PandaStays Landing Page](Docs/screenshots/landing-page.png)
+### Public 3-Mode Landing Page & Live Workspace Preview
+![PandaStays 3-Mode Landing Page](Docs/screenshots/landing-page.png)
 
-### Landlord Operations Portal (`/app`)
+### Basic Suite — Boarding Houses & Standalone Rental Units (`/app`)
 
 | Landlord Command Dashboard | Rooms & Architectural Bed-Grid Floorplan |
 | :---: | :---: |
 | ![Landlord Dashboard](Docs/screenshots/landlord-dashboard.png) | ![Rooms and Bed-Space Floorplan](Docs/screenshots/rooms-bedgrid.png) |
-| *Inverted hero revenue KPI, occupancy gauge, live Bed-Grid & Overdue Chaser* | *Room-by-room bed-space layout with occupied, reserved & overdue statuses* |
+| *Inverted hero revenue KPI, occupancy gauge, live Bed-Grid & Overdue Chaser* | *Room-by-room bed-space layout with occupied, reserved, vacant & 1-click vacate* |
 
-| Monthly FIFO Rent Charges & Financial Ledger | Active Tenant Directory & WhatsApp Nudges |
+| Monthly FIFO Billing & Financial Ledger | Standalone Rental Units & Tenant Directory |
 | :---: | :---: |
 | ![Financial Ledger and Monthly FIFO Billing](Docs/screenshots/financial-ledger.png) | ![Tenant Directory](Docs/screenshots/tenant-directory.png) |
-| *FIFO-allocated monthly charges, one-tap WhatsApp reminders & QR receipts* | *Allocated student dossiers, NRC IDs, emergency contacts & payment triggers* |
+| *FIFO rent & utility charges, Cash/Bank/MoMo ledger, CSV/PDF exports & QR vouchers* | *Whole-unit residential leases, NRC/contact CRUD, emergency dossiers & quick vacate* |
+
+### Executive Suite — Lodge & Guest House POS (`/app/pos`, `/app/rooms`, `/app/staff`)
+
+| Lodge Today at a Glance (Occupancy, ADR, RevPAR & Staff Cash-Up) | Walk-In Front Office POS Desk & Instant QR Check-In |
+| :---: | :---: |
+| ![Executive Lodge Dashboard](Docs/screenshots/lodge-dashboard.png) | ![Walk-In Lodge POS Desk](Docs/screenshots/lodge-pos-desk.png) |
+| *Real-time Occupancy %, ADR, RevPAR, arrivals/departures & live shift cash-up per receptionist* | *Overlap-filtered room picker, Cash/MoMo/Bank collection & instant scannable QR stay receipt* |
+
+| Live Room Status & Housekeeping Board | Anti-Leakage Staff & Receptionists (Owner-Only) |
+| :---: | :---: |
+| ![Lodge Room Status Board](Docs/screenshots/lodge-rooms-board.png) | ![Staff and Receptionists RBAC](Docs/screenshots/staff-management.png) |
+| *Available, Checked-In, Checkout Today, Dirty & Maintenance toggles plus rack-rate editing* | *Dedicated receptionist logins blocked from deleting stays, altering receipts, or discounting rates* |
+
+### Theme Studio Playground, Tenant Portal, Live QR Audit & Founder Superadmin
+
+| Interactive Live Theme Studio Playground (`/app/playground`) | Student & Tenant Self-Service Portal (`/tenant/portal`) |
+| :---: | :---: |
+| ![Interactive Theme Playground](Docs/screenshots/interactive-playground.png) | ![Tenant Resident Portal](Docs/screenshots/tenant-portal.png) |
+| *Full zero-DB sandbox with curated palettes, live dark mode & instant workspace preview* | *Allocated space, exact monthly balance, security deposit escrow & MoMo STK checkout* |
+
+| Live Anti-Forgery QR Verification Certificate (`/verify/:token`) | Founder Superadmin 3-Way Command Center (`/admin`) |
+| :---: | :---: |
+| ![Live QR Verification Certificate](Docs/screenshots/qr-verification.png) | ![Superadmin 3-Way Overview](Docs/screenshots/superadmin-overview.png) |
+| *Zero-auth 4/4 live server ledger verification with masked guest/tenant initials & stay dates* | *3-way portfolio split (Boarding, Rentals, Lodges), MRR, ARPU, trial conversion & agent cuts* |
 
 ---
 
