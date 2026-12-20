@@ -2,42 +2,160 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+
+    <!-- Google Search, Browser & Mobile App Favicons (48px multiples + ICO + SVG) -->
+    <link rel="icon" href="/favicon.ico" sizes="48x48" />
+    <link rel="shortcut icon" href="/favicon.ico" />
+    <link rel="icon" type="image/png" sizes="48x48" href="/favicon-48x48.png" />
+    <link rel="icon" type="image/png" sizes="96x96" href="/favicon-96x96.png" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/favicon-192x192.png" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="manifest" href="/site.webmanifest" />
+
     <meta name="theme-color" content="#0A2E22" />
-    <title>PandaStays — Student Housing Management for Zambia</title>
+    <meta name="application-name" content="PandaStays" />
+    <meta name="apple-mobile-web-app-title" content="PandaStays" />
+    <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1" />
+
+    <!-- Core SEO, Ownership & Founder Attribution -->
+    <title>PandaStays — Property, Boarding House &amp; Lodge Operations Software for Zambia</title>
     <meta
       name="description"
-      content="Manage boarding houses across Zambia with bed-level floorplans, MTN MoMo, Airtel Money & Zamtel rent collection, QR-verified receipts, and a dedicated Student Resident Portal. First month free."
+      content="PandaStays by Zakir Motala is Zambia's property, boarding house, rental unit, and Executive Lodge POS operating system with MTN MoMo, Airtel Money &amp; Cash ledgers, anti-leakage shift cash-ups, and QR-verified receipts. First month free."
     />
+    <meta
+      name="keywords"
+      content="PandaStays, Panda Stays, Zakir Motala, boarding house management Zambia, rental property software Zambia, lodge POS Zambia, student housing Zambia, MTN MoMo rent collection, Airtel Money rent, QR rent receipts, Lusaka, Kitwe, Ndola"
+    />
+    <meta name="author" content="Zakir Motala" />
+    <meta name="creator" content="Zakir Motala" />
+    <meta name="owner" content="Zakir Motala" />
+    <meta name="publisher" content="PandaStays" />
+    <meta name="copyright" content="© 2026 PandaStays — Created by Zakir Motala. All rights reserved." />
     <link rel="canonical" href="https://pandastays.net/" />
 
     <!-- Open Graph / WhatsApp / Facebook / LinkedIn Link Preview -->
     <meta property="og:type" content="website" />
+    <meta property="og:locale" content="en_ZM" />
     <meta property="og:site_name" content="PandaStays" />
     <meta property="og:url" content="https://pandastays.net/" />
-    <meta property="og:title" content="PandaStays — Student Housing Management for Zambia" />
+    <meta property="og:title" content="PandaStays — Property, Boarding House &amp; Lodge Operations Software for Zambia" />
     <meta
       property="og:description"
-      content="Bed-level floorplans, MTN MoMo, Airtel Money & Zamtel rent collection, QR-verified receipts, and a dedicated Student Resident Portal. First month free."
+      content="Built by Zakir Motala for Zambia: bed-level boarding house floorplans, whole-unit rentals, Executive Lodge POS with anti-leakage shift cash-ups, MoMo &amp; Cash ledgers, and QR-verified receipts."
     />
     <meta property="og:image" content="https://pandastays.net/og-image.jpg" />
     <meta property="og:image:secure_url" content="https://pandastays.net/og-image.jpg" />
     <meta property="og:image:type" content="image/jpeg" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
-    <meta property="og:image:alt" content="PandaStays — Boarding House Operating System for Zambia" />
+    <meta property="og:image:alt" content="PandaStays by Zakir Motala — Boarding House, Rental Unit &amp; Lodge POS Operating System for Zambia" />
 
     <!-- X / Twitter Card Preview -->
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:url" content="https://pandastays.net/" />
-    <meta name="twitter:title" content="PandaStays — Student Housing Management for Zambia" />
+    <meta name="twitter:title" content="PandaStays — Property, Boarding House &amp; Lodge Operations Software" />
     <meta
       name="twitter:description"
-      content="Bed-level floorplans, MTN MoMo, Airtel Money & Zamtel rent collection, QR-verified receipts, and a dedicated Student Resident Portal. First month free."
+      content="Created by Zakir Motala. Manage boarding houses, standalone rentals, and nightly lodges in Zambia with MoMo &amp; Cash ledgers, shift cash-ups, and QR receipts."
     />
     <meta name="twitter:image" content="https://pandastays.net/og-image.jpg" />
+
+    <!-- Google Rich Results Structured Data (Organization Logo, Founder Zakir Motala & SoftwareApplication) -->
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "Person",
+            "@id": "https://pandastays.net/#founder",
+            "name": "Zakir Motala",
+            "jobTitle": "Founder & Software Engineer",
+            "email": "mailto:zakir@pandastays.net",
+            "url": "https://pandastays.net/",
+            "sameAs": [
+              "https://github.com/Zakir176"
+            ]
+          },
+          {
+            "@type": "Organization",
+            "@id": "https://pandastays.net/#organization",
+            "name": "PandaStays",
+            "alternateName": ["Panda Stays", "PandaStays Zambia"],
+            "url": "https://pandastays.net/",
+            "logo": {
+              "@type": "ImageObject",
+              "@id": "https://pandastays.net/#logo",
+              "url": "https://pandastays.net/logo-512.png",
+              "contentUrl": "https://pandastays.net/logo-512.png",
+              "width": 512,
+              "height": 512,
+              "caption": "PandaStays Official Logo"
+            },
+            "image": "https://pandastays.net/logo-512.png",
+            "founder": {
+              "@id": "https://pandastays.net/#founder"
+            },
+            "email": "support@pandastays.net",
+            "areaServed": {
+              "@type": "Country",
+              "name": "Zambia"
+            },
+            "contactPoint": {
+              "@type": "ContactPoint",
+              "email": "support@pandastays.net",
+              "contactType": "customer support",
+              "areaServed": "ZM",
+              "availableLanguage": ["English"]
+            }
+          },
+          {
+            "@type": "WebSite",
+            "@id": "https://pandastays.net/#website",
+            "url": "https://pandastays.net/",
+            "name": "PandaStays",
+            "alternateName": "Panda Stays",
+            "description": "Property, Boarding House, Rental Unit & Executive Lodge POS Operations Software for Zambia. Created by Zakir Motala.",
+            "publisher": {
+              "@id": "https://pandastays.net/#organization"
+            },
+            "creator": {
+              "@id": "https://pandastays.net/#founder"
+            },
+            "inLanguage": "en-ZM"
+          },
+          {
+            "@type": "SoftwareApplication",
+            "@id": "https://pandastays.net/#software",
+            "name": "PandaStays",
+            "applicationCategory": "BusinessApplication",
+            "operatingSystem": "Web, iOS, Android",
+            "url": "https://pandastays.net/",
+            "image": "https://pandastays.net/logo-512.png",
+            "screenshot": "https://pandastays.net/og-image.jpg",
+            "author": {
+              "@id": "https://pandastays.net/#founder"
+            },
+            "creator": {
+              "@id": "https://pandastays.net/#founder"
+            },
+            "publisher": {
+              "@id": "https://pandastays.net/#organization"
+            },
+            "offers": {
+              "@type": "AggregateOffer",
+              "priceCurrency": "ZMW",
+              "lowPrice": "120",
+              "highPrice": "750",
+              "offerCount": "8"
+            }
+          }
+        ]
+      }
+    </script>
+
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
