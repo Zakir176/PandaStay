@@ -23,6 +23,7 @@ import { resolveGuardRedirect } from '../src/router/guard.js'
 import { getPropertyTerms, isHospitalityProperty, normalizePropertyType } from '../src/lib/propertyTerminology.js'
 import { maskNameToInitials, buildVerifiedReceiptPayload } from '../server/routes/receipts.js'
 import { searchWorkspace, buildLiveNotifications } from '../src/lib/workspaceSearchAndAlerts.js'
+import { computeLodgeCompoundLayout, resolveBuildingStyle } from '../src/lib/lodgeMapLayout.js'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const read = (p) => fs.readFileSync(path.join(root, p), 'utf8')
@@ -270,6 +271,41 @@ assert(hospAlerts.some(a => a.id === 'hospitality-departures-today') && hospAler
 
 const adminRouteSrc = read('server/routes/admin.js')
 assert(adminRouteSrc.includes('hospitalityProps') && adminRouteSrc.includes('hospitalityGmvThisMonth'), 'Superadmin /api/admin/overview & /landlords include 3-way hospitality split and stay GMV')
+
+// ── 7. Interactive Isometric Lodge Compound Map Layout ──
+console.log('\n--- 7. Interactive Isometric Lodge Compound Map ---')
+assert(resolveBuildingStyle('Chalet') === 'chalet', 'resolveBuildingStyle maps Chalet -> chalet')
+assert(resolveBuildingStyle('Executive') === 'suite' && resolveBuildingStyle('Suite') === 'suite', 'resolveBuildingStyle maps Suite/Executive -> suite')
+assert(resolveBuildingStyle('Apartment') === 'apartment', 'resolveBuildingStyle maps Apartment -> apartment')
+assert(resolveBuildingStyle('Standard') === 'cottage', 'resolveBuildingStyle maps Standard -> cottage')
+
+const sixRoomsLayout = computeLodgeCompoundLayout([
+  { id: '1', room_number: 'Chalet 1', room_category: 'Chalet' },
+  { id: '2', room_number: 'Chalet 2', room_category: 'Chalet' },
+  { id: '3', room_number: 'Suite A', room_category: 'Suite' },
+  { id: '4', room_number: 'Room 101', room_category: 'Standard' },
+  { id: '5', room_number: 'Apt 1', room_category: 'Apartment' },
+  { id: '6', room_number: 'Chalet 3', room_category: 'Chalet' }
+])
+assert(sixRoomsLayout.nodes.length === 6, 'computeLodgeCompoundLayout plots all 6 rooms cleanly')
+assert(sixRoomsLayout.paths.length === 7, 'computeLodgeCompoundLayout connects Main Reception spine + 6 room spurs')
+const minPairDist = (() => {
+  let min = Infinity
+  for (let i = 0; i < sixRoomsLayout.nodes.length; i++) {
+    for (let j = i + 1; j < sixRoomsLayout.nodes.length; j++) {
+      const a = sixRoomsLayout.nodes[i]
+      const b = sixRoomsLayout.nodes[j]
+      min = Math.min(min, Math.hypot(a.x - b.x, a.y - b.y))
+    }
+  }
+  return min
+})()
+assert(minPairDist >= 120, `All isometric buildings keep generous spacing (min=${Math.round(minPairDist)}px >= 120px)`)
+const largeLayout = computeLodgeCompoundLayout(Array.from({ length: 16 }, (_, i) => ({ id: `r-${i}`, room_number: `${101 + i}`, room_category: 'Standard' })))
+assert(largeLayout.nodes.length === 16 && largeLayout.viewBox.height > sixRoomsLayout.viewBox.height, 'Compound canvas scales height dynamically for 16+ room lodges')
+
+const roomsBoardSrc = read('src/views/LodgeRoomsBoard.vue')
+assert(roomsBoardSrc.includes('LodgeCompoundMap') && roomsBoardSrc.includes("viewMode = ref('map')"), 'LodgeRoomsBoard defaults to Interactive Isometric Compound Map with Grid toggle')
 
 console.log(`\nSummary: ${passed} Passed, ${failed} Failed`)
 process.exit(failed > 0 ? 1 : 0)
