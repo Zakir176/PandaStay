@@ -119,15 +119,15 @@ const handleMarkClean = async (room) => {
           <div class="flex flex-wrap items-center gap-2">
             <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-primary-accent/20 text-primary-accent text-[11px] font-bold uppercase tracking-wider">
               <span class="w-1.5 h-1.5 rounded-full bg-primary-accent animate-pulse"></span>
-              Executive Suite • Lodge POS
+              Owner Executive Dashboard • Lodge Admin
             </span>
             <span class="font-data-mono text-xs text-white/70">{{ todayKey }} • {{ currentTime }}</span>
           </div>
           <h1 class="text-xl sm:text-2xl font-extrabold tracking-tight">
-            {{ state.currentProperty?.name || 'Lodge Operations' }} — Today at a Glance
+            {{ state.currentProperty?.name || 'Lodge Operations' }} — Executive Overview
           </h1>
           <p class="text-xs sm:text-sm text-white/75 max-w-2xl">
-            Live occupancy, ADR, RevPAR, arrivals/departures, and anti-leakage receptionist shift cash-up.
+            Private owner command center: live occupancy, ADR, RevPAR, arrivals/departures, and anti-leakage receptionist shift cash-up.
           </p>
         </div>
 
@@ -160,10 +160,18 @@ const handleMarkClean = async (room) => {
         </div>
       </div>
 
-      <!-- 4 Core Hospitality KPIs inside Hero -->
+      <!-- 4 Core Hospitality Clickable KPIs inside Hero -->
       <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 mt-5 pt-5 border-t border-white/12">
-        <div class="p-3.5 rounded-2xl bg-white/8 border border-white/10">
-          <p class="text-[11px] font-bold uppercase tracking-wider text-white/65">Occupancy Tonight</p>
+        <button
+          type="button"
+          @click="router.push('/app/rooms')"
+          class="group text-left p-3.5 rounded-2xl bg-white/8 hover:bg-white/15 border border-white/10 hover:border-white/25 transition-all hover:-translate-y-0.5 cursor-pointer"
+          title="Open 2.5D Room Status Board"
+        >
+          <div class="flex items-center justify-between gap-2">
+            <p class="text-[11px] font-bold uppercase tracking-wider text-white/65">Occupancy Tonight</p>
+            <span class="material-symbols-outlined text-[15px] text-white/45 group-hover:text-primary-accent transition-colors">north_east</span>
+          </div>
           <div class="flex items-baseline gap-2 mt-1">
             <span class="text-2xl sm:text-3xl font-extrabold font-data-mono text-primary-accent">
               <AnimatedNumber :value="kpis.occupancyRate" suffix="%" />
@@ -172,33 +180,57 @@ const handleMarkClean = async (room) => {
               {{ kpis.occupiedRooms }}/{{ kpis.totalRooms }} rooms
             </span>
           </div>
-        </div>
+        </button>
 
-        <div class="p-3.5 rounded-2xl bg-white/8 border border-white/10">
-          <p class="text-[11px] font-bold uppercase tracking-wider text-white/65">ADR (Avg Daily Rate)</p>
+        <button
+          type="button"
+          @click="router.push('/app/pos')"
+          class="group text-left p-3.5 rounded-2xl bg-white/8 hover:bg-white/15 border border-white/10 hover:border-white/25 transition-all hover:-translate-y-0.5 cursor-pointer"
+          title="Open Front Office POS Desk"
+        >
+          <div class="flex items-center justify-between gap-2">
+            <p class="text-[11px] font-bold uppercase tracking-wider text-white/65">ADR (Avg Daily Rate)</p>
+            <span class="material-symbols-outlined text-[15px] text-white/45 group-hover:text-primary-accent transition-colors">north_east</span>
+          </div>
           <p class="text-2xl sm:text-3xl font-extrabold font-data-mono mt-1">
             {{ formatCurrency(kpis.adr) }}
           </p>
           <p class="text-[11px] text-white/60 mt-0.5">Per occupied room tonight</p>
-        </div>
+        </button>
 
-        <div class="p-3.5 rounded-2xl bg-white/8 border border-white/10">
-          <p class="text-[11px] font-bold uppercase tracking-wider text-white/65">RevPAR</p>
+        <button
+          type="button"
+          @click="router.push('/app/financials')"
+          class="group text-left p-3.5 rounded-2xl bg-white/8 hover:bg-white/15 border border-white/10 hover:border-white/25 transition-all hover:-translate-y-0.5 cursor-pointer"
+          title="View Revenue & Daily Cash-Up Ledger"
+        >
+          <div class="flex items-center justify-between gap-2">
+            <p class="text-[11px] font-bold uppercase tracking-wider text-white/65">RevPAR</p>
+            <span class="material-symbols-outlined text-[15px] text-white/45 group-hover:text-primary-accent transition-colors">north_east</span>
+          </div>
           <p class="text-2xl sm:text-3xl font-extrabold font-data-mono mt-1">
             {{ formatCurrency(kpis.revpar) }}
           </p>
           <p class="text-[11px] text-white/60 mt-0.5">Per available room</p>
-        </div>
+        </button>
 
-        <div class="p-3.5 rounded-2xl bg-white/8 border border-white/10">
-          <p class="text-[11px] font-bold uppercase tracking-wider text-white/65">Collected Today</p>
+        <button
+          type="button"
+          @click="router.push('/app/financials')"
+          class="group text-left p-3.5 rounded-2xl bg-white/8 hover:bg-white/15 border border-white/10 hover:border-white/25 transition-all hover:-translate-y-0.5 cursor-pointer"
+          title="Open Daily Cash-Up & Financial Ledger"
+        >
+          <div class="flex items-center justify-between gap-2">
+            <p class="text-[11px] font-bold uppercase tracking-wider text-white/65">Collected Today</p>
+            <span class="material-symbols-outlined text-[15px] text-white/45 group-hover:text-primary-accent transition-colors">north_east</span>
+          </div>
           <p class="text-2xl sm:text-3xl font-extrabold font-data-mono text-primary-accent mt-1">
             {{ formatCurrency(kpis.totalRevenueToday) }}
           </p>
           <p class="text-[11px] text-white/70 mt-0.5">
             Cash {{ formatCurrency(kpis.cashToday) }} • MoMo {{ formatCurrency(kpis.momoToday) }}
           </p>
-        </div>
+        </button>
       </div>
     </div>
 
@@ -252,26 +284,47 @@ const handleMarkClean = async (room) => {
             </router-link>
           </div>
 
-          <!-- Method Summary Pills -->
+          <!-- Method Summary Clickable Cards -->
           <div class="grid grid-cols-3 gap-2.5 mb-4">
-            <div class="p-3 rounded-2xl bg-surface-dim border border-border-card">
-              <p class="text-[10px] font-bold uppercase tracking-wider text-on-surface-muted">Cash Drawer</p>
+            <button
+              type="button"
+              @click="router.push('/app/financials')"
+              class="group text-left p-3 rounded-2xl bg-surface-dim hover:bg-primary-container/30 border border-border-card hover:border-primary/40 transition-all hover:-translate-y-0.5 cursor-pointer"
+            >
+              <div class="flex items-center justify-between gap-1">
+                <p class="text-[10px] font-bold uppercase tracking-wider text-on-surface-muted">Cash Drawer</p>
+                <span class="material-symbols-outlined text-[13px] text-on-surface-muted group-hover:text-primary transition-colors">north_east</span>
+              </div>
               <p class="text-sm sm:text-base font-extrabold font-data-mono text-on-surface mt-1">
                 {{ formatCurrency(kpis.cashToday) }}
               </p>
-            </div>
-            <div class="p-3 rounded-2xl bg-surface-dim border border-border-card">
-              <p class="text-[10px] font-bold uppercase tracking-wider text-on-surface-muted">Mobile Money</p>
+            </button>
+            <button
+              type="button"
+              @click="router.push('/app/financials')"
+              class="group text-left p-3 rounded-2xl bg-surface-dim hover:bg-primary-container/30 border border-border-card hover:border-primary/40 transition-all hover:-translate-y-0.5 cursor-pointer"
+            >
+              <div class="flex items-center justify-between gap-1">
+                <p class="text-[10px] font-bold uppercase tracking-wider text-on-surface-muted">Mobile Money</p>
+                <span class="material-symbols-outlined text-[13px] text-on-surface-muted group-hover:text-primary transition-colors">north_east</span>
+              </div>
               <p class="text-sm sm:text-base font-extrabold font-data-mono text-primary mt-1">
                 {{ formatCurrency(kpis.momoToday) }}
               </p>
-            </div>
-            <div class="p-3 rounded-2xl bg-surface-dim border border-border-card">
-              <p class="text-[10px] font-bold uppercase tracking-wider text-on-surface-muted">Bank / Card</p>
+            </button>
+            <button
+              type="button"
+              @click="router.push('/app/financials')"
+              class="group text-left p-3 rounded-2xl bg-surface-dim hover:bg-primary-container/30 border border-border-card hover:border-primary/40 transition-all hover:-translate-y-0.5 cursor-pointer"
+            >
+              <div class="flex items-center justify-between gap-1">
+                <p class="text-[10px] font-bold uppercase tracking-wider text-on-surface-muted">Bank / Card</p>
+                <span class="material-symbols-outlined text-[13px] text-on-surface-muted group-hover:text-primary transition-colors">north_east</span>
+              </div>
               <p class="text-sm sm:text-base font-extrabold font-data-mono text-on-surface mt-1">
                 {{ formatCurrency(kpis.bankCardToday) }}
               </p>
-            </div>
+            </button>
           </div>
 
           <!-- Staff Breakdown Table -->
@@ -405,10 +458,12 @@ const handleMarkClean = async (room) => {
           </div>
 
           <div v-else class="space-y-2.5">
-            <div
+            <button
               v-for="stay in arrivalsToday"
               :key="stay.id"
-              class="p-3 rounded-2xl bg-surface-dim border border-border-card flex items-center justify-between gap-2"
+              type="button"
+              @click="router.push('/app/pos')"
+              class="w-full text-left p-3 rounded-2xl bg-surface-dim hover:bg-primary-container/30 border border-border-card hover:border-primary/40 flex items-center justify-between gap-2 transition-colors cursor-pointer"
             >
               <div class="min-w-0">
                 <p class="text-xs font-bold text-on-surface truncate">{{ stay.guest_name }}</p>
@@ -422,7 +477,7 @@ const handleMarkClean = async (room) => {
               >
                 {{ stay.status.replace('_', ' ') }}
               </span>
-            </div>
+            </button>
           </div>
         </div>
       </div>
