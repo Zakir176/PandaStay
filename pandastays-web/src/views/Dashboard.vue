@@ -2,14 +2,17 @@
 import { ref, computed, onMounted, onUnmounted, defineAsyncComponent } from 'vue'
 import { useRouter } from 'vue-router'
 import { useStore, roomsWithBeds, occupancyStats, topPriorityReport, termProgress } from '../lib/store'
+import { useAuth } from '../lib/auth'
 import { getPropertyTerms } from '../lib/propertyTerminology'
 import { BedGrid, RecordPaymentModal, AssignTenantModal, AnimatedNumber, BentoSkeleton } from '../components'
 import { formatCurrency, getInitials, formatNRC } from '../utils/formatters'
 
 const HospitalityDashboard = defineAsyncComponent(() => import('./HospitalityDashboard.vue'))
+const StaffHospitalityDashboard = defineAsyncComponent(() => import('./StaffHospitalityDashboard.vue'))
 
 const router = useRouter()
 const { state, triggerWhatsAppReminder } = useStore()
+const { currentRole } = useAuth()
 const propertyTerms = computed(() => getPropertyTerms(state.currentProperty))
 
 const isPaymentModalOpen = ref(false)
@@ -119,7 +122,8 @@ const activeRosterTenants = computed(() => {
 </script>
 
 <template>
-  <HospitalityDashboard v-if="!state.isLoading && propertyTerms.isHospitality" />
+  <StaffHospitalityDashboard v-if="!state.isLoading && propertyTerms.isHospitality && currentRole === 'staff'" />
+  <HospitalityDashboard v-else-if="!state.isLoading && propertyTerms.isHospitality" />
   <BentoSkeleton v-else-if="state.isLoading" variant="dashboard" />
   <div v-else class="space-y-6">
     <!-- Live Toast Alert for WhatsApp Reminders -->
@@ -179,7 +183,13 @@ const activeRosterTenants = computed(() => {
     <!-- ==================================================================== -->
     <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
       <!-- 1. Hero Inverted Card: Total Rent Collected -->
-      <div class="card-bento-hero p-5 flex flex-col justify-between group animate-bento-in">
+      <div
+        @click="router.push('/app/financials')"
+        role="button"
+        tabindex="0"
+        @keydown.enter="router.push('/app/financials')"
+        class="card-bento-hero p-5 flex flex-col justify-between group animate-bento-in cursor-pointer hover:-translate-y-0.5 transition-all"
+      >
         <div>
           <div class="flex items-center justify-between text-white/80">
             <span class="text-xs font-bold uppercase tracking-wider">Total Revenue</span>
@@ -202,7 +212,13 @@ const activeRosterTenants = computed(() => {
       </div>
 
       <!-- 2. Standard Bento Card: Occupancy Rate -->
-      <div class="card-bento p-5 flex flex-col justify-between group animate-bento-in animate-delay-1">
+      <div
+        @click="router.push('/app/rooms')"
+        role="button"
+        tabindex="0"
+        @keydown.enter="router.push('/app/rooms')"
+        class="card-bento p-5 flex flex-col justify-between group animate-bento-in animate-delay-1 cursor-pointer hover:-translate-y-0.5"
+      >
         <div>
           <div class="flex items-center justify-between text-on-surface-variant">
             <span class="text-xs font-bold uppercase tracking-wider text-on-surface-muted">Occupancy Rate</span>
@@ -228,7 +244,13 @@ const activeRosterTenants = computed(() => {
       </div>
 
       <!-- 3. Standard Bento Card: Overdue Rent -->
-      <div class="card-bento p-5 flex flex-col justify-between group animate-bento-in animate-delay-2">
+      <div
+        @click="router.push('/app/financials')"
+        role="button"
+        tabindex="0"
+        @keydown.enter="router.push('/app/financials')"
+        class="card-bento p-5 flex flex-col justify-between group animate-bento-in animate-delay-2 cursor-pointer hover:-translate-y-0.5"
+      >
         <div>
           <div class="flex items-center justify-between text-on-surface-variant">
             <span class="text-xs font-bold uppercase tracking-wider text-error">Overdue Balance</span>
@@ -258,7 +280,13 @@ const activeRosterTenants = computed(() => {
       </div>
 
       <!-- 4. Standard Bento Card: Maintenance Reports -->
-      <div class="card-bento p-5 flex flex-col justify-between group animate-bento-in animate-delay-3">
+      <div
+        @click="router.push('/app/maintenance')"
+        role="button"
+        tabindex="0"
+        @keydown.enter="router.push('/app/maintenance')"
+        class="card-bento p-5 flex flex-col justify-between group animate-bento-in animate-delay-3 cursor-pointer hover:-translate-y-0.5"
+      >
         <div>
           <div class="flex items-center justify-between text-on-surface-variant">
             <span class="text-xs font-bold uppercase tracking-wider text-on-surface-muted">Active Repairs</span>
