@@ -1,9 +1,9 @@
 # PandaStays Architecture & Security Specification
 
-**Document Version:** 3.0.0 (Universal Basic Suite + Executive Lodge POS & Unified Baseline Release)  
+**Document Version:** 3.1.0 (Universal Basic Suite + Executive Lodge POS, Owner/Staff Dashboard Isolation & 2.5D Compound Map)  
 **Production Domain:** `https://pandastays.net`  
 **Standard:** C4 Model / ISO 27001 Security Architecture Guidelines  
-**Status:** Production-Hardened (266 Automated Tests Passing)  
+**Status:** Production-Hardened (275 Automated Tests Passing)  
 **Security Classification:** Confidential / Proprietary
 
 ---
@@ -15,7 +15,7 @@ PandaStays is engineered for **Property, Boarding House & Lodge Operations** acr
 ### ADR-1: Universal Property Mode (`boarding_house` | `residential` | `hospitality`)
 One adaptive codebase powers three operational modes via `properties.property_type` and `src/lib/propertyTerminology.js`:
 - **Basic Suite (`boarding_house` | `residential`):** Bed-space and whole-unit inventory anchored to `bed_spaces.id` and `tenancies.id` with FIFO monthly billing (`rent_charges`), utility charges, lease renewals, and deposit escrow.
-- **Executive Suite (`hospitality`):** Nightly Lodges, Guest Houses & Serviced Apartments anchored to `rooms` (`room_category`, `nightly_rate`, `housekeeping_status`) and `stays` with walk-in Front Office POS, overlap prevention, anti-leakage receptionist logins (`property_staff`), daily shift cash-ups, and ADR/RevPAR telemetry.
+- **Executive Suite (`hospitality`):** Nightly Lodges, Guest Houses & Serviced Apartments anchored to `rooms` (`room_category`, `nightly_rate`, `housekeeping_status`) and `stays` with walk-in Front Office POS, overlap prevention, anti-leakage receptionist logins (`property_staff`), **dedicated Owner Executive (`HospitalityDashboard.vue`) vs. Front-Desk Staff (`StaffHospitalityDashboard.vue`) dashboards**, a **2.5D Interactive Isometric Compound Map** (`LodgeCompoundMap.vue` + `lodgeMapLayout.js`), daily shift cash-ups, and ADR/RevPAR telemetry.
 
 ### ADR-2: Cycle-Free PostgreSQL Row-Level Security (RLS) for Kernel-Level Multi-Tenancy
 Multi-tenant isolation is enforced inside PostgreSQL via cycle-free RLS policies backed by `SECURITY DEFINER` scope helper functions (`my_landlord_*_ids()`, `my_tenant_*_ids()`) keyed strictly to `auth.uid()`. Unauthenticated (`anon`) privileges are revoked across all operational tables. Landlords can only query/modify properties, rooms, beds, tenancies, charges, and payments they own; students can only read their own tenancy, property/room metadata, charges, receipts, and reports.
@@ -38,8 +38,11 @@ Platform administration (`/admin/*`) is verified strictly against `public.platfo
 ### ADR-8: Domain-Authenticated Email Infrastructure (Cloudflare + Resend)
 `pandastays.net` DNS is managed on **Cloudflare** (grey-cloud DNS-only CNAMEs for Vercel auto-SSL + Cloudflare Email Routing forwarding `support@pandastays.net` and `zakir@pandastays.net` to a dedicated business inbox). Supabase Auth sends branded HTML confirmation, magic link, and password-reset emails via **Resend Custom SMTP** (`noreply@pandastays.net`, DKIM/SPF verified) — eliminating built-in rate limits and SMTP IP blocks.
 
-### ADR-9: Anti-Leakage Hospitality POS & Unified Tenancy/Stay Ledger
-`public.payments` enforces `((tenancy_id IS NOT NULL)::int + (stay_id IS NOT NULL)::int = 1)` and stamps `recorded_by = auth.uid()` on every server-mediated write (`REVOKE INSERT, UPDATE, DELETE` from `authenticated`). Receptionist logins in `public.property_staff` can check guests in/out and print QR receipts via `/api/stays/*` (`requirePropertyAccess`), while PostgreSQL triggers (`prevent_stay_date_overlap`, `enforce_stay_anti_leakage`), API rack-rate checks, and `guard.js` block double-bookings, discounts below rack rate, stay deletions, or access to `/app/staff` and `/app/settings`.
+### ADR-9: Anti-Leakage Hospitality POS, Owner/Staff Dashboard Isolation & Unified Tenancy/Stay Ledger
+`public.payments` enforces `((tenancy_id IS NOT NULL)::int + (stay_id IS NOT NULL)::int = 1)` and stamps `recorded_by = auth.uid()` on every server-mediated write (`REVOKE INSERT, UPDATE, DELETE` from `authenticated`). Receptionist logins in `public.property_staff` can check guests in/out and print QR receipts via `/api/stays/*` (`requirePropertyAccess`), while PostgreSQL triggers (`prevent_stay_date_overlap`, `enforce_stay_anti_leakage`), API rack-rate checks, `guard.js`, and dedicated UI views (`StaffHospitalityDashboard.vue` + staff-scoped sidebar in `AppLayout.vue`) ensure staff only see operational shift cards and their own receipt count — blocking double-bookings, discounts below rack rate, stay deletions, owner ADR/RevPAR/revenue metrics, multi-staff cash-up tables, or access to `/app/staff` and `/app/settings`.
+
+### ADR-10: Landlord-Gated Interactive Live Playground & Replayable Animated Setup Tutorial
+The zero-DB Interactive Playground (`/app/playground`) is gated behind `meta: { role: 'landlord' }` (launched from **Settings → Workspace Appearance & Color Themes**, with `/playground` redirecting to `/app/playground`). It auto-plays a 5-step animated interactive tutorial (`PlaygroundTutorialModal.vue`) on first setup via `localStorage` (`pandastays_playground_tutorial_seen`), includes a persistent `?` replay button in the command ribbon, and uses responsive drawer/grid breakpoints for small PCs (`1024px–1366px`) and mobile screens.
 
 ---
 
@@ -116,7 +119,7 @@ Live databases **only** apply sequential files from `pandastays-web/supabase/mig
 | **Phase 2 (Billing & Ops)** | Monthly `rent_charges` FIFO allocation, off-by-one due-date verification, failed/pending isolation, tenant-paid fee display, one-tap `wa.me` reminders + `reminder_log`, persistent bed reservations. | `npm run test:billing` (26 checks) |
 | **Superadmin Command Center** | Database-verified `platform_admins`, `/api/admin/*`, Bronze–Platinum tiers, landlord hold enforcement (`guard.js` + `requireLandlord`), Student Safety Shield, subscription ledger + CSV export, `needs_review` radar, immutable `admin_audit_log`. | `npm run test:superadmin` (28 checks) |
 | **Track 3 (Leases, Escrow & Perf)** | Pure-tested lease renewal/end math, dynamic semesters, real deposit escrow & deduction persistence, lazy-loaded Vue route chunks, live RLS lockdown & `on_auth_user_created` signup trigger. | `npm run test:leases` (35 checks) |
-| **Universal Mode, Referrals & Studio** | Boarding vs Residential modes, 10-province cascading Zambia picker, 15% × 3-month Sales Agent tracking, optional utility billing, tenant CRUD/vacate, `/app/playground` Theme Studio. | `npm run test:workflows` (26 checks) |
-| **Executive Suite (Lodge POS)** | Hospitality mode (`property_type = 'hospitality'`), date-overlap & anti-leakage triggers, `/api/stays/*`, receptionist RBAC (`/app/pos`), ADR/RevPAR/staff cash-up math, dual tenancy+stay QR verification PII masking, `⌘K` hospitality search & 3-way Superadmin split. | `npm run test:hospitality` (60 checks) |
+| **Universal Mode, Referrals & Studio** | Boarding vs Residential modes, 10-province cascading Zambia picker, 15% × 3-month Sales Agent tracking, optional utility billing, tenant CRUD/vacate, landlord-gated `/app/playground` Theme Studio + animated setup tutorial & `?` replay button. | `npm run test:workflows` (26 checks) |
+| **Executive Suite (Lodge POS & Isometric Map)** | Hospitality mode (`property_type = 'hospitality'`), date-overlap & anti-leakage triggers, `/api/stays/*`, receptionist RBAC (`/app/pos`), dedicated Owner Executive vs. Front-Desk Staff dashboards + clickable KPIs, 2.5D Isometric Compound Map (`lodgeMapLayout.js`), ADR/RevPAR/staff cash-up math, dual tenancy+stay QR verification PII masking, `⌘K` hospitality search & 3-way Superadmin split. | `npm run test:hospitality` (69 checks) |
 
-**Total Automated Regression Coverage:** **266 / 266 checks passing** via `npm test` and enforced in GitHub Actions (`.github/workflows/ci.yml` on Node 22).
+**Total Automated Regression Coverage:** **275 / 275 checks passing** via `npm test` and enforced in GitHub Actions (`.github/workflows/ci.yml` on Node 22).
