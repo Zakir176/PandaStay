@@ -135,8 +135,15 @@ const isStaffUser = computed(() => currentRole.value === 'staff')
 
 const managementNav = computed(() => {
   if (propertyTerms.value.isHospitality) {
+    if (isStaffUser.value) {
+      return [
+        { name: 'Front Desk Home', path: '/app', icon: 'grid_view' },
+        { name: 'Front Office POS Desk', path: '/app/pos', icon: 'point_of_sale' },
+        { name: 'Room Status Board', path: '/app/rooms', icon: 'meeting_room' }
+      ]
+    }
     return [
-      { name: 'Today at a Glance', path: '/app', icon: 'grid_view' },
+      { name: 'Owner Executive', path: '/app', icon: 'grid_view' },
       { name: 'Front Office POS Desk', path: '/app/pos', icon: 'point_of_sale' },
       { name: 'Room Status Board', path: '/app/rooms', icon: 'meeting_room' },
       { name: 'Daily Cash-Up & Ledger', path: '/app/financials', icon: 'receipt_long' }
