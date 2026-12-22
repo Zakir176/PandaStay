@@ -131,9 +131,10 @@ PandaStays enforces database-verified role separation across **Platform Superadm
 
 ### 🏨 Executive Suite — Lodge & Guest House POS (`/app/pos`, `/app/rooms`, `/app/staff`)
 - **Walk-In Front Office POS (`/app/pos`):** Pick check-in/out dates → live overlap-filtered room picker → capture guest name, phone & NRC/Passport → collect Cash, Bank Transfer, Card, or MoMo → print a live scannable QR stay receipt immediately.
-- **Anti-Leakage Receptionist Logins (`/app/staff`, Owner-Only):** Authorize receptionists and managers in `public.property_staff`. Receptionists land straight on `/app/pos`, can check guests in/out and issue QR receipts, and are blocked at both router and PostgreSQL trigger/RLS level from deleting stays, altering payments, discounting below rack rate, or opening `/app/settings` or `/app/staff`.
-- **Today at a Glance & Live Room Board (`/app`, `/app/rooms`):** Real-time **Occupancy %**, **ADR**, **RevPAR**, Today's Arrivals & Departures, 1-click housekeeping toggles (`Clean` / `Occupied` / `Dirty` / `Maintenance`), and **Daily Shift Cash-Up by Staff & Channel** inside `/app/financials`.
-- **Interactive Theme Playground (`/app/playground`):** Full-screen zero-DB customization studio allowing landlords to experiment with colors, surfaces, fonts, and live previews safely.
+- **Dedicated Owner Executive vs. Front-Desk Staff Dashboards (`/app`):** Lodge owners see a private **Owner Executive Dashboard** (`HospitalityDashboard.vue`) with clickable KPI cards (**Occupancy Tonight**, **ADR**, **RevPAR**, **Collected Today**), clickable payment-method breakdown cards, and the multi-staff **Daily Shift Cash-Up** table. Staff/receptionists automatically land on their own **Front-Desk Shift Workspace** (`StaffHospitalityDashboard.vue`) showing only operational shift cards (**Available Rooms**, **Occupied Tonight**, **Dirty Rooms**, **My Shift Receipts** count), Departures, Arrivals, and Housekeeping — with zero exposure to owner financials, ADR/RevPAR, or other staff members' totals.
+- **Anti-Leakage Receptionist Logins (`/app/staff`, Owner-Only):** Authorize receptionists and managers in `public.property_staff`. Receptionists can check guests in/out and issue QR receipts, and are blocked at both router/sidebar and PostgreSQL trigger/RLS level from deleting stays, altering payments, discounting below rack rate, or opening `/app/settings` or `/app/staff`.
+- **2.5D Interactive Isometric Compound Map & Room Board (`/app/rooms`):** Visualizes the entire lodge compound as an interactive isometric map (`LodgeCompoundMap.vue` + `lodgeMapLayout.js`) with Main Reception spine, distinct building styles (`Chalet`, `Suite`, `Apartment`, `Cottage`), live occupancy/housekeeping badges (`Clean` / `Occupied` / `Dirty` / `Maintenance`), and a classic Grid toggle.
+- **Interactive Live Theme Playground & Animated Tutorial (`/app/playground`):** Landlord-gated zero-DB customization sandbox launched from **Settings → Workspace Appearance & Color Themes**, featuring an auto-playing 5-step animated interactive setup tutorial (`PlaygroundTutorialModal.vue`), a persistent `?` button to replay anytime, live WCAG contrast checks, and responsive layouts across small PCs and mobile screens.
 
 ### 🎓 Student & Tenant Resident Portal (`/tenant`)
 - **Live Rent Balance & Due Dates:** Assigned room/bed details, balance due, overdue status, and live **Check Status** refresh on `/account-pending` if waiting for landlord assignment.
@@ -146,38 +147,39 @@ PandaStays enforces database-verified role separation across **Platform Superadm
 
 ```
 PandaStay/
-├── .github/workflows/ci.yml           # Node 22 CI pipeline (180 automated tests + Vite build)
+├── .github/workflows/ci.yml           # Node 22 CI pipeline (275 automated tests + Vite build)
 ├── Docs/
-│   ├── API.md                         # REST API, Webhook, Cron & /api/admin/* Reference (v2.1)
-│   ├── ARCHITECTURE.md                # ADRs, Tri-Portal Topology, RLS Matrix & Audit History (v2.1)
-│   ├── SRS.md                         # IEEE-830 Software Requirements Specification
+│   ├── API.md                         # REST API, Webhook, Cron & /api/admin/* Reference (v3.0)
+│   ├── ARCHITECTURE.md                # ADRs, Tri-Portal Topology, RLS Matrix & Audit History (v3.1)
+│   ├── SRS.md                         # IEEE-830 Software Requirements Specification (v3.1)
 │   └── screenshots/                   # Application screenshots for README
 ├── Design.md                          # Tactile Bento Grid Design System & Tokens
-├── PandaStays-Price-List.pdf          # Branded pure-vector A4 customer price list (ZMW)
+├── PandaStays-Price-List.pdf          # Branded pure-vector A4 customer price list (Boarding ZMW)
+├── PandaStays-Residential-Price-List.pdf # Branded pure-vector A4 price list (Residential Houses/Flats)
 ├── pandastays-web/
 │   ├── api/
 │   │   └── index.js                   # Vercel Serverless entry point (bodyParser: false for HMAC)
 │   ├── server/                        # Express 5 API Gateway
 │   │   ├── config/supabase.js         # Service-role & auth Supabase clients
-│   │   ├── middleware/auth.js         # requireUser, requireLandlord (hold check), requireSuperAdmin
-│   │   ├── routes/                    # payments.js, webhooks.js, receipts.js, admin.js
+│   │   ├── middleware/auth.js         # requireUser, requireLandlord (hold check), requirePropertyAccess, requireSuperAdmin
+│   │   ├── routes/                    # payments.js, stays.js, webhooks.js, receipts.js, admin.js
 │   │   ├── services/                  # lenco.js, reconciliation.js, alerts.js
-│   │   ├── app.js                     # Serverless-ready Express app (Vercel CORS, /api/health, /api/internal/reconcile)
+│   │   ├── app.js                     # Serverless-ready Express app (Vercel CORS, /api/health, /api/stays, /api/internal/reconcile)
 │   │   └── index.js                   # Standalone Node runner & fail-closed startup (Port 3001)
 │   ├── src/
-│   │   ├── components/                # BedGrid, BedIcon, BentoSkeleton, BrandLogo, CreatePropertyModal, Modals
+│   │   ├── components/                # BedGrid, LodgeCompoundMap, PlaygroundTutorialModal, BentoSkeleton, BrandLogo, CreatePropertyModal, Modals
 │   │   ├── layouts/                   # AppLayout.vue, TenantLayout.vue, AdminLayout.vue
-│   │   ├── lib/                       # auth.js, store.js, billingEngine.js, leaseDepositEngine.js, pricingPlans.js, adminUtils.js, paymentsStatus.js, receiptPrinter.js, theme.js
+│   │   ├── lib/                       # auth.js, store.js, hospitalityEngine.js, lodgeMapLayout.js, playgroundEngine.js, billingEngine.js, leaseDepositEngine.js, pricingPlans.js, receiptPrinter.js, theme.js
 │   │   ├── router/                    # Lazy-loaded Vue Router index.js & pure unit-tested guard.js
-│   │   ├── services/                  # propertyService, tenantService, paymentService, billingService, reportService, adminService
-│   │   └── views/                     # Landing, Legal (/privacy,/terms,/contact), Landlord, Resident, Superadmin, AccountHeld, AccountPending, PublicVerification
+│   │   ├── services/                  # propertyService, tenantService, stayService, paymentService, billingService, reportService, adminService
+│   │   └── views/                     # Landing, Legal, Landlord, HospitalityDashboard, StaffHospitalityDashboard, LodgePosDesk, LodgeRoomsBoard, StaffManagement, InteractivePlayground, Resident, Superadmin, PublicVerification
 │   ├── supabase/
 │   │   ├── migrations/
-│   │   │   └── 20261212_production_baseline.sql  # Consolidated idempotent production baseline
+│   │   │   └── 20261212_production_baseline.sql  # Unified self-contained 16-table production baseline
 │   │   ├── email-templates/           # 4 branded Supabase Auth HTML templates (Confirm, Magic Link, Reset, Change Email)
 │   │   ├── README.md                  # Safe live migration guide & reset warnings
 │   │   └── schema.reset.sql           # DESTRUCTIVE local/throwaway reset only
-│   ├── scripts/                       # 8 automated test suites (180 checks) + pure-vector PDF generator
+│   ├── scripts/                       # 10 automated test suites (275 checks) + pure-vector PDF generators
 │   ├── package.json                   # Node 22.x engine, start/dev/server/build/test scripts
 │   └── vercel.json                    # Full-stack Vercel rewrites (/api/* -> /api/index.js, SPA -> /index.html)
 └── README.md                          # Master repository documentation
