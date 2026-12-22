@@ -18,18 +18,18 @@ pandastays-web/
 │   ├── app.js           # Serverless-ready Express app (Vercel CORS, /api/health, /api/stays, /api/internal/reconcile)
 │   └── index.js         # Standalone runner & fail-closed startup (Port 3001)
 ├── src/
-│   ├── components/      # BedGrid, BedIcon, BentoSkeleton, BrandLogo, CreatePropertyModal, ReceiptVoucher, Modals
-│   ├── layouts/         # AppLayout (Landlord & Lodge Staff), TenantLayout (Resident), AdminLayout (Superadmin)
-│   ├── lib/             # auth.js, store.js, hospitalityEngine.js, propertyTerminology.js, billingEngine.js, leaseDepositEngine.js, referralEngine.js, playgroundEngine.js, pricingPlans.js, workspaceSearchAndAlerts.js, receiptPrinter.js, theme.js
+│   ├── components/      # BedGrid, LodgeCompoundMap (2.5D isometric), PlaygroundTutorialModal, BentoSkeleton, BrandLogo, CreatePropertyModal, ReceiptVoucher, Modals
+│   ├── layouts/         # AppLayout (Owner Executive vs. Front-Desk Staff), TenantLayout (Resident), AdminLayout (Superadmin)
+│   ├── lib/             # auth.js, store.js, hospitalityEngine.js, lodgeMapLayout.js, propertyTerminology.js, billingEngine.js, leaseDepositEngine.js, referralEngine.js, playgroundEngine.js, pricingPlans.js, workspaceSearchAndAlerts.js, receiptPrinter.js, theme.js
 │   ├── router/          # Lazy-loaded Vue Router & pure unit-tested guard.js (role + staff RBAC + account hold isolation)
 │   ├── services/        # propertyService, tenantService, stayService, paymentService, billingService, reportService, adminService
 │   ├── utils/           # ZMW formatting, NRC/phone helpers
-│   └── views/           # Landing, Legal, Landlord (/app), Executive Lodge POS (/app/pos, /app/staff, HospitalityDashboard, LodgeRoomsBoard), Theme Playground (/app/playground), Resident (/tenant), Superadmin (/admin), /verify/:id
+│   └── views/           # Landing, Legal, Landlord (/app), Executive Lodge POS (HospitalityDashboard, StaffHospitalityDashboard, LodgePosDesk, LodgeRoomsBoard, StaffManagement), Theme Playground (/app/playground), Resident (/tenant), Superadmin (/admin), /verify/:id
 ├── supabase/
 │   ├── migrations/      # Single unified self-contained 20261212_production_baseline.sql (all 16 tables + RLS)
 │   ├── email-templates/ # 4 branded Supabase Auth HTML email templates
 │   └── schema.reset.sql # DESTRUCTIVE local/throwaway reset only (never run on live DB)
-└── scripts/             # 266 automated tests (10 suites) + pure-vector PDF price list generator
+└── scripts/             # 275 automated tests (10 suites) + pure-vector PDF price list generators
 ```
 
 ---
@@ -57,7 +57,7 @@ npm run preview
 node scripts/generate-price-list-pdf.mjs
 ```
 
-### Automated Test Suites (266 Checks)
+### Automated Test Suites (275 Checks)
 ```bash
 npm test                  # Runs all 10 automated verification suites below
 npm run test:security     # Fail-closed startup, HMAC-SHA512 webhooks, receipt status, baseline SQL
@@ -83,8 +83,8 @@ npm run test:roles      # Live role isolation check
 
 ## 📚 Documentation Links
 - [Master Repository README](../README.md)
-- [Software Requirements Specification (SRS)](../Docs/SRS.md)
-- [API & Webhook Specification (v2.1)](../Docs/API.md)
-- [Architecture & Security Specification (v2.1)](../Docs/ARCHITECTURE.md)
+- [Software Requirements Specification (SRS v3.1)](../Docs/SRS.md)
+- [API & Webhook Specification (v3.0)](../Docs/API.md)
+- [Architecture & Security Specification (v3.1)](../Docs/ARCHITECTURE.md)
 - [Supabase Migration & Email Templates Guide](supabase/README.md)
 - [Tactile Bento Design System](../Design.md)
