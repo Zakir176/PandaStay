@@ -1,7 +1,7 @@
 <script setup>
-import { ref, computed, onMounted, onUnmounted } from 'vue'
+import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
-import { RecordPaymentModal, AuthModal, CreatePropertyModal, BrandLogo } from '../components'
+import { RecordPaymentModal, AuthModal, CreatePropertyModal, BrandLogo, TourGuide } from '../components'
 import { getInitials } from '../utils/formatters'
 import { useAuth, initAuth } from '../lib/auth'
 import { useStore } from '../lib/store'
@@ -9,6 +9,12 @@ import { usePaymentGatewayStatus } from '../lib/paymentsStatus'
 import { currentAccent, applyTheme, restoreSavedTheme, ACCENT_THEMES } from '../lib/theme'
 import { searchWorkspace, buildLiveNotifications } from '../lib/workspaceSearchAndAlerts'
 import { getPropertyTerms } from '../lib/propertyTerminology'
+import {
+  tourState,
+  startOnboardingTour,
+  resolveTourKey,
+  hasCompletedTour
+} from '../lib/tourGuide'
 
 const router = useRouter()
 const { userProfile, currentRole, staffRole, signOut } = useAuth()
@@ -130,6 +136,65 @@ const handleSignOut = async () => {
   await signOut()
 }
 
+const launchUserGuide = () => {
+  isMobileMenuOpen.value = false
+  isProfileDropdownOpen.value = false
+  if (isSidebarCollapsed.value) {
+    isSidebarCollapsed.value = false
+  }
+  startOnboardingTour({
+    userId: userProfile.value?.id || '',
+    role: currentRole.value || 'landlord',
+    propertyType: state.currentProperty?.property_type || 'boarding_house',
+    propertyName: state.currentProperty?.name || ''
+  })
+}
+
+// Keep mobile drawer & desktop sidebar synchronized when TourGuide spotlights sidebar targets
+watch(
+  () => tourState.sidebarOpen,
+  (open) => {
+    if (!tourState.active) return
+    if (window.innerWidth < 768) {
+      isMobileMenuOpen.value = open
+    } else if (open && isSidebarCollapsed.value) {
+      isSidebarCollapsed.value = false
+    }
+  }
+)
+
+// Auto-launch the onboarding User Guide once for new accounts after their first property is ready
+let autoTourTimer = null
+watch(
+  () => [
+    state.hasSynced,
+    needsFirstProperty.value,
+    isAddPropertyModalOpen.value,
+    userProfile.value?.id,
+    currentRole.value,
+    state.currentProperty?.id
+  ],
+  ([synced, needsProp, addingProp, uid, role, propId]) => {
+    if (!synced || needsProp || addingProp || !uid || !propId || tourState.active) return
+    const propType = state.currentProperty?.property_type || 'boarding_house'
+    const key = resolveTourKey({ role: role || 'landlord', propertyType: propType })
+    if (hasCompletedTour(uid, key)) return
+
+    if (autoTourTimer) clearTimeout(autoTourTimer)
+    autoTourTimer = setTimeout(() => {
+      if (needsFirstProperty.value || isAddPropertyModalOpen.value || tourState.active) return
+      if (!hasCompletedTour(uid, key)) {
+        launchUserGuide()
+      }
+    }, 900)
+  },
+  { immediate: true }
+)
+
+onUnmounted(() => {
+  if (autoTourTimer) clearTimeout(autoTourTimer)
+})
+
 const propertyTerms = computed(() => getPropertyTerms(state.currentProperty))
 const isStaffUser = computed(() => currentRole.value === 'staff')
 
@@ -172,6 +237,9 @@ const operationsNav = computed(() => {
 
 <template>
   <div class="relative min-h-screen bg-background text-on-surface antialiased flex">
+    <!-- Interactive Spotlight Onboarding User Guide -->
+    <TourGuide />
+
     <!-- Payment Modal Component -->
     <RecordPaymentModal 
       :is-open="isPaymentModalOpen" 
@@ -253,7 +321,7 @@ const operationsNav = computed(() => {
       </div>
 
       <!-- Property Switcher (Multi-Property Portfolio) -->
-      <div v-if="!isSidebarCollapsed" class="relative mb-4 px-1">
+      <div v-if="!isSidebarCollapsed" id="tour-property-switcher" class="relative mb-4 px-1">
         <button
           @click="isPropertyMenuOpen = !isPropertyMenuOpen"
           class="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-surface-dim border border-border-card hover:border-primary/40 transition-colors text-left"
@@ -313,7 +381,7 @@ const operationsNav = computed(() => {
       </div>
 
       <!-- Navigation Sections -->
-      <div class="flex-1 flex flex-col gap-4 overflow-y-auto pr-0.5">
+      <div id="tour-sidebar-nav" class="flex-1 flex flex-col gap-4 overflow-y-auto pr-0.5">
         <!-- Section 1: Management -->
         <div>
           <p 
@@ -393,8 +461,20 @@ const operationsNav = computed(() => {
         </div>
       </div>
 
-      <!-- Docked Bottom Widget: Topographic Lenco MoMo Gateway -->
+      <!-- Docked Bottom Widget: User Guide Replay + Topographic Lenco MoMo Gateway -->
       <div class="mt-auto pt-3 border-t border-border-card space-y-2">
+        <!-- Replay Interactive User Guide (matches AgriSense-AI sidebar footer button) -->
+        <button
+          type="button"
+          @click="launchUserGuide"
+          class="w-full flex items-center justify-center gap-2 py-2 rounded-xl bg-primary-container/60 hover:bg-primary-container border border-primary/20 text-xs font-bold text-primary transition-colors cursor-pointer"
+          :class="isSidebarCollapsed ? 'px-0' : 'px-3'"
+          title="Replay Interactive User Guide"
+        >
+          <span class="material-symbols-outlined text-[17px] shrink-0">help_outline</span>
+          <span v-if="!isSidebarCollapsed" class="truncate">User Guide</span>
+        </button>
+
         <!-- Quick Primary CTA inside mobile drawer -->
         <button
           v-if="propertyTerms.isHospitality"
@@ -556,10 +636,11 @@ const operationsNav = computed(() => {
         </div>
 
         <!-- Right Utility Cluster -->
-        <div class="flex items-center gap-1.5 sm:gap-2.5 md:gap-3 shrink-0">
+        <div id="tour-header-actions" class="flex items-center gap-1.5 sm:gap-2.5 md:gap-3 shrink-0">
           <!-- Primary CTA: Walk-In POS (Hospitality) or Record Payment (Basic Suite) -->
           <button
             v-if="propertyTerms.isHospitality"
+            id="tour-primary-cta"
             @click="router.push('/app/pos')"
             class="btn-pill-primary hidden md:inline-flex text-xs py-1.5 px-3.5"
           >
@@ -568,6 +649,7 @@ const operationsNav = computed(() => {
           </button>
           <button
             v-else
+            id="tour-primary-cta"
             @click="openPaymentModal"
             class="btn-pill-primary hidden md:inline-flex text-xs py-1.5 px-3.5"
           >

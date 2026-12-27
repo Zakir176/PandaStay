@@ -13,6 +13,14 @@ import {
   buildLiveNotifications
 } from '../src/lib/workspaceSearchAndAlerts.js'
 import {
+  resolveTourKey,
+  getTourStorageKey,
+  buildTourSteps,
+  tourState,
+  startOnboardingTour,
+  stopOnboardingTour
+} from '../src/lib/tourGuide.js'
+import {
   normalizePropertyType,
   isResidentialProperty,
   formatNewSpaceLabel,
@@ -599,6 +607,65 @@ test('/app/playground is landlord-gated, linked from Settings.vue appearance, an
   assert.match(playgroundSrc, /PlaygroundTutorialModal/)
   assert.match(playgroundSrc, /pandastays_playground_tutorial_seen/)
   assert.match(playgroundSrc, /replayTutorial/)
+})
+
+test('tourGuide engine builds tailored, RBAC-safe onboarding tours per role & property mode', () => {
+  assert.equal(resolveTourKey({ role: 'landlord', propertyType: 'boarding_house' }), 'boarding_landlord')
+  assert.equal(resolveTourKey({ role: 'landlord', propertyType: 'residential' }), 'residential_landlord')
+  assert.equal(resolveTourKey({ role: 'landlord', propertyType: 'hospitality' }), 'hospitality_owner')
+  assert.equal(resolveTourKey({ role: 'staff', propertyType: 'hospitality' }), 'hospitality_staff')
+  assert.equal(resolveTourKey({ role: 'tenant', propertyType: 'boarding_house' }), 'tenant')
+
+  assert.equal(getTourStorageKey('u-123', 'boarding_landlord'), 'pandastays_onboarded_v1:u-123:boarding_landlord')
+
+  const bhSteps = buildTourSteps({ role: 'landlord', propertyType: 'boarding_house', propertyName: 'Copperbelt House' })
+  assert.ok(bhSteps.length >= 10)
+  assert.equal(bhSteps[0].targetSelector, undefined)
+  assert.ok(bhSteps.some((s) => s.targetSelector === '#tour-sidebar-nav' && s.needsSidebar === true))
+  assert.ok(bhSteps.some((s) => s.route === '/app/rooms' && /Rooms & Bed/i.test(s.title)))
+
+  const resSteps = buildTourSteps({ role: 'landlord', propertyType: 'residential', propertyName: 'Ibex Flats' })
+  assert.ok(resSteps.some((s) => s.route === '/app/rooms' && /Rental Units/i.test(s.title)))
+
+  const hospOwnerSteps = buildTourSteps({ role: 'landlord', propertyType: 'hospitality', propertyName: 'Zambezi Palms' })
+  assert.ok(hospOwnerSteps.some((s) => s.route === '/app/pos'))
+  assert.ok(hospOwnerSteps.some((s) => s.route === '/app/staff'))
+
+  const hospStaffSteps = buildTourSteps({ role: 'staff', propertyType: 'hospitality', propertyName: 'Zambezi Palms' })
+  assert.equal(hospStaffSteps[0].route, '/app/pos')
+  assert.equal(hospStaffSteps.some((s) => s.route === '/app/staff' || s.route === '/app/settings'), false)
+
+  const tenantSteps = buildTourSteps({ role: 'tenant', propertyType: 'boarding_house', propertyName: 'Copperbelt House' })
+  assert.ok(tenantSteps.some((s) => s.targetSelector === '#tour-tenant-nav'))
+  assert.ok(tenantSteps.some((s) => s.route === '/tenant/payments'))
+
+  startOnboardingTour({ userId: 'u-1', role: 'landlord', propertyType: 'hospitality', propertyName: 'Test Lodge' })
+  assert.equal(tourState.active, true)
+  assert.equal(tourState.currentStep, 0)
+  assert.equal(tourState.tourKey, 'hospitality_owner')
+  stopOnboardingTour(false)
+  assert.equal(tourState.active, false)
+})
+
+test('TourGuide.vue is mounted in AppLayout and TenantLayout with spotlight targets and replay controls', () => {
+  const tourSrc = fs.readFileSync(path.join(rootDir, 'src/components/TourGuide.vue'), 'utf8')
+  assert.match(tourSrc, /class="tour-spot"/)
+  assert.match(tourSrc, /class="tour-card/)
+  assert.match(tourSrc, /ArrowRight/)
+  assert.match(tourSrc, /Escape/)
+
+  const appLayoutSrc = fs.readFileSync(path.join(rootDir, 'src/layouts/AppLayout.vue'), 'utf8')
+  assert.match(appLayoutSrc, /<TourGuide\s*\/>/)
+  assert.match(appLayoutSrc, /id="tour-property-switcher"/)
+  assert.match(appLayoutSrc, /id="tour-sidebar-nav"/)
+  assert.match(appLayoutSrc, /id="tour-header-actions"/)
+  assert.match(appLayoutSrc, /launchUserGuide/)
+
+  const tenantLayoutSrc = fs.readFileSync(path.join(rootDir, 'src/layouts/TenantLayout.vue'), 'utf8')
+  assert.match(tenantLayoutSrc, /<TourGuide\s*\/>/)
+  assert.match(tenantLayoutSrc, /id="tour-tenant-nav"/)
+  assert.match(tenantLayoutSrc, /id="tour-tenant-pay"/)
+  assert.match(tenantLayoutSrc, /launchTenantGuide/)
 })
 
 console.log(`\nResult: ${passed} passed, ${failed} failed\n`)

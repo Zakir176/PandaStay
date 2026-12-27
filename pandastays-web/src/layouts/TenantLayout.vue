@@ -1,12 +1,18 @@
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { useAuth, initAuth } from '../lib/auth'
 import { useStore } from '../lib/store'
 import { restoreSavedTheme } from '../lib/theme'
-import { AuthModal } from '../components'
+import { AuthModal, TourGuide } from '../components'
 import { getInitials } from '../utils/formatters'
 import { getPropertyTerms } from '../lib/propertyTerminology'
+import {
+  tourState,
+  startOnboardingTour,
+  resolveTourKey,
+  hasCompletedTour
+} from '../lib/tourGuide'
 
 const router = useRouter()
 const route = useRoute()
@@ -50,6 +56,38 @@ const handleSignOut = async () => {
   router.push('/')
 }
 
+const launchTenantGuide = () => {
+  isProfileDropdownOpen.value = false
+  isMobileMenuOpen.value = false
+  startOnboardingTour({
+    userId: userProfile.value?.id || currentTenant.value?.id || '',
+    role: 'tenant',
+    propertyType: state.currentProperty?.property_type || 'boarding_house',
+    propertyName: state.currentProperty?.name || ''
+  })
+}
+
+let autoTenantTourTimer = null
+watch(
+  () => [state.hasSynced, userProfile.value?.id, currentRole.value],
+  ([synced, uid, role]) => {
+    if (!synced || !uid || role !== 'tenant' || tourState.active) return
+    const key = resolveTourKey({ role: 'tenant' })
+    if (hasCompletedTour(uid, key)) return
+    if (autoTenantTourTimer) clearTimeout(autoTenantTourTimer)
+    autoTenantTourTimer = setTimeout(() => {
+      if (!tourState.active && !hasCompletedTour(uid, key)) {
+        launchTenantGuide()
+      }
+    }, 900)
+  },
+  { immediate: true }
+)
+
+onUnmounted(() => {
+  if (autoTenantTourTimer) clearTimeout(autoTenantTourTimer)
+})
+
 
 
 const propertyTerms = computed(() => getPropertyTerms(state.currentProperty))
@@ -66,6 +104,9 @@ const isActive = (path) => route.path === path
 
 <template>
   <div class="min-h-screen bg-surface-dim/40 flex flex-col text-on-surface">
+    <!-- Interactive Spotlight Onboarding User Guide -->
+    <TourGuide />
+
     <!-- Auth Modal -->
     <AuthModal
       :is-open="isAuthModalOpen"
@@ -96,7 +137,7 @@ const isActive = (path) => route.path === path
         </router-link>
 
         <!-- Center: Primary Nav Tabs (Large Laptop & Desktop) -->
-        <nav class="hidden lg:flex items-center gap-1 bg-surface-dim/70 p-1 rounded-full border border-border-card text-xs xl:text-sm">
+        <nav id="tour-tenant-nav" class="hidden lg:flex items-center gap-1 bg-surface-dim/70 p-1 rounded-full border border-border-card text-xs xl:text-sm">
           <router-link
             v-for="item in navItems"
             :key="item.path"
@@ -113,8 +154,20 @@ const isActive = (path) => route.path === path
 
         <!-- Right: Student Profile & Switcher -->
         <div class="flex items-center gap-2.5">
+          <!-- Replay User Guide Button -->
+          <button
+            type="button"
+            @click="launchTenantGuide"
+            class="w-8 h-8 sm:w-9 sm:h-9 rounded-full border border-border-card bg-surface hover:bg-primary-container hover:text-primary text-on-surface-variant flex items-center justify-center transition-colors cursor-pointer shrink-0"
+            title="Interactive User Guide"
+            aria-label="Open Interactive User Guide"
+          >
+            <span class="material-symbols-outlined text-[18px]">help_outline</span>
+          </button>
+
           <!-- Quick MoMo Pay Button -->
           <router-link
+            id="tour-tenant-pay"
             to="/tenant/checkout"
             class="btn-pill-primary py-1.5 px-3.5 text-sm hidden sm:inline-flex items-center gap-1.5"
           >
@@ -185,6 +238,15 @@ const isActive = (path) => route.path === path
                 <span class="material-symbols-outlined text-[18px] text-primary">handyman</span>
                 <span>Maintenance Tickets</span>
               </router-link>
+
+              <button
+                type="button"
+                @click="launchTenantGuide"
+                class="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-left text-primary hover:bg-primary-container/50 transition-colors cursor-pointer font-semibold"
+              >
+                <span class="material-symbols-outlined text-[18px]">help_outline</span>
+                <span>Interactive User Guide</span>
+              </button>
 
               <div class="border-t border-border-card pt-1">
 
