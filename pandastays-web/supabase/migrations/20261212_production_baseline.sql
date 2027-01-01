@@ -71,7 +71,7 @@ CREATE TABLE IF NOT EXISTS public.landlords (
     created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW() NOT NULL
 );
 
--- 2.2 Properties (Universal + Executive Mode: 'boarding_house', 'residential', 'hospitality')
+-- 2.2 Properties (Universal + Executive Mode: 'boarding_house', 'residential', 'hospitality' + Custom Branding)
 CREATE TABLE IF NOT EXISTS public.properties (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
     landlord_id UUID NOT NULL REFERENCES public.landlords(id) ON DELETE CASCADE,
@@ -79,6 +79,9 @@ CREATE TABLE IF NOT EXISTS public.properties (
     address TEXT NOT NULL,
     property_type TEXT NOT NULL DEFAULT 'boarding_house'
       CHECK (property_type IN ('boarding_house', 'residential', 'hospitality')),
+    logo_url TEXT,
+    use_custom_receipt_logo BOOLEAN NOT NULL DEFAULT true,
+    business_card_config JSONB NOT NULL DEFAULT '{}'::jsonb,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW() NOT NULL
 );
 
@@ -255,6 +258,21 @@ CREATE TABLE IF NOT EXISTS public.sales_agents (
     created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW() NOT NULL
 );
 
+-- 2.14b Sales Agent Commission Payouts (Superadmin MoMo/Bank Payout Audit Ledger)
+CREATE TABLE IF NOT EXISTS public.sales_agent_payouts (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    agent_code TEXT NOT NULL,
+    agent_id UUID REFERENCES public.sales_agents(id) ON DELETE SET NULL,
+    amount NUMERIC(12, 2) NOT NULL CHECK (amount > 0),
+    method VARCHAR(50) NOT NULL DEFAULT 'momo_mtn'
+      CHECK (method IN ('momo_mtn', 'momo_airtel', 'momo_zamtel', 'bank_transfer', 'cash')),
+    reference VARCHAR(120),
+    notes TEXT,
+    paid_at TIMESTAMP WITH TIME ZONE DEFAULT NOW() NOT NULL,
+    recorded_by UUID REFERENCES auth.users(id) ON DELETE SET NULL,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW() NOT NULL
+);
+
 -- 2.15 Property Staff (Executive Suite Anti-Leakage Receptionist & Manager Auth)
 CREATE TABLE IF NOT EXISTS public.property_staff (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
@@ -265,7 +283,7 @@ CREATE TABLE IF NOT EXISTS public.property_staff (
     email VARCHAR(255) NOT NULL,
     phone VARCHAR(50),
     role VARCHAR(24) NOT NULL DEFAULT 'receptionist'
-      CHECK (role IN ('receptionist', 'manager')),
+      CHECK (role IN ('receptionist', 'manager', 'housekeeping')),
     status VARCHAR(24) NOT NULL DEFAULT 'active'
       CHECK (status IN ('active', 'suspended')),
     created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW() NOT NULL,
@@ -338,9 +356,12 @@ ALTER TABLE public.landlords
     )
   );
 
--- 3.2 Properties Universal + Executive Mode guard
+-- 3.2 Properties Universal + Executive Mode & Custom Branding guard
 ALTER TABLE public.properties
-  ADD COLUMN IF NOT EXISTS property_type TEXT NOT NULL DEFAULT 'boarding_house';
+  ADD COLUMN IF NOT EXISTS property_type TEXT NOT NULL DEFAULT 'boarding_house',
+  ADD COLUMN IF NOT EXISTS logo_url TEXT,
+  ADD COLUMN IF NOT EXISTS use_custom_receipt_logo BOOLEAN NOT NULL DEFAULT true,
+  ADD COLUMN IF NOT EXISTS business_card_config JSONB NOT NULL DEFAULT '{}'::jsonb;
 
 DO $$
 DECLARE
@@ -462,6 +483,15 @@ CREATE INDEX IF NOT EXISTS idx_payments_recorded_by ON public.payments (recorded
 CREATE INDEX IF NOT EXISTS idx_property_staff_auth_user ON public.property_staff (auth_user_id);
 CREATE INDEX IF NOT EXISTS idx_property_staff_property ON public.property_staff (property_id);
 CREATE INDEX IF NOT EXISTS idx_property_staff_email_lower ON public.property_staff (LOWER(email));
+
+-- Idempotently widen property_staff_role_check to include locked-down 'housekeeping' role on existing DBs
+DO $$
+BEGIN
+  ALTER TABLE public.property_staff DROP CONSTRAINT IF EXISTS property_staff_role_check;
+  ALTER TABLE public.property_staff
+    ADD CONSTRAINT property_staff_role_check
+    CHECK (role IN ('receptionist', 'manager', 'housekeeping'));
+END $$;
 CREATE INDEX IF NOT EXISTS idx_stays_property_dates ON public.stays (property_id, check_in_date, check_out_date);
 CREATE INDEX IF NOT EXISTS idx_stays_room_status ON public.stays (room_id, status);
 CREATE INDEX IF NOT EXISTS idx_stays_checked_in_by ON public.stays (checked_in_by);
@@ -1054,6 +1084,10 @@ REVOKE ALL ON public.admin_audit_log FROM anon, authenticated;
 REVOKE ALL ON TABLE public.sales_agents FROM anon, authenticated;
 GRANT ALL ON TABLE public.sales_agents TO service_role;
 
+ALTER TABLE public.sales_agent_payouts ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE public.sales_agent_payouts FROM anon, authenticated;
+GRANT ALL ON TABLE public.sales_agent_payouts TO service_role;
+
 -- ==============================================================================
 -- SECTION 7: Executive Suite (Hospitality / Lodge POS) Triggers, Staff Linking & RLS
 -- ==============================================================================
@@ -1171,6 +1205,17 @@ RETURNS SETOF UUID AS $$
     AND l.account_status NOT IN ('on_hold', 'suspended');
 $$ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public;
 
+CREATE OR REPLACE FUNCTION public.my_frontdesk_staff_property_ids()
+RETURNS SETOF UUID AS $$
+  SELECT ps.property_id
+  FROM public.property_staff ps
+  JOIN public.landlords l ON l.id = ps.landlord_id
+  WHERE ps.auth_user_id = auth.uid()
+    AND ps.status = 'active'
+    AND ps.role IN ('receptionist', 'manager')
+    AND l.account_status NOT IN ('on_hold', 'suspended');
+$$ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public;
+
 CREATE OR REPLACE FUNCTION public.my_landlord_stay_ids()
 RETURNS SETOF UUID AS $$
   SELECT s.id
@@ -1183,14 +1228,16 @@ CREATE OR REPLACE FUNCTION public.my_staff_stay_ids()
 RETURNS SETOF UUID AS $$
   SELECT s.id
   FROM public.stays s
-  WHERE s.property_id IN (SELECT public.my_staff_property_ids());
+  WHERE s.property_id IN (SELECT public.my_frontdesk_staff_property_ids());
 $$ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public;
 
 REVOKE ALL ON FUNCTION public.my_staff_property_ids() FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.my_frontdesk_staff_property_ids() FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.my_landlord_stay_ids() FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.my_staff_stay_ids() FROM PUBLIC, anon;
 
 GRANT EXECUTE ON FUNCTION public.my_staff_property_ids() TO authenticated;
+GRANT EXECUTE ON FUNCTION public.my_frontdesk_staff_property_ids() TO authenticated;
 GRANT EXECUTE ON FUNCTION public.my_landlord_stay_ids() TO authenticated;
 GRANT EXECUTE ON FUNCTION public.my_staff_stay_ids() TO authenticated;
 
@@ -1229,18 +1276,19 @@ CREATE POLICY "stays_landlord_all" ON public.stays
   USING (property_id IN (SELECT public.my_landlord_property_ids()))
   WITH CHECK (property_id IN (SELECT public.my_landlord_property_ids()));
 
+-- Housekeeping staff cannot read guest PII on stays or financial ledger rows; only receptionist & manager can
 CREATE POLICY "stays_staff_select" ON public.stays
   FOR SELECT TO authenticated
-  USING (property_id IN (SELECT public.my_staff_property_ids()));
+  USING (property_id IN (SELECT public.my_frontdesk_staff_property_ids()));
 
 CREATE POLICY "stays_staff_insert" ON public.stays
   FOR INSERT TO authenticated
-  WITH CHECK (property_id IN (SELECT public.my_staff_property_ids()));
+  WITH CHECK (property_id IN (SELECT public.my_frontdesk_staff_property_ids()));
 
 CREATE POLICY "stays_staff_update_checkout" ON public.stays
   FOR UPDATE TO authenticated
-  USING (property_id IN (SELECT public.my_staff_property_ids()) AND status IN ('reserved', 'checked_in'))
-  WITH CHECK (property_id IN (SELECT public.my_staff_property_ids()) AND status IN ('checked_in', 'checked_out'));
+  USING (property_id IN (SELECT public.my_frontdesk_staff_property_ids()) AND status IN ('reserved', 'checked_in'))
+  WITH CHECK (property_id IN (SELECT public.my_frontdesk_staff_property_ids()) AND status IN ('checked_in', 'checked_out'));
 
 CREATE POLICY "payments_landlord_select" ON public.payments
   FOR SELECT TO authenticated
