@@ -32,6 +32,7 @@ const Deposits = () => import('../views/Deposits.vue')
 const Tenants = () => import('../views/Tenants.vue')
 const TenantProfile = () => import('../views/TenantProfile.vue')
 const Settings = () => import('../views/Settings.vue')
+const BusinessCardStudio = () => import('../views/BusinessCardStudio.vue')
 const LodgePosDesk = () => import('../views/LodgePosDesk.vue')
 const StaffManagement = () => import('../views/StaffManagement.vue')
 
@@ -212,6 +213,12 @@ const routes = [
         meta: { role: 'landlord', ownerOnly: true }
       },
       {
+        path: 'business-cards',
+        name: 'BusinessCardStudio',
+        component: BusinessCardStudio,
+        meta: { role: 'landlord', ownerOnly: true }
+      },
+      {
         path: 'settings',
         name: 'Settings',
         component: Settings,
@@ -290,13 +297,14 @@ const router = createRouter({
 // Route Navigation Guard: Enforce Real Authentication, Role Isolation & Account Hold
 router.beforeEach(async (to, from, next) => {
   await initAuth()
-  const { currentRole, accountStatus, isAuthenticated } = useAuth()
+  const { currentRole, staffRole, accountStatus, isAuthenticated } = useAuth()
   const requiresRole = to.matched.find(record => record.meta?.role)?.meta?.role
 
   const redirect = resolveGuardRedirect({
     requiresRole,
     isAuthenticated: isAuthenticated.value,
     currentRole: currentRole.value,
+    staffRole: staffRole.value,
     accountStatus: accountStatus.value,
     to
   })

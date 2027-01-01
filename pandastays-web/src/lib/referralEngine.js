@@ -28,12 +28,14 @@ export const buildReferralShareUrl = (code, origin = 'https://pandastays.net') =
 }
 
 /**
- * Computes per-landlord and per-agent commission ledgers using 15% × first 3 paid subscription months.
+ * Computes per-landlord and per-agent commission ledgers using 15% × first 3 paid subscription months,
+ * plus actual recorded MoMo/Bank payouts vs. remaining balance owed per sales agent.
  */
 export const computeAgentCommissions = ({
   agents = [],
   landlords = [],
   subPayments = [],
+  agentPayouts = [],
   defaultRate = AGENT_COMMISSION_RATE,
   defaultMaxMonths = AGENT_COMMISSION_MONTH_CAP
 } = {}) => {
@@ -53,7 +55,8 @@ export const computeAgentCommissions = ({
       max_months: Number.isFinite(Number(a.max_months)) ? Number(a.max_months) : defaultMaxMonths,
       notes: a.notes || '',
       registered: true,
-      landlords: []
+      landlords: [],
+      payouts: []
     })
   }
 
@@ -90,7 +93,8 @@ export const computeAgentCommissions = ({
         max_months: defaultMaxMonths,
         notes: 'Entered at landlord signup before agent was registered',
         registered: false,
-        landlords: []
+        landlords: [],
+        payouts: []
       })
     }
 
@@ -133,13 +137,55 @@ export const computeAgentCommissions = ({
     agent.landlords.push(row)
   }
 
+  // Group recorded commission payouts by normalized agent_code
+  const normalizedPayouts = []
+  for (const po of Array.isArray(agentPayouts) ? agentPayouts : []) {
+    const code = normalizeReferralCode(po?.agent_code)
+    const amt = Number(po?.amount || 0)
+    if (!code || !(amt > 0)) continue
+    if (!agentMap.has(code)) {
+      agentMap.set(code, {
+        id: `unregistered-${code}`,
+        code,
+        name: `Unregistered Code (${code})`,
+        phone: '',
+        email: '',
+        status: 'unregistered',
+        commission_rate: defaultRate,
+        max_months: defaultMaxMonths,
+        notes: 'Payout recorded for unregistered code',
+        registered: false,
+        landlords: [],
+        payouts: []
+      })
+    }
+    const cleanPayout = {
+      id: po.id || `${code}-${po.paid_at || ''}`,
+      agent_code: code,
+      agent_name: agentMap.get(code).name,
+      amount: Number(amt.toFixed(2)),
+      method: po.method || 'momo_mtn',
+      reference: po.reference || '',
+      notes: po.notes || '',
+      paid_at: po.paid_at || po.created_at || null
+    }
+    agentMap.get(code).payouts.push(cleanPayout)
+    normalizedPayouts.push(cleanPayout)
+  }
+
+  normalizedPayouts.sort((a, b) => String(b.paid_at || '').localeCompare(String(a.paid_at || '')))
+
   const agentSummaries = Array.from(agentMap.values())
     .map((a) => {
       const referredCount = a.landlords.length
       const payingCount = a.landlords.filter((r) => r.paid_months_count > 0).length
       const totalRevenue = Number(a.landlords.reduce((s, r) => s + r.total_revenue, 0).toFixed(2))
       const commissionEarned = Number(a.landlords.reduce((s, r) => s + r.commission_earned, 0).toFixed(2))
+      const commissionPaidOut = Number(a.payouts.reduce((s, p) => s + Number(p.amount || 0), 0).toFixed(2))
+      const commissionBalanceOwed = Math.max(0, Number((commissionEarned - commissionPaidOut).toFixed(2)))
       const founderNet = Number(a.landlords.reduce((s, r) => s + r.founder_net, 0).toFixed(2))
+
+      a.payouts.sort((x, y) => String(y.paid_at || '').localeCompare(String(x.paid_at || '')))
 
       return {
         id: a.id,
@@ -157,10 +203,23 @@ export const computeAgentCommissions = ({
         paying_count: payingCount,
         total_revenue: totalRevenue,
         commission_earned: commissionEarned,
+        commission_paid_out: commissionPaidOut,
+        commission_balance_owed: commissionBalanceOwed,
+        payouts_count: a.payouts.length,
+        payouts: a.payouts,
         founder_net: founderNet
       }
     })
     .sort((a, b) => b.commission_earned - a.commission_earned || b.referred_count - a.referred_count)
+
+  const totalCommissionEarned = Number(referrals.reduce((s, r) => s + r.commission_earned, 0).toFixed(2))
+  const totalCommissionPaidOut = Number(
+    agentSummaries.reduce((s, a) => s + a.commission_paid_out, 0).toFixed(2)
+  )
+  const totalCommissionBalanceOwed = Math.max(
+    0,
+    Number((totalCommissionEarned - totalCommissionPaidOut).toFixed(2))
+  )
 
   const summary = {
     totalAgents: agentSummaries.filter((a) => a.registered).length,
@@ -168,11 +227,44 @@ export const computeAgentCommissions = ({
     totalReferredLandlords: referrals.length,
     payingReferredLandlords: referrals.filter((r) => r.paid_months_count > 0).length,
     totalReferredRevenue: Number(referrals.reduce((s, r) => s + r.total_revenue, 0).toFixed(2)),
-    totalCommissionOwed: Number(referrals.reduce((s, r) => s + r.commission_earned, 0).toFixed(2)),
+    totalCommissionOwed: totalCommissionEarned,
+    totalCommissionEarned,
+    totalCommissionPaidOut,
+    totalCommissionBalanceOwed,
     totalFounderNet: Number(referrals.reduce((s, r) => s + r.founder_net, 0).toFixed(2)),
     defaultRate,
     defaultMaxMonths
   }
 
-  return { agents: agentSummaries, referrals, summary }
+  return { agents: agentSummaries, referrals, payouts: normalizedPayouts, summary }
+}
+
+/**
+ * Generates a ready-to-send 1-click WhatsApp Marketing Kit message for a registered Sales Agent.
+ */
+export const buildAgentMarketingKitWhatsAppUrl = ({
+  agent = {},
+  origin = 'https://pandastays.net'
+} = {}) => {
+  const code = normalizeReferralCode(agent.code || '')
+  const shareUrl = buildReferralShareUrl(code, origin)
+  const firstName = String(agent.name || 'Partner').trim().split(/\s+/)[0] || 'Partner'
+  const ratePct = Math.round((Number(agent.commission_rate) || AGENT_COMMISSION_RATE) * 100)
+  const capMos = Number(agent.max_months) || AGENT_COMMISSION_MONTH_CAP
+
+  const digits = String(agent.phone || '').replace(/\D/g, '')
+  let waPhone = ''
+  if (digits.startsWith('260') && digits.length >= 12) waPhone = digits
+  else if (digits.startsWith('0') && digits.length === 10) waPhone = `260${digits.slice(1)}`
+  else if (digits.length === 9 && /^[79]/.test(digits)) waPhone = `260${digits}`
+
+  const text = [
+    `Hello ${firstName}! Welcome to the PandaStays Sales Partner team.`,
+    `*Your Official Referral Code:* ${code}\n*Your Tracking Link:* ${shareUrl}`,
+    `*Your Commission:* You earn *${ratePct}%* of every paid monthly subscription for the first *${capMos} paid months* on every boarding house, rental property, or lodge that signs up with your link or code.`,
+    `Landlords get their *First Month 100% FREE (K0)*, and plans start from just K120/mo (boarding houses) or K180/mo (rental flats). Share your link in landlord groups — every signup is tracked automatically!`
+  ].join('\n\n')
+
+  const encoded = encodeURIComponent(text)
+  return waPhone ? `https://wa.me/${waPhone}?text=${encoded}` : `https://wa.me/?text=${encoded}`
 }

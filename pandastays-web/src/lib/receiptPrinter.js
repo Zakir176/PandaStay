@@ -1,4 +1,5 @@
 import QRCode from 'qrcode'
+import { resolveReceiptBrand } from './propertyBranding.js'
 
 /**
  * Generates a deterministic verification hash for digital receipts
@@ -119,6 +120,17 @@ export async function generateReceiptHtml(record = {}, options = {}) {
   const safeVerifyUrl = escapeHtml(verifyUrl)
   const safeOrigin = escapeHtml(origin)
 
+  const brand = resolveReceiptBrand({
+    property: options.property || null,
+    receipt: record,
+    explicitLogoUrl: options.propertyLogoUrl || '',
+    explicitUseCustom: typeof options.useCustomReceiptLogo === 'boolean' ? options.useCustomReceiptLogo : null
+  })
+  const safeBrandKicker = escapeHtml(brand.brandKicker)
+  const brandMarkHtml = brand.useCustomLogo
+    ? `<div class="brand-logo-box"><img src="${escapeHtml(brand.logoUrl)}" alt="${safePropertyName} Logo" /></div>`
+    : `<div class="brand-mark">PS</div>`
+
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -227,6 +239,26 @@ export async function generateReceiptHtml(record = {}, options = {}) {
       font-size: 15px;
       color: #ffffff;
       letter-spacing: -0.5px;
+    }
+
+    .brand-logo-box {
+      width: 42px;
+      height: 42px;
+      border-radius: 10px;
+      background: #ffffff;
+      border: 1px solid rgba(255, 255, 255, 0.4);
+      padding: 3px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      flex-shrink: 0;
+    }
+
+    .brand-logo-box img {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
     }
 
     .brand-kicker {
@@ -613,9 +645,9 @@ export async function generateReceiptHtml(record = {}, options = {}) {
     <div class="header-banner">
       <div class="header-top">
         <div class="brand-group">
-          <div class="brand-mark">PS</div>
+          ${brandMarkHtml}
           <div>
-            <div class="brand-kicker">PandaStays &bull; Student Housing PropTech</div>
+            <div class="brand-kicker">${safeBrandKicker}</div>
           </div>
         </div>
         <div class="status-pill" style="background: ${statusBg}; border-color: ${statusBorder}; color: ${statusColor};">
@@ -701,7 +733,7 @@ export async function generateReceiptHtml(record = {}, options = {}) {
 
       <!-- Official Footer -->
       <div class="receipt-footer">
-        <p>Official accommodation receipt issued by <a href="${safeOrigin}" class="footer-url">PandaStays Housing Management</a>.</p>
+        <p>Official accommodation receipt${brand.useCustomLogo ? ` for <strong>${safePropertyName}</strong>, cryptographically verified via` : ' issued by'} <a href="${safeOrigin}" class="footer-url">PandaStays Housing Management</a>.</p>
         <p>&copy; 2026 PandaStays Technologies Ltd.</p>
       </div>
     </div>
@@ -792,6 +824,7 @@ export async function printStayReceipt(stay = {}, payment = {}, property = {}) {
   }
   return openPrintReceipt(record, {
     type: 'STAY',
-    propertyName: record.property_name
+    propertyName: record.property_name,
+    property
   })
 }

@@ -1,5 +1,6 @@
 import { supabase } from '../lib/supabaseClient'
 import { normalizePropertyType, formatNewSpaceLabel } from '../lib/propertyTerminology.js'
+import { isSafeLogoUrl, saveCachedPropertyBranding } from '../lib/propertyBranding.js'
 
 /**
  * Property & Inventory Data Service
@@ -103,6 +104,46 @@ export const propertyService = {
   },
 
   /**
+   * Update a property's custom logo, receipt logo toggle, or business card configuration
+   */
+  async updatePropertyBranding(propertyId, { logo_url, use_custom_receipt_logo, business_card_config } = {}) {
+    if (!propertyId) throw new Error('Active property is required.')
+    const patch = {}
+    if (logo_url !== undefined) {
+      if (logo_url === null || logo_url === '') {
+        patch.logo_url = null
+      } else if (isSafeLogoUrl(logo_url)) {
+        patch.logo_url = logo_url.trim()
+      } else {
+        throw new Error('Invalid logo format. Upload an image file or provide an https:// logo URL.')
+      }
+    }
+    if (typeof use_custom_receipt_logo === 'boolean') {
+      patch.use_custom_receipt_logo = use_custom_receipt_logo
+    }
+    if (business_card_config !== undefined && business_card_config && typeof business_card_config === 'object') {
+      patch.business_card_config = business_card_config
+    }
+
+    saveCachedPropertyBranding(propertyId, patch)
+
+    const { data, error } = await supabase
+      .from('properties')
+      .update(patch)
+      .eq('id', propertyId)
+      .select()
+      .single()
+
+    // Graceful fallback if additive branding columns have not been applied to an older DB yet
+    if (error && /(logo_url|use_custom_receipt_logo|business_card_config)/i.test(String(error.message || ''))) {
+      return { id: propertyId, ...patch, _cachedOnly: true }
+    }
+
+    if (error) throw error
+    return data
+  },
+
+  /**
    * Ensure property exists for landlord; only creates one if explicit name & address are provided
    */
   async ensureProperty(landlordId, propertyData = null) {
@@ -189,8 +230,8 @@ export const propertyService = {
   /**
    * Update room capacity, number, and bed specs
    */
-  async updateRoom({ roomId, roomNumber, capacity }) {
-    const { data, error } = await supabase
+  updateRoom({ roomId, roomNumber, capacity }) {
+    return supabase
       .from('rooms')
       .update({
         room_number: roomNumber,
@@ -199,9 +240,10 @@ export const propertyService = {
       .eq('id', roomId)
       .select()
       .single()
-
-    if (error) throw error
-    return data
+      .then(({ data, error }) => {
+        if (error) throw error
+        return data
+      })
   },
 
   /**

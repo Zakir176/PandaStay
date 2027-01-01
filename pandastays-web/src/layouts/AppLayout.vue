@@ -1,7 +1,7 @@
 <script setup>
-import { ref, computed, onMounted, onUnmounted } from 'vue'
+import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
-import { RecordPaymentModal, AuthModal, CreatePropertyModal, BrandLogo } from '../components'
+import { RecordPaymentModal, AuthModal, CreatePropertyModal, BrandLogo, TourGuide } from '../components'
 import { getInitials } from '../utils/formatters'
 import { useAuth, initAuth } from '../lib/auth'
 import { useStore } from '../lib/store'
@@ -9,6 +9,12 @@ import { usePaymentGatewayStatus } from '../lib/paymentsStatus'
 import { currentAccent, applyTheme, restoreSavedTheme, ACCENT_THEMES } from '../lib/theme'
 import { searchWorkspace, buildLiveNotifications } from '../lib/workspaceSearchAndAlerts'
 import { getPropertyTerms } from '../lib/propertyTerminology'
+import {
+  tourState,
+  startOnboardingTour,
+  resolveTourKey,
+  hasCompletedTour
+} from '../lib/tourGuide'
 
 const router = useRouter()
 const { userProfile, currentRole, staffRole, signOut } = useAuth()
@@ -130,11 +136,83 @@ const handleSignOut = async () => {
   await signOut()
 }
 
+const launchUserGuide = () => {
+  isMobileMenuOpen.value = false
+  isProfileDropdownOpen.value = false
+  if (isSidebarCollapsed.value) {
+    isSidebarCollapsed.value = false
+  }
+  startOnboardingTour({
+    userId: userProfile.value?.id || '',
+    role: currentRole.value || 'landlord',
+    staffRole: staffRole.value || 'receptionist',
+    propertyType: state.currentProperty?.property_type || 'boarding_house',
+    propertyName: state.currentProperty?.name || ''
+  })
+}
+
+// Keep mobile drawer & desktop sidebar synchronized when TourGuide spotlights sidebar targets
+watch(
+  () => tourState.sidebarOpen,
+  (open) => {
+    if (!tourState.active) return
+    if (window.innerWidth < 768) {
+      isMobileMenuOpen.value = open
+    } else if (open && isSidebarCollapsed.value) {
+      isSidebarCollapsed.value = false
+    }
+  }
+)
+
+// Auto-launch the onboarding User Guide once for new accounts after their first property is ready
+let autoTourTimer = null
+watch(
+  () => [
+    state.hasSynced,
+    needsFirstProperty.value,
+    isAddPropertyModalOpen.value,
+    userProfile.value?.id,
+    currentRole.value,
+    state.currentProperty?.id
+  ],
+  ([synced, needsProp, addingProp, uid, role, propId]) => {
+    if (!synced || needsProp || addingProp || !uid || !propId || tourState.active) return
+    const propType = state.currentProperty?.property_type || 'boarding_house'
+    const key = resolveTourKey({
+      role: role || 'landlord',
+      staffRole: staffRole.value || 'receptionist',
+      propertyType: propType
+    })
+    if (hasCompletedTour(uid, key)) return
+
+    if (autoTourTimer) clearTimeout(autoTourTimer)
+    autoTourTimer = setTimeout(() => {
+      if (needsFirstProperty.value || isAddPropertyModalOpen.value || tourState.active) return
+      if (!hasCompletedTour(uid, key)) {
+        launchUserGuide()
+      }
+    }, 900)
+  },
+  { immediate: true }
+)
+
+onUnmounted(() => {
+  if (autoTourTimer) clearTimeout(autoTourTimer)
+})
+
 const propertyTerms = computed(() => getPropertyTerms(state.currentProperty))
 const isStaffUser = computed(() => currentRole.value === 'staff')
+const isHousekeepingStaff = computed(
+  () => isStaffUser.value && staffRole.value === 'housekeeping'
+)
 
 const managementNav = computed(() => {
   if (propertyTerms.value.isHospitality) {
+    if (isHousekeepingStaff.value) {
+      return [
+        { name: 'Room Status Board', path: '/app/rooms', icon: 'cleaning_services' }
+      ]
+    }
     if (isStaffUser.value) {
       return [
         { name: 'Front Desk Home', path: '/app', icon: 'grid_view' },
@@ -164,6 +242,7 @@ const operationsNav = computed(() => {
     ]
     if (!isStaffUser.value) {
       items.unshift({ name: 'Staff & Receptionists', path: '/app/staff', icon: 'badge' })
+      items.push({ name: 'Business Card Studio', path: '/app/business-cards', icon: 'id_card' })
       items.push({ name: 'Settings & Reminders', path: '/app/settings', icon: 'tune' })
     }
     return items
@@ -172,6 +251,7 @@ const operationsNav = computed(() => {
     { name: 'Maintenance & Repairs', path: '/app/maintenance', icon: 'handyman' },
     { name: propertyTerms.value.leasesNavLabel, path: '/app/leases', icon: 'date_range' },
     { name: 'Security Deposits', path: '/app/deposits', icon: 'shield' },
+    { name: 'Business Card Studio', path: '/app/business-cards', icon: 'id_card' },
     { name: 'Settings & Reminders', path: '/app/settings', icon: 'tune' }
   ]
 })
@@ -179,6 +259,9 @@ const operationsNav = computed(() => {
 
 <template>
   <div class="relative min-h-screen bg-background text-on-surface antialiased flex">
+    <!-- Interactive Spotlight Onboarding User Guide -->
+    <TourGuide />
+
     <!-- Payment Modal Component -->
     <RecordPaymentModal 
       :is-open="isPaymentModalOpen" 
@@ -260,7 +343,7 @@ const operationsNav = computed(() => {
       </div>
 
       <!-- Property Switcher (Multi-Property Portfolio) -->
-      <div v-if="!isSidebarCollapsed" class="relative mb-4 px-1">
+      <div v-if="!isSidebarCollapsed" id="tour-property-switcher" class="relative mb-4 px-1">
         <button
           @click="isPropertyMenuOpen = !isPropertyMenuOpen"
           class="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-surface-dim border border-border-card hover:border-primary/40 transition-colors text-left"
@@ -320,7 +403,7 @@ const operationsNav = computed(() => {
       </div>
 
       <!-- Navigation Sections -->
-      <div class="flex-1 flex flex-col gap-4 overflow-y-auto pr-0.5">
+      <div id="tour-sidebar-nav" class="flex-1 flex flex-col gap-4 overflow-y-auto pr-0.5">
         <!-- Section 1: Management -->
         <div>
           <p 
@@ -400,11 +483,31 @@ const operationsNav = computed(() => {
         </div>
       </div>
 
-      <!-- Docked Bottom Widget: Topographic Lenco MoMo Gateway -->
+      <!-- Docked Bottom Widget: User Guide Replay + Topographic Lenco MoMo Gateway -->
       <div class="mt-auto pt-3 border-t border-border-card space-y-2">
+        <!-- Replay Interactive User Guide (matches AgriSense-AI sidebar footer button) -->
+        <button
+          type="button"
+          @click="launchUserGuide"
+          class="w-full flex items-center justify-center gap-2 py-2 rounded-xl bg-primary-container/60 hover:bg-primary-container border border-primary/20 text-xs font-bold text-primary transition-colors cursor-pointer"
+          :class="isSidebarCollapsed ? 'px-0' : 'px-3'"
+          title="Replay Interactive User Guide"
+        >
+          <span class="material-symbols-outlined text-[17px] shrink-0">help_outline</span>
+          <span v-if="!isSidebarCollapsed" class="truncate">User Guide</span>
+        </button>
+
         <!-- Quick Primary CTA inside mobile drawer -->
         <button
-          v-if="propertyTerms.isHospitality"
+          v-if="propertyTerms.isHospitality && isHousekeepingStaff"
+          @click="closeMobileMenu(); router.push('/app/maintenance')"
+          class="md:hidden btn-pill-primary w-full justify-center text-xs py-2"
+        >
+          <span class="material-symbols-outlined text-[16px]">handyman</span>
+          <span>Maintenance Tickets</span>
+        </button>
+        <button
+          v-else-if="propertyTerms.isHospitality"
           @click="closeMobileMenu(); router.push('/app/pos')"
           class="md:hidden btn-pill-primary w-full justify-center text-xs py-2"
         >
@@ -419,8 +522,8 @@ const operationsNav = computed(() => {
           <span class="material-symbols-outlined text-[16px]">add_card</span>
           <span>Record Payment</span>
         </button>
-        <!-- Expanded bottom widget -->
-        <div v-if="!isSidebarCollapsed" class="card-bento-hero bg-topo-dark p-3 text-white">
+        <!-- Expanded bottom widget (hidden for locked-down Housekeeping role) -->
+        <div v-if="!isSidebarCollapsed && !isHousekeepingStaff" class="card-bento-hero bg-topo-dark p-3 text-white">
           <div class="flex items-center justify-between">
             <span class="text-xs font-bold uppercase tracking-wider text-white/80">Gateway</span>
             <span
@@ -442,7 +545,7 @@ const operationsNav = computed(() => {
 
         <!-- Collapsed bottom widget icon -->
         <div 
-          v-else 
+          v-else-if="isSidebarCollapsed && !isHousekeepingStaff" 
           class="hidden md:flex card-bento-hero bg-topo-dark p-2 text-white flex-col items-center justify-center gap-1 rounded-xl cursor-default group relative"
           :title="gatewayStatus.paymentsEnabled ? 'Lenco MoMo Gateway: Active' : 'Lenco MoMo Gateway: Activation Pending'"
         >
@@ -563,10 +666,20 @@ const operationsNav = computed(() => {
         </div>
 
         <!-- Right Utility Cluster -->
-        <div class="flex items-center gap-1.5 sm:gap-2.5 md:gap-3 shrink-0">
-          <!-- Primary CTA: Walk-In POS (Hospitality) or Record Payment (Basic Suite) -->
+        <div id="tour-header-actions" class="flex items-center gap-1.5 sm:gap-2.5 md:gap-3 shrink-0">
+          <!-- Primary CTA: Housekeeping Maintenance, Walk-In POS (Hospitality), or Record Payment (Basic Suite) -->
           <button
-            v-if="propertyTerms.isHospitality"
+            v-if="propertyTerms.isHospitality && isHousekeepingStaff"
+            id="tour-primary-cta"
+            @click="router.push('/app/maintenance')"
+            class="btn-pill-primary hidden md:inline-flex text-xs py-1.5 px-3.5"
+          >
+            <span class="material-symbols-outlined text-[16px]">handyman</span>
+            <span>Log Repair</span>
+          </button>
+          <button
+            v-else-if="propertyTerms.isHospitality"
+            id="tour-primary-cta"
             @click="router.push('/app/pos')"
             class="btn-pill-primary hidden md:inline-flex text-xs py-1.5 px-3.5"
           >
@@ -575,6 +688,7 @@ const operationsNav = computed(() => {
           </button>
           <button
             v-else
+            id="tour-primary-cta"
             @click="openPaymentModal"
             class="btn-pill-primary hidden md:inline-flex text-xs py-1.5 px-3.5"
           >

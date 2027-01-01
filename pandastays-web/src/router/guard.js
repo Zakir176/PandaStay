@@ -12,11 +12,26 @@
 const STAFF_BLOCKED_PATHS = [
   '/app/staff',
   '/app/settings',
+  '/app/business-cards',
   '/app/playground',
   '/app/tenants',
   '/app/leases',
   '/app/deposits'
 ]
+
+const HOUSEKEEPING_ALLOWED_PATHS = [
+  '/app/rooms',
+  '/app/maintenance'
+]
+
+function isHousekeepingAllowedTarget(to) {
+  const p = String(to?.path || '')
+  return HOUSEKEEPING_ALLOWED_PATHS.some((allowed) => p === allowed || p.startsWith(`${allowed}/`))
+}
+
+function defaultStaffHome(staffRole) {
+  return staffRole === 'housekeeping' ? '/app/rooms' : '/app/pos'
+}
 
 function isOwnerOnlyTarget(to) {
   if (!to) return false
@@ -30,9 +45,11 @@ export function resolveGuardRedirect({
   requiresRole,
   isAuthenticated,
   currentRole,
+  staffRole = 'receptionist',
   accountStatus = 'active',
   to
 }) {
+  const staffHome = defaultStaffHome(staffRole)
   const isHeldLandlord =
     currentRole === 'landlord' && (accountStatus === 'on_hold' || accountStatus === 'suspended')
   const isHeldStaff =
@@ -45,7 +62,7 @@ export function resolveGuardRedirect({
       if (currentRole === 'superadmin') return { path: '/admin' }
       if (isHeldLandlord || isHeldStaff) return { path: '/account-held' }
       if (currentRole === 'landlord') return { path: '/app' }
-      if (currentRole === 'staff') return { path: '/app/pos' }
+      if (currentRole === 'staff') return { path: staffHome }
       if (currentRole === 'tenant') return { path: '/tenant/portal' }
     }
 
@@ -55,7 +72,7 @@ export function resolveGuardRedirect({
       if (currentRole === 'superadmin') return { path: '/admin' }
       if (currentRole === 'tenant') return { path: '/tenant/portal' }
       if (currentRole === 'landlord' && !isHeldLandlord) return { path: '/app' }
-      if (currentRole === 'staff' && !isHeldStaff) return { path: '/app/pos' }
+      if (currentRole === 'staff' && !isHeldStaff) return { path: staffHome }
       if (!currentRole) return { path: '/account-pending' }
     }
 
@@ -80,7 +97,7 @@ export function resolveGuardRedirect({
     if (currentRole === 'superadmin') return null
     if (isHeldLandlord || isHeldStaff) return { path: '/account-held' }
     if (currentRole === 'landlord') return { path: '/app', query: { restricted: 'superadmin_only' } }
-    if (currentRole === 'staff') return { path: '/app/pos', query: { restricted: 'superadmin_only' } }
+    if (currentRole === 'staff') return { path: staffHome, query: { restricted: 'superadmin_only' } }
     if (currentRole === 'tenant') return { path: '/tenant/portal', query: { restricted: 'superadmin_only' } }
     return { path: '/account-pending' }
   }
@@ -102,11 +119,17 @@ export function resolveGuardRedirect({
   if (requiresRole === 'tenant' && currentRole === 'staff') {
     return isHeldStaff
       ? { path: '/account-held' }
-      : { path: '/app/pos', query: { restricted: 'tenant_only' } }
+      : { path: staffHome, query: { restricted: 'tenant_only' } }
   }
 
-  // Property Staff (Receptionist / Manager) RBAC inside /app
+  // Property Staff (Receptionist / Manager / Housekeeping) RBAC inside /app
   if (requiresRole === 'landlord' && currentRole === 'staff') {
+    if (staffRole === 'housekeeping') {
+      if (!isHousekeepingAllowedTarget(to)) {
+        return { path: '/app/rooms', query: { restricted: 'housekeeping_only' } }
+      }
+      return null
+    }
     if (isOwnerOnlyTarget(to)) {
       return { path: '/app/pos', query: { restricted: 'owner_only' } }
     }

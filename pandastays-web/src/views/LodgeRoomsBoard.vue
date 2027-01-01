@@ -1,18 +1,30 @@
 <script setup>
 import { ref, computed, watch } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRouter, useRoute } from 'vue-router'
 import { useStore } from '../lib/store'
 import { useAuth } from '../lib/auth'
 import { ROOM_CATEGORIES, calculateNights, toIsoDateKey } from '../lib/hospitalityEngine'
 import { formatCurrency } from '../utils/formatters'
 import { BentoSkeleton } from '../components'
 import LodgeCompoundMap from '../components/LodgeCompoundMap.vue'
+import LodgeTapeChart from '../components/LodgeTapeChart.vue'
 
 const router = useRouter()
+const route = useRoute()
 const { state, updateRoomHousekeeping, checkOutGuest, addLodgeRoom, updateLodgeRoom } = useStore()
-const { currentRole } = useAuth()
+const { currentRole, staffRole } = useAuth()
 
-const viewMode = ref('map') // 'map' | 'grid'
+const isOwner = computed(() => currentRole.value === 'landlord')
+const isHousekeeping = computed(
+  () => currentRole.value === 'staff' && staffRole.value === 'housekeeping'
+)
+
+const initialView = ['map', 'tape', 'grid'].includes(String(route.query?.view || ''))
+  ? (String(route.query.view) === 'tape' && currentRole.value === 'staff' && staffRole.value === 'housekeeping'
+      ? 'map'
+      : String(route.query.view))
+  : 'map'
+const viewMode = ref(initialView) // 'map' | 'tape' | 'grid'
 const statusFilter = ref('all') // all | clean | occupied | checkout_today | dirty | maintenance
 const selectedRoomId = ref('')
 const todayKey = toIsoDateKey(new Date())
@@ -28,8 +40,6 @@ const roomForm = ref({
   nightly_rate: 650,
   capacity: 2
 })
-
-const isOwner = computed(() => currentRole.value === 'landlord')
 
 const enrichedRooms = computed(() => {
   return state.rooms.map((room) => {
@@ -241,6 +251,27 @@ const handleCheckOut = async (room) => {
   }
 }
 
+const handleTapeBookRange = ({ room, checkIn, checkOut }) => {
+  router.push({
+    path: '/app/pos',
+    query: {
+      room: room.id,
+      checkIn,
+      checkOut
+    }
+  })
+}
+
+const handleTapeCheckoutStay = async (stay) => {
+  if (!stay?.id) return
+  try {
+    await checkOutGuest(stay.id)
+    showToast(`Checked out ${stay.guest_name}. Room marked Dirty for housekeeping.`)
+  } catch (err) {
+    showToast(err?.message || 'Failed to check out stay.')
+  }
+}
+
 const openCreateRoom = () => {
   editingRoom.value = null
   roomFormError.value = ''
@@ -304,7 +335,7 @@ const saveRoom = async () => {
       </div>
 
       <div class="flex flex-wrap items-center gap-2">
-        <!-- Map View / Grid View Switcher -->
+        <!-- Map View / Tape Chart / Grid View Switcher -->
         <div class="inline-flex items-center p-1 rounded-full bg-surface-dim border border-border-card">
           <button
             type="button"
@@ -314,6 +345,16 @@ const saveRoom = async () => {
           >
             <span class="material-symbols-outlined text-[15px]">map</span>
             <span>Compound Map</span>
+          </button>
+          <button
+            v-if="!isHousekeeping"
+            type="button"
+            @click="viewMode = 'tape'"
+            class="px-3.5 py-1.5 rounded-full text-xs font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+            :class="viewMode === 'tape' ? 'bg-hero-dark text-white shadow-xs' : 'text-on-surface-variant hover:text-on-surface'"
+          >
+            <span class="material-symbols-outlined text-[15px]">calendar_view_week</span>
+            <span>Tape Chart</span>
           </button>
           <button
             type="button"
@@ -327,6 +368,7 @@ const saveRoom = async () => {
         </div>
 
         <button
+          v-if="!isHousekeeping"
           type="button"
           @click="router.push('/app/pos')"
           class="px-4 py-2 rounded-full border border-border-card bg-surface hover:bg-surface-dim text-xs font-semibold text-on-surface inline-flex items-center gap-1.5 cursor-pointer"
@@ -357,8 +399,8 @@ const saveRoom = async () => {
       </button>
     </div>
 
-    <!-- Filter Pills -->
-    <div class="flex flex-wrap items-center gap-2">
+    <!-- Filter Pills (for Map & Card Grid tonight views) -->
+    <div v-if="viewMode !== 'tape'" class="flex flex-wrap items-center gap-2">
       <button
         v-for="tab in [
           { id: 'all', label: `All Units (${counts.all})`, dot: '' },
@@ -395,6 +437,7 @@ const saveRoom = async () => {
           :rooms="enrichedRooms"
           :selected-room-id="selectedRoomId"
           :active-filter="statusFilter"
+          :hide-financials="isHousekeeping"
           @select-room="handleSelectRoom"
           @add-room="openCreateRoom"
         />
@@ -429,12 +472,18 @@ const saveRoom = async () => {
             </span>
           </div>
 
-          <!-- Rate & Capacity Mini-Stats -->
+          <!-- Rate & Capacity Mini-Stats (Rack Rate hidden for Housekeeping) -->
           <div class="grid grid-cols-2 gap-2.5">
-            <div class="p-3 rounded-2xl bg-surface-dim border border-border-card/80">
+            <div v-if="!isHousekeeping" class="p-3 rounded-2xl bg-surface-dim border border-border-card/80">
               <span class="text-[10px] font-bold uppercase tracking-wider text-on-surface-muted block">Rack Rate</span>
               <span class="font-data-mono text-sm font-extrabold text-primary mt-0.5 block">
                 {{ formatCurrency(selectedRoom.nightly_rate) }}<span class="text-[10px] font-normal text-on-surface-variant">/nt</span>
+              </span>
+            </div>
+            <div v-else class="p-3 rounded-2xl bg-surface-dim border border-border-card/80">
+              <span class="text-[10px] font-bold uppercase tracking-wider text-on-surface-muted block">Capacity</span>
+              <span class="font-data-mono text-sm font-extrabold text-on-surface mt-0.5 block">
+                Max {{ selectedRoom.capacity || 2 }}
               </span>
             </div>
             <div class="p-3 rounded-2xl bg-surface-dim border border-border-card/80">
@@ -445,9 +494,9 @@ const saveRoom = async () => {
             </div>
           </div>
 
-          <!-- Active Stay Details (when occupied / due out) -->
+          <!-- Active Stay Details (hidden for Housekeeping to prevent PII & financial exposure) -->
           <div
-            v-if="selectedRoom.activeStay"
+            v-if="selectedRoom.activeStay && !isHousekeeping"
             class="p-3.5 rounded-2xl bg-hero-dark text-white space-y-2.5"
           >
             <div class="flex items-center gap-2.5">
@@ -515,7 +564,7 @@ const saveRoom = async () => {
           <!-- Primary Action Buttons for Selected House -->
           <div class="space-y-2 pt-1">
             <button
-              v-if="selectedRoom.boardStatus === 'clean'"
+              v-if="selectedRoom.boardStatus === 'clean' && !isHousekeeping"
               type="button"
               @click="router.push({ path: '/app/pos', query: { room: selectedRoom.id } })"
               class="w-full py-2.5 px-4 rounded-full bg-primary text-white text-xs font-bold hover:opacity-90 inline-flex items-center justify-center gap-1.5 cursor-pointer"
@@ -525,7 +574,7 @@ const saveRoom = async () => {
             </button>
 
             <button
-              v-if="selectedRoom.activeStay"
+              v-if="selectedRoom.activeStay && !isHousekeeping"
               type="button"
               @click="handleCheckOut(selectedRoom)"
               class="w-full py-2.5 px-4 rounded-full bg-hero-dark text-white text-xs font-bold hover:opacity-90 inline-flex items-center justify-center gap-1.5 cursor-pointer"
@@ -571,6 +620,14 @@ const saveRoom = async () => {
                 Edit Unit
               </button>
               <button
+                v-else-if="isHousekeeping"
+                type="button"
+                @click="router.push('/app/maintenance')"
+                class="py-1.5 px-2 rounded-xl border border-border-card text-[11px] font-semibold text-primary hover:bg-primary-container/40 cursor-pointer"
+              >
+                Log Repair
+              </button>
+              <button
                 v-else
                 type="button"
                 @click="router.push('/app/pos')"
@@ -582,8 +639,8 @@ const saveRoom = async () => {
           </div>
         </div>
 
-        <!-- 2. Guests in Camp Strip (Echoing Video Right Rail) -->
-        <div class="card-bento p-4 space-y-3">
+        <!-- 2. Guests in Camp Strip (Hidden for Housekeeping to protect Guest PII) -->
+        <div v-if="!isHousekeeping" class="card-bento p-4 space-y-3">
           <div class="flex items-center justify-between">
             <div class="flex items-center gap-1.5">
               <span class="material-symbols-outlined text-[17px] text-primary">groups</span>
@@ -686,7 +743,22 @@ const saveRoom = async () => {
     </div>
 
     <!-- ============================================================
-         MODE 2: CLASSIC CARD GRID VIEW (1-Click Toggle)
+         MODE 2: MULTI-DAY BOOKING TAPE CHART (ROOMS x 7 / 14 DAYS)
+         ============================================================ -->
+    <LodgeTapeChart
+      v-else-if="viewMode === 'tape'"
+      :rooms="enrichedRooms"
+      :stays="state.stays"
+      :payments="state.payments"
+      :is-owner="isOwner"
+      @book-range="handleTapeBookRange"
+      @checkout-stay="handleTapeCheckoutStay"
+      @locate-room="locateOnMap"
+      @add-room="openCreateRoom"
+    />
+
+    <!-- ============================================================
+         MODE 3: CLASSIC CARD GRID VIEW (1-Click Toggle)
          ============================================================ -->
     <template v-else>
       <div v-if="filteredRooms.length === 0" class="card-bento p-10 text-center space-y-2">
@@ -727,12 +799,12 @@ const saveRoom = async () => {
               </span>
             </div>
 
-            <div class="flex items-center justify-between px-3 py-2 rounded-xl bg-surface-dim border border-border-card/80">
+            <div v-if="!isHousekeeping" class="flex items-center justify-between px-3 py-2 rounded-xl bg-surface-dim border border-border-card/80">
               <span class="text-[11px] font-semibold text-on-surface-variant">Rack Rate</span>
               <span class="font-data-mono text-sm font-extrabold text-primary">{{ formatCurrency(room.nightly_rate) }} / night</span>
             </div>
 
-            <div v-if="room.activeStay" class="p-3 rounded-xl bg-surface-dim border border-border-card text-xs space-y-0.5">
+            <div v-if="room.activeStay && !isHousekeeping" class="p-3 rounded-xl bg-surface-dim border border-border-card text-xs space-y-0.5">
               <p class="font-bold text-on-surface">{{ room.activeStay.guest_name }}</p>
               <p class="font-data-mono text-[11px] text-on-surface-variant">
                 {{ room.activeStay.check_in_date }} &rarr; {{ room.activeStay.check_out_date }}
@@ -743,7 +815,7 @@ const saveRoom = async () => {
           <!-- Quick Actions -->
           <div class="flex flex-wrap items-center gap-1.5 pt-2 border-t border-border-card/70">
             <button
-              v-if="room.boardStatus === 'clean'"
+              v-if="room.boardStatus === 'clean' && !isHousekeeping"
               type="button"
               @click="router.push({ path: '/app/pos', query: { room: room.id } })"
               class="flex-1 px-3 py-1.5 rounded-full bg-primary text-white text-xs font-bold hover:opacity-90 cursor-pointer"
@@ -752,7 +824,7 @@ const saveRoom = async () => {
             </button>
 
             <button
-              v-if="room.activeStay"
+              v-if="room.activeStay && !isHousekeeping"
               type="button"
               @click="handleCheckOut(room)"
               class="flex-1 px-3 py-1.5 rounded-full bg-hero-dark text-white text-xs font-bold hover:opacity-90 cursor-pointer"

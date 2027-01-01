@@ -17,16 +17,23 @@ const gatewayStatus = usePaymentGatewayStatus()
 
 const today = new Date()
 const tomorrow = new Date(today.getTime() + 86400000)
+const queryCheckIn = toIsoDateKey(route.query?.checkIn)
+const queryCheckOut = toIsoDateKey(route.query?.checkOut)
+const initialCheckIn = queryCheckIn || toIsoDateKey(today)
+const initialCheckOut =
+  queryCheckOut && queryCheckOut > initialCheckIn
+    ? queryCheckOut
+    : toIsoDateKey(new Date(Date.parse(`${initialCheckIn}T00:00:00Z`) + 86400000))
 
 const form = ref({
-  check_in_date: toIsoDateKey(today),
-  check_out_date: toIsoDateKey(tomorrow),
+  check_in_date: initialCheckIn,
+  check_out_date: initialCheckOut,
   room_id: String(route.query?.room || ''),
   guest_name: '',
   guest_phone: '',
   guest_id_number: '',
   source: 'walk_in',
-  stay_status: 'checked_in',
+  stay_status: initialCheckIn > toIsoDateKey(today) ? 'reserved' : 'checked_in',
   nightly_rate: '',
   payment_method: 'cash',
   payment_amount: '',
@@ -76,11 +83,15 @@ const selectedRoom = computed(() =>
   roomsWithAvailability.value.find((r) => r.id === form.value.room_id) || null
 )
 
-watch(selectedRoom, (room) => {
-  if (room) {
-    form.value.nightly_rate = String(room.nightly_rate || 0)
-  }
-})
+watch(
+  selectedRoom,
+  (room) => {
+    if (room) {
+      form.value.nightly_rate = String(room.nightly_rate || 0)
+    }
+  },
+  { immediate: true }
+)
 
 const effectiveNightlyRate = computed(() => {
   const n = Number(String(form.value.nightly_rate || '').replace(/,/g, ''))

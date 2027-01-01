@@ -1,5 +1,10 @@
 import { supabase } from '../lib/supabaseClient.js'
-import { buildLandlordWhatsAppNudgeLink, exportPaymentsToCsv } from '../lib/adminUtils.js'
+import {
+  buildLandlordWhatsAppNudgeLink,
+  exportPaymentsToCsv,
+  openSubscriptionReceiptPrint,
+  buildSubscriptionReceiptWhatsAppLink
+} from '../lib/adminUtils.js'
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || '/api').replace(/\/$/, '')
 
@@ -43,6 +48,10 @@ export const adminService = {
 
   getLandlords() {
     return adminRequest('/landlords')
+  },
+
+  inspectLandlord(landlordId) {
+    return adminRequest(`/landlords/${encodeURIComponent(landlordId)}/inspect`)
   },
 
   updateLandlordStatus(landlordId, { account_status, hold_reason = '' }) {
@@ -103,6 +112,15 @@ export const adminService = {
     })
   },
 
+  recordAgentPayout(payload) {
+    return adminRequest('/referrals/payouts', {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    })
+  },
+
   buildLandlordWhatsAppNudgeLink,
-  exportPaymentsToCsv
+  exportPaymentsToCsv,
+  openSubscriptionReceiptPrint,
+  buildSubscriptionReceiptWhatsAppLink
 }

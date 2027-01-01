@@ -17,6 +17,7 @@ CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
 -- ------------------------------------------------------------------------------
 -- CLEAN SLATE RESET (Drops legacy & existing tables/types cleanly)
 -- ------------------------------------------------------------------------------
+DROP TABLE IF EXISTS sales_agent_payouts CASCADE;
 DROP TABLE IF EXISTS sales_agents CASCADE;
 DROP TABLE IF EXISTS property_staff CASCADE;
 DROP TABLE IF EXISTS stays CASCADE;
@@ -711,10 +712,13 @@ $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
 
 GRANT EXECUTE ON FUNCTION public.link_tenant_profile() TO authenticated;
 
--- Universal Property Mode, Sales Agent Referrals & Utility Charge Categories
+-- Universal Property Mode, Custom Branding, Sales Agent Referrals & Utility Charge Categories
 ALTER TABLE public.properties
   ADD COLUMN IF NOT EXISTS property_type TEXT NOT NULL DEFAULT 'boarding_house'
-  CHECK (property_type IN ('boarding_house', 'residential', 'hospitality'));
+    CHECK (property_type IN ('boarding_house', 'residential', 'hospitality')),
+  ADD COLUMN IF NOT EXISTS logo_url TEXT,
+  ADD COLUMN IF NOT EXISTS use_custom_receipt_logo BOOLEAN NOT NULL DEFAULT true,
+  ADD COLUMN IF NOT EXISTS business_card_config JSONB NOT NULL DEFAULT '{}'::jsonb;
 
 ALTER TABLE public.landlords
   ADD COLUMN IF NOT EXISTS referred_by_code TEXT;
@@ -735,6 +739,24 @@ CREATE TABLE IF NOT EXISTS public.sales_agents (
 ALTER TABLE public.sales_agents ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE public.sales_agents FROM anon, authenticated;
 GRANT ALL ON TABLE public.sales_agents TO service_role;
+
+CREATE TABLE IF NOT EXISTS public.sales_agent_payouts (
+  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  agent_code TEXT NOT NULL,
+  agent_id UUID REFERENCES public.sales_agents(id) ON DELETE SET NULL,
+  amount NUMERIC(12, 2) NOT NULL CHECK (amount > 0),
+  method VARCHAR(50) NOT NULL DEFAULT 'momo_mtn'
+    CHECK (method IN ('momo_mtn', 'momo_airtel', 'momo_zamtel', 'bank_transfer', 'cash')),
+  reference VARCHAR(120),
+  notes TEXT,
+  paid_at TIMESTAMP WITH TIME ZONE DEFAULT NOW() NOT NULL,
+  recorded_by UUID REFERENCES auth.users(id) ON DELETE SET NULL,
+  created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW() NOT NULL
+);
+
+ALTER TABLE public.sales_agent_payouts ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE public.sales_agent_payouts FROM anon, authenticated;
+GRANT ALL ON TABLE public.sales_agent_payouts TO service_role;
 
 ALTER TABLE public.rent_charges
   ADD COLUMN IF NOT EXISTS charge_type TEXT NOT NULL DEFAULT 'rent'
@@ -760,7 +782,7 @@ CREATE TABLE IF NOT EXISTS public.property_staff (
   name VARCHAR(255) NOT NULL,
   email VARCHAR(255) NOT NULL,
   phone VARCHAR(50),
-  role VARCHAR(24) NOT NULL DEFAULT 'receptionist' CHECK (role IN ('receptionist', 'manager')),
+  role VARCHAR(24) NOT NULL DEFAULT 'receptionist' CHECK (role IN ('receptionist', 'manager', 'housekeeping')),
   status VARCHAR(24) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'suspended')),
   created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW() NOT NULL,
   CONSTRAINT unique_staff_email_per_property UNIQUE (property_id, email)

@@ -9,7 +9,7 @@ const router = express.Router()
 
 const ALLOWED_HOUSEKEEPING = ['clean', 'occupied', 'dirty', 'maintenance']
 const ALLOWED_STAY_SOURCES = ['walk_in', 'phone', 'online']
-const ALLOWED_STAFF_ROLES = ['receptionist', 'manager']
+const ALLOWED_STAFF_ROLES = ['receptionist', 'manager', 'housekeeping']
 const ALLOWED_STAFF_STATUS = ['active', 'suspended']
 const MOMO_OPERATOR_MAP = {
   mtn: 'momo_mtn',
@@ -31,6 +31,12 @@ function parseIsoDate(raw) {
  * marks room occupied, and returns stay + payment + QR receipt metadata.
  */
 router.post('/check-in', requirePropertyAccess, async (req, res) => {
+  if (req.staffRole === 'housekeeping') {
+    return res.status(403).json({
+      success: false,
+      error: 'Housekeeping accounts cannot check in guests or record payments'
+    })
+  }
   try {
     const {
       room_id,
@@ -208,6 +214,12 @@ router.post('/check-in', requirePropertyAccess, async (req, res) => {
  * OR initiates a live Lenco MoMo STK push when use_momo_stk=true and PAYMENTS_ENABLED!=='false'.
  */
 router.post('/:id/payment', requirePropertyAccess, async (req, res) => {
+  if (req.staffRole === 'housekeeping') {
+    return res.status(403).json({
+      success: false,
+      error: 'Housekeeping accounts cannot record or access payments'
+    })
+  }
   try {
     const stayId = req.params.id
     const {
@@ -339,6 +351,12 @@ router.post('/:id/payment', requirePropertyAccess, async (req, res) => {
  * Marks stay checked_out, records checked_out_at timestamp, and sets room housekeeping_status = 'dirty'.
  */
 router.post('/:id/check-out', requirePropertyAccess, async (req, res) => {
+  if (req.staffRole === 'housekeeping') {
+    return res.status(403).json({
+      success: false,
+      error: 'Housekeeping accounts cannot check out stays'
+    })
+  }
   try {
     const stayId = req.params.id
     const { data: stay, error: fetchErr } = await supabase
@@ -418,6 +436,12 @@ router.patch('/rooms/:roomId/housekeeping', requirePropertyAccess, async (req, r
  * plus live Occupancy %, ADR, and RevPAR.
  */
 router.get('/cash-up', requirePropertyAccess, async (req, res) => {
+  if (req.staffRole === 'housekeeping') {
+    return res.status(403).json({
+      success: false,
+      error: 'Housekeeping accounts do not have access to financial cash-up data'
+    })
+  }
   try {
     const dateParam = parseIsoDate(req.query?.date)?.str || new Date().toISOString().slice(0, 10)
     const dayStart = `${dateParam}T00:00:00.000Z`
@@ -598,14 +622,31 @@ router.patch('/staff/:staffId', requirePropertyAccess, async (req, res) => {
     return res.status(403).json({ success: false, error: 'Only the property owner can update staff accounts' })
   }
   const patch = {}
-  if (req.body?.status && ALLOWED_STAFF_STATUS.includes(req.body.status)) {
+  if (req.body?.status !== undefined) {
+    if (!ALLOWED_STAFF_STATUS.includes(req.body.status)) {
+      return res.status(400).json({ success: false, error: 'Invalid staff status' })
+    }
     patch.status = req.body.status
   }
-  if (req.body?.role && ALLOWED_STAFF_ROLES.includes(req.body.role)) {
+  if (req.body?.role !== undefined) {
+    if (!ALLOWED_STAFF_ROLES.includes(req.body.role)) {
+      return res.status(400).json({ success: false, error: 'Invalid staff role' })
+    }
     patch.role = req.body.role
   }
-  if (req.body?.name) patch.name = String(req.body.name).trim()
-  if (req.body?.phone !== undefined) patch.phone = String(req.body.phone || '').trim() || null
+  if (req.body?.name !== undefined) {
+    const cleanName = String(req.body.name || '').trim()
+    if (!cleanName) {
+      return res.status(400).json({ success: false, error: 'Staff name cannot be empty' })
+    }
+    patch.name = cleanName
+  }
+  if (req.body?.phone !== undefined) {
+    patch.phone = String(req.body.phone || '').trim() || null
+  }
+  if (Object.keys(patch).length === 0) {
+    return res.status(400).json({ success: false, error: 'No valid fields provided for update' })
+  }
 
   const { data, error } = await supabase
     .from('property_staff')

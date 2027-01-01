@@ -2,6 +2,10 @@
 import { ref, computed, watch, onMounted } from 'vue'
 import QRCode from 'qrcode'
 import { openPrintReceipt } from '../lib/receiptPrinter.js'
+import { resolveReceiptBrand } from '../lib/propertyBranding.js'
+import { useStore } from '../lib/store.js'
+
+const { state } = useStore()
 
 const props = defineProps({
   receipt: {
@@ -15,6 +19,14 @@ const props = defineProps({
   propertyCity: {
     type: String,
     default: 'Republic of Zambia'
+  },
+  propertyLogoUrl: {
+    type: String,
+    default: ''
+  },
+  useCustomReceiptLogo: {
+    type: Boolean,
+    default: null
   },
   showActions: {
     type: Boolean,
@@ -61,6 +73,15 @@ const statusLabel = computed(() => {
 const isStayReceipt = computed(() => {
   return Boolean(props.receipt?.stay_id || (props.receipt?.check_in_date && props.receipt?.check_out_date))
 })
+
+const receiptBrand = computed(() =>
+  resolveReceiptBrand({
+    property: state.currentProperty || { name: props.propertyName },
+    receipt: props.receipt,
+    explicitLogoUrl: props.propertyLogoUrl,
+    explicitUseCustom: typeof props.useCustomReceiptLogo === 'boolean' ? props.useCustomReceiptLogo : null
+  })
+)
 
 const effectiveTitle = computed(() => {
   if (isStayReceipt.value && props.title === 'Official Rent Payment Receipt') {
@@ -130,6 +151,9 @@ const handleDownloadPdf = async () => {
   try {
     await openPrintReceipt(props.receipt, {
       propertyName: props.propertyName,
+      property: state.currentProperty || null,
+      propertyLogoUrl: props.propertyLogoUrl || '',
+      useCustomReceiptLogo: typeof props.useCustomReceiptLogo === 'boolean' ? props.useCustomReceiptLogo : null,
       type: isStayReceipt.value ? 'STAY' : 'RECEIPT'
     })
   } finally {
@@ -160,11 +184,20 @@ const handleDownloadPdf = async () => {
 
         <div class="relative z-10 flex flex-wrap items-center justify-between gap-2 mb-2.5">
           <div class="flex items-center gap-2 min-w-0">
-            <div class="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-white/15 border border-white/25 text-white flex items-center justify-center font-bold text-xs shrink-0">
+            <div
+              v-if="receiptBrand.useCustomLogo"
+              class="w-8 h-8 sm:w-9 sm:h-9 rounded-lg bg-white border border-white/40 p-1 flex items-center justify-center shrink-0 overflow-hidden"
+            >
+              <img :src="receiptBrand.logoUrl" :alt="`${propertyName} Logo`" class="w-full h-full object-contain" />
+            </div>
+            <div
+              v-else
+              class="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-white/15 border border-white/25 text-white flex items-center justify-center font-bold text-xs shrink-0"
+            >
               PS
             </div>
             <span class="text-[11px] sm:text-xs font-bold uppercase tracking-wider text-emerald-200 truncate">
-              PandaStays &bull; Property Ledger
+              {{ receiptBrand.brandKicker }}
             </span>
           </div>
 
